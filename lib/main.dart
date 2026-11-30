@@ -639,10 +639,8 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
     // acct-3: the title-bar sync icon (click / F5) asks for a sync through
     // SyncStatus; this app owns the library sync, so it answers. Going
     // offline is reported there too so the icon reflects it at once.
-    if (_windowsBoot) {
-      SyncStatus.onSyncRequested = _syncNow;
-      BootConnectivity.instance.offline.addListener(_onConnectivityChanged);
-    }
+    SyncStatus.onSyncRequested = _syncNow;
+    BootConnectivity.instance.offline.addListener(_onConnectivityChanged);
     _watchBoot(_boot);
   }
 
@@ -757,33 +755,7 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
       unawaited(sl<StremioSync>().refresh(maxAge: maxAge));
     }
     // Windows reports each sync to the title-bar sync icon (acct-3).
-    if (_windowsBoot) {
-      unawaited(_runLibrarySync(maxAge: maxAge));
-      return;
-    }
-    if (!sl.isRegistered<AuthCubit>() || !sl<AuthCubit>().state.isLoggedIn) {
-      return;
-    }
-    unawaited(() async {
-      await Future.wait([
-        sl<MyListStore>().pullFromCloudIfStale(maxAge: maxAge),
-        sl<WatchHistory>().pullFromCloudIfStale(maxAge: maxAge),
-        sl<ReadHistory>().pullFromCloudIfStale(maxAge: maxAge),
-        // My List categories ride the same trigger — two small SELECTs, and
-        // they have to arrive with the list they label.
-        sl<CategoryStore>().pullFromCloudIfStale(maxAge: maxAge),
-        sl<SeriesGroupStore>().pullFromCloudIfStale(maxAge: maxAge),
-      ]);
-      await Future.wait([
-        sl<MyListStore>().retryPending(),
-        sl<WatchHistory>().retryPending(),
-        sl<ReadHistory>().retryPending(),
-      ]);
-      // Subscribed shows and notifications; their own, longer freshness.
-      if (sl.isRegistered<NotifySync>()) {
-        await sl<NotifySync>().reconcileIfStale();
-      }
-    }());
+    unawaited(_runLibrarySync(maxAge: maxAge));
   }
 
   /// Pulls the library if older than [maxAge] and retries queued writes,
@@ -854,13 +826,13 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
     await initDependencies(
       onProgress: (stage) {
         _bootStage = stage;
-        if (_windowsBoot) AppLogger.instance.log('[boot] $stage');
+        AppLogger.instance.log('[boot] $stage');
       },
       // Windows glue: the live connectivity watcher also counts as offline,
       // so a connection lost mid-session uses the lock cache instead of
       // hanging.
       isOffline: () =>
-          (_windowsBoot && BootConnectivity.instance.offline.value) ||
+          BootConnectivity.instance.offline.value ||
           (_bootOffline && DateTime.now().isBefore(offlineUntil)),
     );
     _bootStage = 'reading app version';
@@ -868,7 +840,7 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
     // network returns after being down (at boot or later in the session); the
     // task restores sign-in itself, so it does not matter whether a session was
     // found while offline.
-    if (_windowsBoot && !_reconnectRegistered) {
+    if (!_reconnectRegistered) {
       _reconnectRegistered = true;
       BootConnectivity.instance.addReconnectTask(_resyncAfterReconnect);
     }
@@ -937,18 +909,16 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
       // Windows keeps checking while the app stays open (track-1). The
       // cooldown inside _checkSubscriptions stops this and window focus
       // from doubling up. Re-running boot ("Try again") replaces the timer.
-      if (_desktopEpisodeChecks) {
-        _subscriptionTimer?.cancel();
-        _subscriptionTimer = Timer.periodic(
-          _desktopSubscriptionInterval,
-          (_) => unawaited(_checkSubscriptions()),
-        );
-      }
+      _subscriptionTimer?.cancel();
+      _subscriptionTimer = Timer.periodic(
+        _desktopSubscriptionInterval,
+        (_) => unawaited(_checkSubscriptions()),
+      );
       // R5: auto Paused/Dropped for idle My List titles. First sweep ~20 s
       // after boot (never blocks startup), then a cheap hourly tick that
       // sweeps at most every 6 h. No-op while the setting is off (the
       // default outside Windows). A boot retry replaces the timers.
-      if (_desktopEpisodeChecks) ListIdleRunner.instance.start();
+      ListIdleRunner.instance.start();
     }
     final elapsed = DateTime.now().difference(start);
     // The intro animation is 1600ms, so anything past that is just dead
@@ -1233,7 +1203,7 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
     markAppShellReady();
     // Windows only: Home is up, so the extension engines the user has
     // sources for start quietly a little later, and idle ones stop.
-    if (_windowsBoot) DesktopEngineWarmup.scheduleAfterBoot();
+    DesktopEngineWarmup.scheduleAfterBoot();
     if (mounted) setState(() {});
   }
 
@@ -1241,10 +1211,9 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
     if (_bootFailed) {
       AppLogger.instance.logError(_bootError ?? 'startup failed', _bootStack);
       return BootErrorScreen(
-        details: _windowsBoot
-            ? 'Startup step: $_bootStage\n$_bootError\n\n${_bootStack ?? ''}'
-                  .trim()
-            : '$_bootError\n\n${_bootStack ?? ''}'.trim(),
+        details:
+            'Startup step: $_bootStage\n$_bootError\n\n${_bootStack ?? ''}'
+                .trim(),
         onRetry: _retryBoot,
       );
     }
