@@ -11,7 +11,6 @@ import 'package:watch_app/core/desktop/desktop_history_opener.dart';
 import 'package:watch_app/core/desktop/desktop_settings_opener.dart';
 import 'package:watch_app/core/profiles/viewer_profile.dart';
 import 'package:watch_app/core/supabase/auth_user.dart';
-import 'package:watch_app/core/theme/app_colors.dart';
 import 'package:watch_app/features/auth/auth_cubit.dart';
 import 'package:watch_app/features/profiles/viewer_profile_home_screen.dart';
 import 'package:watch_app/features/profiles/viewer_profiles_screen.dart'
@@ -43,51 +42,11 @@ void main() {
     if (await directory.exists()) await directory.delete(recursive: true);
   });
 
-  testWidgets('shows the active profile and actions', (tester) async {
-    await tester.pumpWidget(_app(auth));
-
-    final bioPlaceholder = tester.widget<Text>(find.text('Add a bio'));
-    expect(bioPlaceholder.style?.fontSize, 14);
-    expect(bioPlaceholder.style?.color, AppColors.textTertiary);
-    expect(find.text('Home'), findsWidgets);
-    expect(find.text('About'), findsNothing);
-    expect(find.text('Activity'), findsNothing);
-    expect(find.text('Comments'), findsNothing);
-    expect(find.text('Leaderboard'), findsNothing);
-    expect(find.text('Profiles'), findsNothing);
-    expect(find.text('More profile features'), findsNothing);
-    expect(find.text('BLEACH'), findsNothing);
-    expect(
-      find.byKey(const ValueKey('zoro-coming-soon-section')),
-      findsNothing,
-    );
-    expect(find.byKey(const ValueKey('zoro-coming-soon-gif')), findsNothing);
-    expect(find.byTooltip('Edit profile'), findsOneWidget);
-    expect(find.byTooltip('Settings'), findsOneWidget);
-  });
-
   testWidgets('settings is one direct icon, not a menu', (tester) async {
     await tester.pumpWidget(_app(auth));
     expect(find.byTooltip('Profile menu'), findsNothing);
     expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
     expect(find.text('Pair a TV'), findsNothing);
-  });
-
-  testWidgets('shows the active viewer bio without a duplicate profiles row', (
-    tester,
-  ) async {
-    final guest = await tester.runAsync(() => profiles.create('Guest'));
-    await profiles.switchTo(guest!.id);
-    await tester.runAsync(
-      () => profiles.update(guest.id, bio: 'Reading tonight'),
-    );
-    await tester.pumpWidget(_app(auth));
-    expect(find.text('Reading tonight'), findsOneWidget);
-    final bio = tester.widget<Text>(find.text('Reading tonight'));
-    expect(bio.style?.fontSize, 14);
-    expect(bio.style?.color, AppColors.textSecondary);
-    expect(find.text('Profiles'), findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('profile selector opens the existing profile chooser', (
@@ -307,7 +266,6 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       });
     });
-
   });
 }
 

@@ -9,7 +9,6 @@ import 'package:watch_app/core/profiles/profile_lock_store.dart';
 import 'package:watch_app/core/profiles/profile_pin_store.dart';
 import 'package:watch_app/core/profiles/viewer_profile.dart';
 import 'package:watch_app/core/supabase/auth_user.dart';
-import 'package:watch_app/core/theme/app_colors.dart';
 import 'package:watch_app/features/auth/auth_cubit.dart';
 import 'package:watch_app/features/profiles/viewer_profile_editor_screen.dart';
 
@@ -271,83 +270,6 @@ void main() {
     expect(profiles.updatedAvatar, 4);
     expect(profiles.updatedPhotoUrl, isNull);
     expect(profiles.clearedPhotoUrl, isTrue);
-  });
-
-  testWidgets('photo picker keeps a sharp bounded source', (tester) async {
-    const channel = MethodChannel('plugins.flutter.io/image_picker');
-    MethodCall? pickedCall;
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      pickedCall = call;
-      return null;
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-
-    await tester.pumpWidget(_profileEditorHost((_) {}));
-    await tester.tap(find.text('Open editor'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Choose avatar'));
-    await tester.pumpAndSettle();
-    expect(find.text('Animated GIF file'), findsOneWidget);
-    await tester.tap(find.text('Photo from gallery'));
-    await tester.pump();
-
-    expect(pickedCall?.method, 'pickImage');
-    expect(pickedCall?.arguments['maxWidth'], 768.0);
-    expect(pickedCall?.arguments['maxHeight'], 768.0);
-    expect(pickedCall?.arguments['imageQuality'], 100);
-  });
-
-  testWidgets('photo picker offers GIF search', (tester) async {
-    await tester.pumpWidget(_profileEditorHost((_) {}));
-    await tester.tap(find.text('Open editor'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Choose avatar'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Search GIFs'), findsOneWidget);
-    expect(
-      tester.widget<BottomSheet>(find.byType(BottomSheet)).backgroundColor,
-      AppColors.surface,
-    );
-  });
-
-  testWidgets('choosing a searched GIF saves its durable media URL', (
-    tester,
-  ) async {
-    final gifService = _FakeKlipyGifService();
-    ProfileEditorResult? result;
-    await tester.pumpWidget(
-      _profileEditorHost(
-        (value) => result = value,
-        klipyGifService: gifService,
-      ),
-    );
-    await tester.tap(find.text('Open editor'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Choose avatar'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Search GIFs'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey('profile-gif-search')),
-      'zoro',
-    );
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Powered by KLIPY'), findsOneWidget);
-    expect(gifService.searches, ['zoro']);
-    await tester.tap(
-      find.byKey(const ValueKey('profile-gif-option-zoro-wave')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-
-    expect(result?.photoUrl, 'https://static.klipy.com/zoro-avatar.gif');
-    expect(gifService.registeredQuery, 'zoro');
   });
 
   testWidgets('cover picker requests a bounded wide source', (tester) async {

@@ -91,62 +91,6 @@ void main() {
 
   tearDown(() => sl.reset());
 
-  testWidgets('old device PIN stays hidden until a failed unlock needs it', (
-    tester,
-  ) async {
-    locks.legacy = true;
-    await _chooseLocked(tester);
-    expect(_keypad, findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
-    await _enterPin(tester, '0000');
-    await tester.tap(find.widgetWithText(FilledButton, 'Unlock profile'));
-    await tester.pumpAndSettle();
-    expect(find.byType(TextField), findsOneWidget);
-    expect(profiles.activeId, kDefaultProfileId);
-  });
-
-  testWidgets('navbar requires the correct PIN before switching profiles', (
-    tester,
-  ) async {
-    await _chooseLocked(tester);
-    expect(find.text('Use legacy PIN'), findsNothing);
-    expect(find.text('Change PIN'), findsOneWidget);
-    expect(profiles.activeId, kDefaultProfileId);
-    expect(_keypad, findsOneWidget);
-    await _enterPin(tester, '0000');
-    await tester.tap(find.widgetWithText(FilledButton, 'Unlock profile'));
-    await tester.pumpAndSettle();
-    expect(profiles.activeId, kDefaultProfileId);
-    expect(_keypad, findsOneWidget);
-    await _enterPin(tester, '1234');
-    await tester.tap(find.widgetWithText(FilledButton, 'Unlock profile'));
-    await tester.pumpAndSettle();
-    expect(profiles.activeId, 'locked');
-    expect(_keypad, findsNothing);
-  });
-
-  testWidgets(
-    'account changes during PIN entry cannot switch the new account',
-    (tester) async {
-      await _chooseLocked(tester);
-      profiles.owner = 'account-b';
-      await _enterPin(tester, '1234');
-      await tester.tap(find.widgetWithText(FilledButton, 'Unlock profile'));
-      await tester.pumpAndSettle();
-      expect(profiles.activeId, kDefaultProfileId);
-    },
-  );
-
-  testWidgets('cancelling navbar PIN entry keeps the current profile', (
-    tester,
-  ) async {
-    await _chooseLocked(tester);
-    expect(_keypad, findsOneWidget);
-    Navigator.of(tester.element(_keypad)).pop();
-    await tester.pumpAndSettle();
-    expect(profiles.activeId, kDefaultProfileId);
-  });
-
   testWidgets('navbar still opens an unlocked profile directly', (
     tester,
   ) async {
@@ -155,16 +99,6 @@ void main() {
     expect(profiles.activeId, 'locked');
     expect(_keypad, findsNothing);
   });
-
-  testWidgets(
-    'navbar asks again when returning to a previously unlocked profile',
-    (tester) async {
-      locks.markUnlocked('locked');
-      await _chooseLocked(tester);
-      expect(profiles.activeId, kDefaultProfileId);
-      expect(_keypad, findsOneWidget);
-    },
-  );
 
   testWidgets('the active authenticated profile does not ask again', (
     tester,

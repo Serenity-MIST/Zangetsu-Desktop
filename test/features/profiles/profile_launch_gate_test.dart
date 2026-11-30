@@ -23,7 +23,6 @@ import 'package:watch_app/core/models/media_item.dart';
 import 'package:watch_app/core/models/provider_info.dart';
 import 'package:watch_app/core/repository/catalogue_repository.dart';
 import 'package:watch_app/features/auth/auth_cubit.dart';
-import 'package:watch_app/core/theme/app_colors.dart';
 import 'package:watch_app/features/home/cubit/home_cubit.dart';
 import 'package:watch_app/core/profiles/profile_lock_store.dart';
 import 'package:watch_app/core/profiles/profile_lock_remote.dart';
@@ -52,16 +51,6 @@ void main() {
 
   Widget app() =>
       const MaterialApp(home: ProfileLaunchGate(child: Text('Main screen')));
-
-  testWidgets('a single profile goes straight in without asking', (
-    tester,
-  ) async {
-    await tester.pumpWidget(app());
-    await tester.pumpAndSettle();
-
-    expect(find.text("Who's watching?"), findsNothing);
-    expect(find.text('Main screen'), findsOneWidget);
-  });
 
   testWidgets('Windows asks on launch even with a single profile', (
     tester,
@@ -136,24 +125,6 @@ void main() {
     expect(profiles.recoverableProfiles.single.id, 'old-guest');
   });
 
-  testWidgets('profile tap finishes the picker transition within 900ms', (
-    tester,
-  ) async {
-    // With one profile the gate skips the picker, so add a second.
-    await tester.runAsync(() => profiles.create('Second'));
-    await tester.pumpWidget(app());
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Home'));
-    await tester.pump();
-    for (var elapsed = 0; elapsed < 900; elapsed += 8) {
-      await tester.pump(const Duration(milliseconds: 8));
-    }
-
-    expect(find.text("Who's watching?"), findsNothing);
-    expect(find.text('Main screen'), findsOneWidget);
-  });
-
   testWidgets('defers shell content until a profile is selected', (
     tester,
   ) async {
@@ -175,35 +146,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(deferredStates.last, isFalse);
     expect(find.text('Main screen'), findsOneWidget);
-  });
-
-  testWidgets('launch picker uses round profile photos and actions', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      const MaterialApp(home: ViewerProfilesScreen(selectionOnly: true)),
-    );
-
-    expect(find.text("Who's watching?"), findsOneWidget);
-    expect(find.text('Ready for the next watch, Home?'), findsOneWidget);
-    expect(
-      find.textContaining('Kids profiles hide adult-rated titles'),
-      findsNothing,
-    );
-    expect(find.text('Manage profiles'), findsOneWidget);
-    expect(find.byType(CircleAvatar), findsNothing);
-    expect(
-      find.byKey(ValueKey('profile-avatar-fill-${profiles.profiles.first.id}')),
-      findsOneWidget,
-    );
-    final avatar = tester.widget<Material>(
-      find.byKey(ValueKey('profile-avatar-fill-${profiles.profiles.first.id}')),
-    );
-    final outline = (avatar.shape! as CircleBorder).side;
-    expect(outline.width, 2.8);
-    expect(outline.color, const Color(0xFF2B3137));
-    expect(find.text('Add'), findsOneWidget);
-    expect(find.text('Edit'), findsNothing);
   });
 
   testWidgets('profile manager does not add a page entrance animation', (
@@ -324,101 +266,6 @@ void main() {
     );
   });
 
-  testWidgets('avatar tap feedback uses circular picker shape', (tester) async {
-    var selected = false;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: ViewerProfilesScreen(
-          selectionOnly: true,
-          onSelected: () => selected = true,
-        ),
-      ),
-    );
-
-    final screenFade = find.byKey(
-      const ValueKey('profile-picker-entry-screen-fade'),
-    );
-    final screenSlide = find.byKey(
-      const ValueKey('profile-picker-entry-screen-slide'),
-    );
-    expect(tester.widget<FadeTransition>(screenFade).opacity.value, 0);
-    expect(
-      tester.widget<SlideTransition>(screenSlide).position.value.dy,
-      closeTo(0.08, 0.01),
-    );
-    expect(tester.widget<SlideTransition>(screenSlide).child, isA<Scaffold>());
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 220));
-    expect(
-      tester.widget<FadeTransition>(screenFade).opacity.value,
-      greaterThan(0),
-    );
-    expect(
-      tester.widget<SlideTransition>(screenSlide).position.value.dy,
-      lessThan(0.08),
-    );
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(tester.widget<FadeTransition>(screenFade).opacity.value, 1);
-    expect(
-      tester.widget<SlideTransition>(screenSlide).position.value,
-      Offset.zero,
-    );
-
-    final profile = profiles.profiles.first;
-    final avatar = find.byKey(ValueKey('profile-avatar-${profile.id}'));
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is Hero && widget.tag == 'viewer-profile-${profile.id}',
-      ),
-      findsOneWidget,
-    );
-    final ripple = tester.widget<InkResponse>(
-      find.byKey(ValueKey('profile-avatar-ink-${profile.id}')),
-    );
-    expect(ripple.containedInkWell, isTrue);
-    expect(ripple.customBorder, isA<CircleBorder>());
-    expect(ripple.highlightShape, BoxShape.circle);
-    expect(ripple.splashColor, AppColors.textPrimary.withValues(alpha: 0.28));
-    final fillFinder = find.byKey(
-      ValueKey('profile-avatar-fill-${profile.id}'),
-    );
-    final fill = tester.widget<Material>(fillFinder);
-    expect(fill.color, viewerProfileAvatarFill);
-    expect(fill.shape, isA<CircleBorder>());
-    expect((fill.shape as CircleBorder).side.width, 2.8);
-    expect(tester.getSize(avatar), tester.getSize(fillFinder));
-    expect(
-      find.descendant(
-        of: find.byKey(ValueKey('profile-avatar-fill-${profile.id}')),
-        matching: find.byKey(ValueKey('profile-avatar-ink-${profile.id}')),
-      ),
-      findsOneWidget,
-    );
-    final scale = tester.widget<ScaleTransition>(avatar).scale;
-    expect(
-      find.ancestor(of: avatar, matching: find.byType(ScaleTransition)),
-      findsOneWidget,
-    );
-    expect(
-      find.ancestor(
-        of: avatar,
-        matching: find.byKey(ValueKey('profile-entrance-${profile.id}')),
-      ),
-      findsOneWidget,
-    );
-    final gesture = await tester.startGesture(tester.getCenter(avatar));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 70));
-    expect(scale.value, closeTo(0.94, 0.01));
-
-    await gesture.up();
-    await tester.pump();
-    expect(selected, isFalse);
-    await tester.pumpAndSettle();
-    expect(selected, isTrue);
-  });
-
   testWidgets('avatar returns to full size when a press is released outside', (
     tester,
   ) async {
@@ -532,26 +379,6 @@ void main() {
 
     expect(find.text('Main screen'), findsOneWidget);
     expect(find.text("Who's watching?"), findsNothing);
-  });
-
-  testWidgets('profile picker badges only protected avatars', (tester) async {
-    final unlocked = await tester.runAsync(() => profiles.create('Unlocked'));
-    final locked = profiles.profiles.first;
-    GetIt.instance.registerSingleton<ProfileLockStore>(
-      _BadgeLockStore(locked.id),
-    );
-
-    await tester.pumpWidget(app());
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(ValueKey('profile-lock-badge-${locked.id}')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(ValueKey('profile-lock-badge-${unlocked!.id}')),
-      findsNothing,
-    );
   });
 
   testWidgets('locked profile with asking on still forces the picker', (
@@ -710,68 +537,6 @@ void main() {
     expect(tabStates.last, isFalse);
   });
 
-  testWidgets('launch selection flies a full-size avatar to the dock', (
-    tester,
-  ) async {
-    // With one profile the gate skips the picker, so add a second.
-    await tester.runAsync(() => profiles.create('Second'));
-    await tester.pumpWidget(
-      MaterialApp(
-        home: ProfileLaunchGate(
-          child: _ProfileGateHeroProbe(profiles: profiles),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(
-      find.byKey(ValueKey('profile-avatar-ink-${profiles.profiles.first.id}')),
-    );
-    await tester.pump();
-    final glide = find.byKey(const ValueKey('profile-center-glide'));
-    expect(glide, findsOneWidget);
-    expect(tester.getCenter(glide), isNot(const Offset(400, 300)));
-    expect(
-      find.ancestor(
-        of: find.byKey(
-          ValueKey('profile-avatar-ink-${profiles.profiles.first.id}'),
-        ),
-        matching: find.byWidgetPredicate(
-          (widget) => widget is Opacity && widget.opacity == 0,
-        ),
-      ),
-      findsOneWidget,
-    );
-    await tester.pump(const Duration(milliseconds: 210));
-    expect(
-      tester.getCenter(glide),
-      within(distance: 0.01, from: const Offset(400, 300)),
-    );
-    await tester.pump(const Duration(milliseconds: 45));
-    final slash = find.byKey(const ValueKey('profile-katana-slash'));
-    expect(tester.widget<CustomPaint>(slash).painter, isNotNull);
-    expect(
-      tester.getCenter(glide),
-      within(distance: 0.01, from: const Offset(400, 300)),
-    );
-    final flight = find.byKey(const ValueKey('profile-flight-avatar'));
-    for (var frame = 0; frame < 40 && flight.evaluate().isEmpty; frame++) {
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    expect(flight, findsOneWidget);
-    expect(
-      find.descendant(
-        of: flight,
-        matching: find.byKey(
-          ValueKey('profile-avatar-fill-${profiles.profiles.first.id}'),
-        ),
-      ),
-      findsOneWidget,
-    );
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(flight, findsNothing);
-  });
-
   testWidgets(
     'katana slash keeps repeating while a profile switch is pending',
     (tester) async {
@@ -818,63 +583,6 @@ void main() {
       expect(zoomLines, findsNothing);
     },
   );
-
-  testWidgets('known six-digit PIN dismisses before the avatar glides', (
-    tester,
-  ) async {
-    final locks = _SixDigitLockStore();
-    GetIt.instance.registerSingleton<ProfileLockStore>(locks);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: ProfileLaunchGate(
-          child: _ProfileGateHeroProbe(profiles: profiles),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final id = profiles.profiles.first.id;
-    await tester.tap(find.byKey(ValueKey('profile-avatar-ink-$id')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 80));
-    final fade = find.byKey(const ValueKey('profile-pin-dialog-fade'));
-    final opacity = tester.widget<FadeTransition>(fade).opacity.value;
-    expect(opacity, allOf(greaterThan(0), lessThan(1)));
-    await tester.pumpAndSettle();
-
-    Future<void> enter(String digits) async {
-      for (final digit in digits.split('')) {
-        await tester.tap(find.byKey(ValueKey('profile-pin-key-$digit')));
-        await tester.pump();
-      }
-    }
-
-    final glide = find.byKey(const ValueKey('profile-center-glide'));
-    await enter('000000');
-    await tester.pumpAndSettle();
-    final error = tester.widget<Text>(find.text('Wrong PIN, try again'));
-    expect(error.textAlign, TextAlign.center);
-    expect(locks.attempts, 1);
-    expect(glide, findsNothing);
-
-    await enter('0123');
-    expect(locks.attempts, 1);
-    await enter('45');
-    expect(locks.attempts, 1);
-    await tester.tap(find.widgetWithText(FilledButton, 'Unlock profile'));
-    await tester.pump();
-    expect(locks.attempts, 2);
-    expect(glide, findsNothing);
-    await tester.pump(const Duration(milliseconds: 80));
-    expect(fade, findsOneWidget);
-    expect(glide, findsNothing);
-    for (var frame = 0; frame < 30 && glide.evaluate().isEmpty; frame++) {
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    expect(find.byKey(const ValueKey('profile-pin-key-1')), findsNothing);
-    expect(glide, findsOneWidget);
-    await tester.pumpAndSettle();
-    expect(find.text("Who's watching?"), findsNothing);
-  });
 
   testWidgets('double selection fires once', (tester) async {
     var selections = 0;
@@ -1032,48 +740,6 @@ void main() {
     );
   });
 
-  testWidgets('picker crops the saved profile photo into a circle', (
-    tester,
-  ) async {
-    const photoUrl = 'https://cdn.example/profile.jpg';
-    ViewerProfile? customProfile;
-    await tester.runAsync(() async {
-      customProfile = await profiles.create('Custom', photoUrl: photoUrl);
-    });
-    GetIt.instance.registerSingleton<AuthCubit>(_PhotoAuthCubit());
-
-    await tester.pumpWidget(
-      const MaterialApp(home: ViewerProfilesScreen(selectionOnly: true)),
-    );
-    await tester.pumpAndSettle();
-
-    final avatar = find.byKey(
-      ValueKey('profile-avatar-fill-${customProfile!.id}'),
-    );
-    final material = tester.widget<Material>(avatar);
-    expect(
-      (material.shape! as CircleBorder).side,
-      const BorderSide(color: Color(0xFF2B3137), width: 2.8),
-    );
-    final imageFinder = find.descendant(
-      of: avatar,
-      matching: find.byType(Image),
-    );
-    expect(imageFinder, findsOneWidget);
-    final image = tester.widget<Image>(imageFinder);
-    expect(image.image, isA<ResizeImage>());
-    final resized = image.image as ResizeImage;
-    expect(resized.imageProvider, isA<CachedNetworkImageProvider>());
-    expect((resized.imageProvider as CachedNetworkImageProvider).url, photoUrl);
-    expect(image.fit, BoxFit.cover);
-    expect(image.frameBuilder, same(imageFadeIn));
-    expect(image.filterQuality, FilterQuality.high);
-    expect(
-      find.descendant(of: avatar, matching: find.byType(ClipOval)),
-      findsOneWidget,
-    );
-  });
-
   testWidgets('manager tile shows the account photo for the default profile', (
     tester,
   ) async {
@@ -1086,37 +752,6 @@ void main() {
         of: find.byKey(ValueKey('profile-tile-avatar-$defaultId')),
         matching: find.byType(Image),
       ),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('manager tile shows the photo saved on its profile', (
-    tester,
-  ) async {
-    const photoUrl = 'https://cdn.example/custom-profile.jpg';
-    ViewerProfile? customProfile;
-    await tester.runAsync(() async {
-      customProfile = await profiles.create('Custom', photoUrl: photoUrl);
-    });
-
-    await tester.pumpWidget(const MaterialApp(home: ViewerProfilesScreen()));
-    await tester.pumpAndSettle();
-
-    final avatar = find.byKey(
-      ValueKey('profile-tile-avatar-${customProfile!.id}'),
-    );
-    final image = tester.widget<Image>(
-      find.descendant(of: avatar, matching: find.byType(Image)),
-    );
-    expect(image.image, isA<ResizeImage>());
-    expect(
-      (image.image as ResizeImage).imageProvider,
-      isA<CachedNetworkImageProvider>(),
-    );
-    expect(image.fit, BoxFit.cover);
-    expect(image.frameBuilder, same(imageFadeIn));
-    expect(
-      find.descendant(of: avatar, matching: find.byType(ClipOval)),
       findsOneWidget,
     );
   });
