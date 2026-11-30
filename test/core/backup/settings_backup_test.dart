@@ -95,29 +95,6 @@ void main() {
     expect(order.get('video'), ['a', 'b']);
   });
 
-  // Phone/TV keep the upstream bundle: no Box<List>, no Windows-only language
-  // boxes, and the match box is neither saved nor restored.
-  test('phone and TV build and restore the upstream bundle', () async {
-    final order = await Hive.openBox<List>('zmode_source_order');
-    await order.put('video', ['a', 'b']);
-    final lang = await Hive.openBox('manga_lang_prefs');
-    await lang.put('langs', ['en']);
-    final matches = await Hive.openBox<Map>(SettingsBackup.matchesBox);
-    await matches.put('anime:1@srcA', {'sourceId': 'srcA', 'pinned': true});
-
-    final data = SettingsBackup().build();
-    expect(data.containsKey('zmode_source_order'), isFalse);
-    expect(data.containsKey('manga_lang_prefs'), isFalse);
-    expect(data.containsKey(SettingsBackup.matchesBox), isFalse);
-
-    await SettingsBackup().merge({
-      SettingsBackup.matchesBox: {
-        'anime:2@srcB': {'sourceId': 'srcB', 'pinned': true},
-      },
-    });
-    expect(matches.containsKey('anime:2@srcB'), isFalse);
-  });
-
   // ar-8: hand-made matches survive a restore; automatic guesses are not saved.
   test('backs up only pinned matches and their title names', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;

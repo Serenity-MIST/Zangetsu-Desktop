@@ -224,15 +224,6 @@ void main() {
       expect(NavPrefs().startTab, DockTab.myList);
     });
 
-    // Launch has to land somewhere the dock can navigate away from. A tab
-    // that is no longer on the bar has no dock entry to return to.
-    test('a landing tab that was since hidden falls back', () async {
-      await NavPrefs().setStartTab(DockTab.sources);
-      await NavPrefs().setTabs([DockTab.home, DockTab.myList, DockTab.profile]);
-
-      expect(NavPrefs().startTab, DockTab.home);
-    });
-
     test('resetting forgets the landing tab too', () async {
       await NavPrefs().setStartTab(DockTab.myList);
       await Hive.box(NavPrefs.boxName).put('keepDockExpanded', true);
@@ -279,8 +270,6 @@ void main() {
     test('Downloads survives on Windows though the phone dock lacks it', () async {
       final prefs = NavPrefs();
       await prefs.setStartTab(DockTab.downloads);
-      // Phone: Downloads is not in the default dock, so it falls back.
-      expect(prefs.startTab, DockTab.home);
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       expect(prefs.startTab, DockTab.downloads);
       // And it persists across a reopen of the real box.

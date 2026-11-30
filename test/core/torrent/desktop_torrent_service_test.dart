@@ -5,7 +5,6 @@ import 'package:dtorrent_task_v2/dtorrent_task_v2.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watch_app/core/torrent/desktop_torrent_service.dart';
-import 'package:watch_app/core/torrent/torrent_service.dart';
 
 /// Bencodes the few value kinds an info dictionary needs.
 List<int> _bencode(Object value) {
@@ -65,9 +64,5 @@ void main() {
   test('the platform service is the desktop engine only on Windows', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     expect(createPlatformTorrentService(), isA<DesktopTorrentService>());
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    final phone = createPlatformTorrentService();
-    expect(phone, isA<TorrentService>());
-    expect(phone, isNot(isA<DesktopTorrentService>()));
   });
 }

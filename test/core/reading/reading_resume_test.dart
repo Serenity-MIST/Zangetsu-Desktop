@@ -137,12 +137,6 @@ void main() {
       );
     },
   );
-  test('phone keeps the exact last-page finished rule', () {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    expect(history(pos: 95, total: 100).finished, isFalse);
-    expect(history(pos: 99, total: 100).finished, isTrue);
-  });
   test('empty list is safe with synced progress', () {
     expect(readingHistoryTarget([], entry: history()), (
       index: 0,

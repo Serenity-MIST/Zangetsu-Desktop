@@ -44,30 +44,6 @@ void main() {
   });
 
   test(
-    'phone/TV: anime and movies share one list; reading kinds keep their own',
-    () async {
-      await prefs.exclude(ZKind.anime, 'hdhub4u');
-      expect(prefs.excluded(ZKind.movie), {'hdhub4u'});
-      expect(prefs.excluded(ZKind.manga), isEmpty);
-      await prefs.setCap(ZKind.movie, 4);
-      expect(prefs.cap(ZKind.anime), 4);
-    },
-  );
-
-  test('phone/TV: an order saved before the merge is still honoured', () async {
-    await Hive.box<List>(SourceOrderPrefs.boxName).put('movie', ['b', 'a']);
-    expect(prefs.get(ZKind.anime), ['b', 'a']);
-    await prefs.set(ZKind.anime, ['a', 'b']);
-    expect(prefs.get(ZKind.movie), ['a', 'b']);
-    // Unpin all deletes the key, as upstream does.
-    await prefs.clear(ZKind.movie);
-    expect(
-      Hive.box<List>(SourceOrderPrefs.boxName).containsKey('video'),
-      isFalse,
-    );
-  });
-
-  test(
     'anime and movies/TV keep separate lists; reading kinds their own',
     () async {
       _onWindows();

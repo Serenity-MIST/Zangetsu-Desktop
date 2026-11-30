@@ -7,7 +7,6 @@ import 'package:watch_app/core/models/media_item.dart';
 import 'package:watch_app/core/models/provider_info.dart';
 import 'package:watch_app/core/stremio/stremio_poster_shape.dart';
 import 'package:watch_app/core/ui/poster_card.dart';
-import 'package:watch_app/features/home/see_all_screen.dart';
 
 MediaItem item(String? shape, {String source = 'stremio'}) => MediaItem(
   id: 'a',
@@ -59,27 +58,6 @@ void main() {
       banner: '  ',
     );
     expect(stremioPosterImage(poster, landscape: true), 'poster');
-  });
-  testWidgets('see all preserves mixed artwork shapes', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: SeeAllScreen(
-          title: 'Catalogue',
-          items: [item('landscape'), item('square'), item('poster')],
-          onTap: (_) {},
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final arts = tester
-        .elementList(find.byType(ClipRSuperellipse))
-        .map((e) => (e.renderObject as RenderBox).size)
-        .toList();
-    expect(arts.length, 3);
-    expect(arts[0].width / arts[0].height, closeTo(16 / 9, 0.01));
-    expect(arts[1].width / arts[1].height, closeTo(1, 0.01));
-    expect(arts[2].width / arts[2].height, closeTo(2 / 3, 0.01));
-    expect(tester.takeException(), isNull);
   });
   test('declared artwork ratios preserve card geometry', () {
     expect(

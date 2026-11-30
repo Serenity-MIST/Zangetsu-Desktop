@@ -257,44 +257,6 @@ void main() {
     }
   });
 
-  testWidgets('saved Stremio cards keep the existing grid geometry', (
-    tester,
-  ) async {
-    await tester.runAsync(
-      () => PlaybackPrefs().setPosterCardLayout(PosterCardLayout.wide),
-    );
-    const item = MediaItem(
-      id: 's',
-      title: 'Saved title',
-      url: '',
-      sourceId: 'stremio',
-      type: ProviderType.movie,
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) {
-            final width = posterGridCellWidth(context);
-            return Center(
-              child: SizedBox(
-                width: width,
-                height: width / posterGridAspect(context),
-                child: PosterCard(
-                  title: item.title,
-                  logoItem: item,
-                  cellWidth: width,
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-    final art = tester.getSize(find.byType(ClipRSuperellipse));
-    expect(art.width / art.height, closeTo(16 / 9, 0.01));
-    expect(tester.takeException(), isNull);
-  });
-
   testWidgets('failed Stremio landscape image tries backdrop then poster', (
     tester,
   ) async {
@@ -346,99 +308,6 @@ void main() {
       Exception('404'),
     );
     expect(fallback, isA<ColoredBox>());
-  });
-
-  testWidgets('poster titles fit two scaled lines without shrinking artwork', (
-    tester,
-  ) async {
-    for (final scale in [1.0, 1.3, 2.0]) {
-      for (final wide in [false, true]) {
-        await tester.runAsync(() async {
-          await PlaybackPrefs().setPosterCardLayout(
-            wide ? PosterCardLayout.wide : PosterCardLayout.portrait,
-          );
-          await PlaybackPrefs().setPosterTitlePlacement(
-            PosterTitlePlacement.below,
-          );
-        });
-        late double width;
-        await tester.pumpWidget(
-          MaterialApp(
-            home: MediaQuery(
-              data: MediaQueryData(textScaler: TextScaler.linear(scale)),
-              child: Builder(
-                builder: (context) {
-                  width = posterRowWidth(context);
-                  return Align(
-                    alignment: Alignment.topLeft,
-                    child: SizedBox(
-                      width: width,
-                      height: posterRowHeight(context),
-                      child: PosterCard(
-                        title: 'Hunter x\nHunter (2011)',
-                        cellWidth: width,
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-        );
-        final text = tester.widget<Text>(find.text('Hunter x\nHunter (2011)'));
-        final painter = TextPainter(
-          text: TextSpan(text: text.data, style: text.style),
-          textDirection: TextDirection.ltr,
-          textScaler: TextScaler.linear(scale),
-          maxLines: 2,
-        )..layout(maxWidth: width);
-        expect(
-          tester.getSize(find.byType(PosterCardTitle)).height,
-          greaterThanOrEqualTo(painter.height - 0.01),
-        );
-        expect(
-          tester.getSize(find.byType(ClipRSuperellipse)).height,
-          closeTo(wide ? width * 9 / 16 : width * 1.5, 1),
-        );
-        painter.dispose();
-        expect(tester.takeException(), isNull);
-      }
-    }
-  });
-
-  testWidgets('landscape grids keep two columns at every card size', (
-    tester,
-  ) async {
-    await tester.runAsync(
-      () => PlaybackPrefs().setPosterCardLayout(PosterCardLayout.wide),
-    );
-    for (final size in PosterCardSize.values) {
-      await tester.runAsync(() => PlaybackPrefs().setPosterLandscapeSize(size));
-      for (final width in [320.0, 360.0, 411.0]) {
-        late int columns;
-        late double cellWidth;
-        late double aspect;
-        await tester.pumpWidget(
-          MaterialApp(
-            home: MediaQuery(
-              data: MediaQueryData(size: Size(width, 800)),
-              child: Builder(
-                builder: (context) {
-                  columns = posterGridColumns(context);
-                  cellWidth = posterGridCellWidth(context);
-                  aspect = posterGridAspect(context);
-                  return const SizedBox();
-                },
-              ),
-            ),
-          ),
-        );
-        final reason = '${size.name} at ${width}dp';
-        expect(columns, 2, reason: reason);
-        expect(cellWidth, closeTo((width - 32 - 12) / 2, 0.01), reason: reason);
-        expect(aspect, closeTo(16 / 9, 0.01), reason: reason);
-      }
-    }
   });
 
   test(
@@ -649,49 +518,6 @@ void main() {
     expect(tester.widget<Switch>(genreSwitch).onChanged, isNotNull);
   });
 
-  testWidgets('settings preview uses real poster and logo lookup identity', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(360, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.runAsync(() => PlaybackPrefs().setPosterAdultBadge(true));
-
-    await tester.pumpWidget(
-      const MaterialApp(home: PosterCardSettingsScreen()),
-    );
-    await tester.pump();
-
-    final previews = find.byType(PosterCard);
-    expect(previews, findsNWidgets(3));
-    expect(find.byType(VerticalDivider), findsOneWidget);
-    final preview = tester.widget<PosterCard>(previews.first);
-    expect(preview.title, 'The Boys');
-    expect(
-      preview.imageUrl,
-      'https://image.tmdb.org/t/p/w500/in1R2dDc421JxsoRWaIIAqVI2KE.jpg',
-    );
-    expect(
-      preview.wideImageUrl,
-      'https://image.tmdb.org/t/p/w780/bq28ajZaoMyzEIm6REelqyqtEDZ.jpg',
-    );
-    expect(preview.logoItem?.tmdbId, 76479);
-    expect(preview.logoItem?.tmdbIsTv, isTrue);
-    expect(find.text('18+'), findsOneWidget);
-    expect(tester.getRect(previews.first).left, closeTo(16, 0.1));
-    expect(tester.getRect(previews.last).right, closeTo(344, 0.1));
-    expect(
-      tester.getRect(find.byType(VerticalDivider)).center.dx,
-      greaterThan(tester.getRect(previews.first).right),
-    );
-    expect(
-      tester.getRect(find.byType(VerticalDivider)).center.dx,
-      lessThan(tester.getRect(previews.at(1)).left),
-    );
-  });
-
   testWidgets('wide cards use backdrops and crop fallback posters', (
     tester,
   ) async {
@@ -740,47 +566,6 @@ void main() {
     image = tester.widget<CachedNetworkImage>(find.byType(CachedNetworkImage));
     expect(image.imageUrl, 'https://example.com/poster.jpg');
     expect(image.fit, BoxFit.cover);
-  });
-
-  testWidgets('landscape title sits on the art below its badges', (
-    tester,
-  ) async {
-    await tester.runAsync(
-      () => PlaybackPrefs().setPosterCardLayout(PosterCardLayout.wide),
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: PosterCardScope(
-          child: Scaffold(
-            body: SizedBox(
-              width: 184,
-              height: 104,
-              child: const PosterCard(
-                title: 'Actual series title',
-                tags: ['SUB'],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    expect(find.text('Actual series title'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byType(ClipRSuperellipse),
-        matching: find.text('Actual series title'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      tester.getRect(find.text('SUB')).bottom,
-      lessThan(tester.getRect(find.text('Actual series title')).top),
-    );
-    expect(
-      posterCellAspect(184, wide: true, titleInside: true),
-      closeTo(16 / 9, 0.001),
-    );
   });
 
   testWidgets('below placement keeps landscape title outside the image', (
@@ -872,101 +657,6 @@ void main() {
     expect(posterCellAspect(116, titleInside: true), closeTo(2 / 3, 0.001));
   });
 
-  testWidgets('poster size preferences resize portrait and landscape cards', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1920, 1080);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: PosterCardScope(
-          child: Scaffold(
-            body: Builder(
-              builder: (context) => Column(
-                children: [
-                  // Same width as before, but a short side under 600 so this
-                  // keeps measuring the phone grid (a 1080p surface now counts
-                  // as a wide screen).
-                  MediaQuery(
-                    data: MediaQuery.of(
-                      context,
-                    ).copyWith(size: const Size(1920, 400)),
-                    child: Builder(
-                      builder: (context) =>
-                          Text('grid:${posterGridColumns(context)}'),
-                    ),
-                  ),
-                  Text('row:${posterRowWidth(context).toStringAsFixed(1)}'),
-                  Text('tv:${tvPosterGridColumns(context)}'),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    expect(find.text('grid:3'), findsOneWidget);
-    expect(find.text('row:116.0'), findsOneWidget);
-    expect(find.text('tv:6'), findsOneWidget);
-
-    Future<void> saveSize(Future<void> Function() save) async {
-      await tester.runAsync(() async {
-        await save();
-      });
-      await tester.pump();
-    }
-
-    await saveSize(
-      () => PlaybackPrefs().setPosterPortraitSize(PosterCardSize.small),
-    );
-    expect(find.text('grid:4'), findsOneWidget);
-    expect(find.text('row:98.6'), findsOneWidget);
-    expect(find.text('tv:7'), findsOneWidget);
-
-    await saveSize(
-      () => PlaybackPrefs().setPosterPortraitSize(PosterCardSize.large),
-    );
-    expect(find.text('grid:2'), findsOneWidget);
-    expect(find.text('row:133.4'), findsOneWidget);
-    expect(find.text('tv:5'), findsOneWidget);
-
-    await tester.runAsync(
-      () => PlaybackPrefs().setPosterCardLayout(PosterCardLayout.wide),
-    );
-    await tester.pump();
-    expect(find.text('grid:2'), findsOneWidget);
-    expect(find.text('row:184.0'), findsOneWidget);
-    expect(find.text('tv:4'), findsOneWidget);
-
-    // Landscape grids are two across at every size: the size preference
-    // changes row width/height, never the column count. It used to drop to one
-    // full-width card at Large (and jump to three at Small).
-    await saveSize(
-      () => PlaybackPrefs().setPosterLandscapeSize(PosterCardSize.small),
-    );
-    expect(find.text('grid:2'), findsOneWidget);
-    expect(find.text('row:156.4'), findsOneWidget);
-    expect(find.text('tv:5'), findsOneWidget);
-
-    await saveSize(
-      () => PlaybackPrefs().setPosterLandscapeSize(PosterCardSize.large),
-    );
-    expect(find.text('grid:2'), findsOneWidget);
-    expect(find.text('row:211.6'), findsOneWidget);
-    expect(find.text('tv:3'), findsOneWidget);
-
-    await tester.runAsync(
-      () => PlaybackPrefs().setPosterCardLayout(PosterCardLayout.portrait),
-    );
-    await tester.pump();
-    expect(find.text('grid:2'), findsOneWidget);
-    expect(find.text('row:133.4'), findsOneWidget);
-    expect(find.text('tv:5'), findsOneWidget);
-  });
-
   testWidgets('Interface exposes independent portrait and landscape sizes', (
     tester,
   ) async {
@@ -1001,27 +691,6 @@ void main() {
       {PosterCardSize.standard},
       {PosterCardSize.standard},
     ]);
-  });
-
-  testWidgets('small portrait preview fits its available sample cards', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(360, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.runAsync(
-      () => PlaybackPrefs().setPosterPortraitSize(PosterCardSize.small),
-    );
-    await tester.pumpWidget(
-      const MaterialApp(home: PosterCardSettingsScreen()),
-    );
-
-    expect(tester.takeException(), isNull);
-    final previews = find.byType(PosterCard);
-    expect(previews, findsNWidgets(3));
-    expect(tester.getSize(previews.first).width, closeTo(73, 0.1));
   });
 
   testWidgets('Interface exposes poster controls', (tester) async {

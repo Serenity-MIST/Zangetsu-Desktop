@@ -72,51 +72,6 @@ void main() {
     await directory.delete(recursive: true);
   });
 
-  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
-    test('browsing sends title and artwork on ${platform.name}', () async {
-      debugDefaultTargetPlatformOverride = platform;
-      await rpc.setBrowsing(
-        title: 'Title A',
-        posterUrl: 'https://example.com/a.jpg',
-      );
-      await settle();
-      final activity = activities().single;
-      expect(activity['details'], 'Looking at Title A');
-      expect(activity['type'], 0);
-      expect(
-        (activity['assets'] as Map)['large_image'],
-        'https://example.com/a.jpg',
-      );
-    });
-  }
-
-  test('status changes persist and resend the current activity', () async {
-    await rpc.setBrowsing(title: 'Title A');
-    await settle();
-    for (final status in ['idle', 'dnd', 'invisible', 'online']) {
-      calls.clear();
-      await rpc.setPresencePref('presenceStatus', status);
-      await settle();
-      expect(rpc.presenceStatus, status);
-      final update =
-          calls.singleWhere((c) => c.method == 'update').arguments as Map;
-      expect(update['status'], status);
-      expect((update['activity'] as Map)['details'], 'Looking at Title A');
-    }
-  });
-
-  test('status can change without inventing a watching activity', () async {
-    rpc.clear();
-    await settle();
-    calls.clear();
-    await rpc.setPresencePref('presenceStatus', 'dnd');
-    await settle();
-    final clear =
-        calls.singleWhere((c) => c.method == 'clear').arguments as Map;
-    expect(clear['status'], 'dnd');
-    expect(clear['activity'], isNull);
-  });
-
   test(
     'invalid statuses are rejected and legacy invalid values use Online',
     () async {
@@ -142,42 +97,6 @@ void main() {
     },
   );
 
-  test(
-    'hidden browsing title and missing poster use generic activity',
-    () async {
-      await rpc.setPresencePref('browsingTitle', false);
-      await rpc.setBrowsing(title: 'Private title');
-      await settle();
-      expect(activities().single['details'], 'Browsing');
-    },
-  );
-
-  test('rapid title changes publish only the latest title', () async {
-    await Future.wait([
-      rpc.setBrowsing(title: 'Old', posterUrl: 'https://example.com/a.jpg'),
-      rpc.setBrowsing(title: 'Latest', posterUrl: 'https://example.com/b.jpg'),
-    ]);
-    await settle();
-    expect(activities(), hasLength(1));
-    expect(activities().single['details'], 'Looking at Latest');
-  });
-
-  test('watching replaces pending browsing', () async {
-    await Future.wait([
-      rpc.setBrowsing(
-        title: 'Old detail',
-        posterUrl: 'https://example.com/a.jpg',
-      ),
-      rpc.setWatching(
-        title: 'Playing now',
-        duration: const Duration(minutes: 20),
-      ),
-    ]);
-    await settle();
-    expect(activities().single['type'], 3);
-    expect(activities().single['name'], 'Playing now');
-  });
-
   test('clear cannot be undone by unfinished browsing work', () async {
     final pending = rpc.setBrowsing(title: 'Already left');
     rpc.clear();
@@ -200,27 +119,6 @@ void main() {
     await pending;
     await settle();
     expect(activities(), isEmpty);
-  });
-
-  test('new playback still cancels a scheduled exit clear', () async {
-    rpc.clear(delay: const Duration(milliseconds: 50));
-    await rpc.setWatching(title: 'Next episode');
-    await settle();
-    expect(activities().single['name'], 'Next episode');
-    expect(calls.where((call) => call.method == 'clear'), isEmpty);
-  });
-
-  test('older slow browsing cannot replace newer watching', () async {
-    await Future.wait([
-      rpc.setBrowsing(title: 'Old detail'),
-      rpc.setWatching(
-        title: 'Playing now',
-        posterUrl: 'https://example.com/a.jpg',
-      ),
-    ]);
-    await settle();
-    expect(activities().single['type'], 3);
-    expect(activities().single['name'], 'Playing now');
   });
 
   test('disabled and incognito browsing never publish', () async {

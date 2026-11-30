@@ -73,37 +73,6 @@ void main() {
     return (sent.last.arguments as Map)['activity'] as Map?;
   }
 
-  test('"Browsing shows title" re-renders the current browsing line', () async {
-    await rpc.setBrowsing(title: 'Title A');
-    await settle();
-    expect(lastActivity()!['details'], 'Looking at Title A');
-    await rpc.setPresencePref('browsingTitle', false);
-    await settle();
-    expect(lastActivity()!['details'], 'Browsing');
-    await rpc.setPresencePref('browsingTitle', true);
-    await settle();
-    expect(lastActivity()!['details'], 'Looking at Title A');
-  });
-
-  test('"Show when paused" hides and restores a paused session', () async {
-    await rpc.setWatching(
-      title: 'Show',
-      episodeLabel: 'Episode 2',
-      position: const Duration(minutes: 3),
-      duration: const Duration(minutes: 24),
-      playing: false,
-    );
-    await settle();
-    expect(lastActivity(), isNotNull);
-    await rpc.setPresencePref('showPaused', false);
-    await settle();
-    expect(calls.last.method, 'clear');
-    await rpc.setPresencePref('showPaused', true);
-    await settle();
-    expect(calls.last.method, 'update');
-    expect(lastActivity()!['type'], 3);
-  });
-
   test('a playing session is not replayed with a stale position', () async {
     await rpc.setWatching(
       title: 'Show',

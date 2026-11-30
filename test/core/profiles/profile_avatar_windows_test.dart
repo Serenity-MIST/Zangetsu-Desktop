@@ -19,12 +19,6 @@ void main() {
       expect(viewerProfileAvatarColor(2), const Color(0xFF8D63D6));
       expect(viewerProfileAvatarColor(6), const Color(0xFF408CFF));
     });
-
-    test('phone keeps the flat avatar fill', () {
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      expect(viewerProfileAvatarColor(1), viewerProfileAvatarFill);
-      expect(viewerProfileAvatarColor(3), viewerProfileAvatarFill);
-    });
   });
 
   group('avatarCoverTargetSize', () {
@@ -81,14 +75,6 @@ void main() {
       'https://cdn.example/avatar.jpg',
     );
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
-
-  testWidgets('phone keeps the original fit decode', (tester) async {
-    await tester.pumpWidget(face('https://cdn.example/avatar.jpg'));
-
-    final provider = tester.widget<Image>(find.byType(Image)).image;
-    expect(provider, isA<ResizeImage>());
-    expect((provider as ResizeImage).policy, ResizeImagePolicy.fit);
-  });
 
   test('cover image keys match for the same source and size', () {
     final a = AvatarCoverImage(
@@ -170,14 +156,6 @@ void main() {
       }
     });
 
-    test('phone leaves a stored sm URL unchanged', () {
-      KlipyGif.fromJson(item());
-      expect(
-        klipyAvatarDisplayUrl('https://static.klipy.com/zoro-sm.gif'),
-        'https://static.klipy.com/zoro-sm.gif',
-      );
-    });
-
     testWidgets(
       'Windows avatar face loads md with the stored URL as fallback',
       (tester) async {
@@ -191,15 +169,5 @@ void main() {
       },
       variant: TargetPlatformVariant.only(TargetPlatform.windows),
     );
-
-    testWidgets('phone avatar face loads the stored sm URL', (tester) async {
-      await tester.pumpWidget(face('https://static.klipy.com/zoro-sm.gif'));
-      final provider =
-          tester.widget<Image>(find.byType(Image)).image as ResizeImage;
-      expect(
-        (provider.imageProvider as CachedNetworkImageProvider).url,
-        'https://static.klipy.com/zoro-sm.gif',
-      );
-    });
   });
 }

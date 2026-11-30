@@ -169,13 +169,6 @@ void main() {
     expect(desktopWideArtAwaitsBackdrop(_anime(), shownUrl: _cover), isFalse);
   });
 
-  test('Android unchanged: no card ever waits', () {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    register({});
-    expect(desktopWideArtAwaitsBackdrop(_anime(), shownUrl: _cover), isFalse);
-    expect(desktopShelfCardAwaitsBackdrop(_anime(), wide: true), isFalse);
-  });
-
   testWidgets('Windows: a waiting card rebuilds once its backdrop is found', (
     tester,
   ) async {

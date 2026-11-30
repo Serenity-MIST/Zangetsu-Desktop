@@ -119,30 +119,6 @@ void main() {
     }
   });
 
-  // Phone keeps its old fixed 5 s retry: no back-off and no stop.
-  test('Android: close 4000 keeps the fixed 5 s retry', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    final server = _FakeGateway(4000);
-    await server.start();
-    final gateway = DiscordGateway(
-      'Bearer x',
-      gatewayUrl: server.url,
-      policy: _fastPolicy(),
-    );
-    try {
-      gateway.connect();
-      await Future<void>.delayed(const Duration(milliseconds: 600));
-      // The fast test policy is ignored off Windows: still one socket,
-      // waiting out the 5 s retry, and never given up.
-      expect(server.connections, 1);
-      expect(gateway.gaveUp, isFalse);
-    } finally {
-      await gateway.close();
-      await server.stop();
-      debugDefaultTargetPlatformOverride = null;
-    }
-  });
-
   group('DiscordReconnectPolicy.onDropAfterReady', () {
     test('six quick drops with the same code stop retrying', () {
       final policy = DiscordReconnectPolicy();

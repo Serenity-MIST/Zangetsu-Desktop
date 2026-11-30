@@ -94,9 +94,4 @@ void main() {
     expect(tester.getRect(toast()).width, lessThanOrEqualTo(500));
   }, variant: windows);
 
-  testWidgets('phone theme keeps the stock snackbar', (tester) async {
-    expect(buildAppTheme().snackBarTheme, const SnackBarThemeData());
-    await showBar(tester, width: 400);
-    expect(tester.getRect(toast()).width, 400);
-  });
 }

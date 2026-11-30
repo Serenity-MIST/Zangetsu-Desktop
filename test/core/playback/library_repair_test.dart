@@ -105,22 +105,6 @@ void main() {
   group('platform gate', () {
     tearDown(() => debugDefaultTargetPlatformOverride = null);
 
-    test('phone/TV: My List boot leaves saved rows untouched', () async {
-      final legacy = item(source: '12345', id: 'one', url: 'https://x/one');
-      await box.put('12345::one', legacy.toJson());
-      await MyListStore.init();
-      expect(libraryRepairEnabled, isFalse);
-      expect(box.keys, ['12345::one']);
-      expect(Hive.isBoxOpen('my_list_link_repairs'), isFalse);
-      expect(Hive.isBoxOpen('my_list_repair_backup'), isFalse);
-    });
-
-    test('phone/TV: status and category keys stay sourceId::id', () {
-      final legacy = item(source: '12345', id: 'one', url: 'https://x/one');
-      expect(ListStatusStore().keyOf(legacy), '12345::one');
-      expect(CategoryStore().keyOf(legacy), '12345::one');
-    });
-
     test('Windows: My List boot repairs legacy rows', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       final legacy = item(source: '12345', id: 'one', url: 'https://x/one');

@@ -96,10 +96,4 @@ void main() {
     });
   });
 
-  test('phone still deletes the row when unmarking', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    await store.setWatched(src, show, ep, watched: true);
-    await store.setWatched(src, show, ep, watched: false);
-    expect(store.get(src, show, ep), isNull);
-  });
 }

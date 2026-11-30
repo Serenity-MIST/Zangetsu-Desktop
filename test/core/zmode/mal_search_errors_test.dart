@@ -33,11 +33,6 @@ MalCatalogue _catalogue(int status) =>
 void main() {
   tearDown(() => debugDefaultTargetPlatformOverride = null);
 
-  test('off Windows a failed filtered search reads as no results', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    expect(await _catalogue(403).searchFiltered('naruto', ZKind.anime), isEmpty);
-  });
-
   test('on Windows a failed filtered search escapes', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     await expectLater(

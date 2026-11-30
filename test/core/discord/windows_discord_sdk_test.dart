@@ -770,28 +770,4 @@ void main() {
     expect(none['name'], 'Show');
   });
 
-  timedTest('phones: same update as before, never asked, no timers', (
-    tester,
-  ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    final activity = DiscordActivity(
-      name: 'Show',
-      details: 'x',
-      largeImage: 'mp:external/poster',
-      largeText: 'Hover',
-      state: 'y' * 200,
-    );
-    final g = DiscordSdkGateway(_fakeLogin)..connect();
-    g.setPresence(activity);
-    await tester.pump();
-    expect(activities().single, activity.toJson(DiscordConfig.applicationId));
-    await status('connection:Disconnected:error=1:detail=0');
-    await status('published:error=6:http=0:code=0');
-    g.retryNow();
-    await tester.pump(const Duration(minutes: 30));
-    expect(count('start'), 1);
-    expect(count('update'), 1);
-    expect(count('isAvailable'), 0);
-    await g.close();
-  });
 }

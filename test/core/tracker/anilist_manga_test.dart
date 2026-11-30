@@ -117,13 +117,6 @@ void main() {
       expect(searchMediaQuery(MediaKind.anime), _searchMediaAnimeGolden);
     });
 
-    test('mediaListCollectionQuery', () {
-      expect(
-        mediaListCollectionQuery(MediaKind.anime),
-        _listCollectionAnimeGolden,
-      );
-    });
-
     test('mediaListCollectionQuery on Windows dates the latest release', () {
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);

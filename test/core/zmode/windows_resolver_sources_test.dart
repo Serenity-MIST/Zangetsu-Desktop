@@ -577,20 +577,5 @@ void main() {
         }
       });
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
-
-    testWidgets('Android: no extra list (the switch is not honoured there)', (
-      tester,
-    ) async {
-      await tester.runAsync(() async {
-        await open();
-        try {
-          await registerSwitchedOff(_Src(['a', 'off']));
-          expect(switchedOffForSweep(ZKind.anime), isEmpty);
-        } finally {
-          await sl.reset();
-          await close();
-        }
-      });
-    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
 }

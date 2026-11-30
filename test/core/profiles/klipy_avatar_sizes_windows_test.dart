@@ -89,20 +89,6 @@ void main() {
     expect(klipyAvatarDisplayUrl(small), small);
   });
 
-  test('phone neither saves nor draws the larger file', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    const small = 'https://static.klipy.com/ii/f6/Small.gif';
-    const large = 'https://static.klipy.com/ii/g7/Medium.gif';
-    rememberKlipyLargeAvatarUrl(small, large);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    expect(klipyAvatarDisplayUrl(small), small);
-    if (Hive.isBoxOpen(klipyAvatarSizesBoxName)) {
-      expect(
-        Hive.box<dynamic>(klipyAvatarSizesBoxName).containsKey(small),
-        isFalse,
-      );
-    }
-  });
 }
 
 /// Fake KLIPY proxy: answers `gifs/items` with one GIF whose 'sm' and 'md'

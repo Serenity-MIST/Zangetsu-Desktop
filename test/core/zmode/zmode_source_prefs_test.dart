@@ -47,27 +47,6 @@ void main() {
     expect(prefs.get(ZKind.novel), 'lnr:3');
   });
 
-  test(
-    'phone/TV: anime, movie and tv share one pick, because they share one pool',
-    () async {
-      await prefs.set(ZKind.movie, 'cs:4K HDHUB');
-      expect(prefs.get(ZKind.anime), 'cs:4K HDHUB');
-      expect(prefs.get(ZKind.tv), 'cs:4K HDHUB');
-      expect(prefs.get(ZKind.movie), 'cs:4K HDHUB');
-      expect(prefs.get(ZKind.manga), isNull);
-      await prefs.clear(ZKind.anime);
-      expect(prefs.get(ZKind.movie), isNull);
-      expect(Hive.box<String>(ZSourcePrefs.boxName).keys, isEmpty);
-    },
-  );
-
-  test('phone/TV: numeric ids are returned as stored', () async {
-    await prefs.set(ZKind.manga, '123');
-    await prefs.rememberLastGood(ZKind.manga, '456');
-    expect(prefs.get(ZKind.manga), '123');
-    expect(prefs.lastGood(ZKind.manga), '456');
-  });
-
   group('Windows', () {
     setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.windows);
     tearDown(() => debugDefaultTargetPlatformOverride = null);

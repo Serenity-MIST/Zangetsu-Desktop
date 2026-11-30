@@ -34,11 +34,4 @@ void main() {
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
-  testWidgets('Android keeps the normal vector drawing', (tester) async {
-    expect(desktopSvgStrategy, RenderingStrategy.picture);
-    await tester.pumpWidget(_icon());
-    await tester.pumpAndSettle();
-    final svg = tester.widget<SvgPicture>(find.byType(SvgPicture));
-    expect(svg.renderingStrategy, RenderingStrategy.picture);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

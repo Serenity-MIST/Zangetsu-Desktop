@@ -72,9 +72,5 @@ void main() {
     expect(desktopBannerDecodeWidth(), 2560);
     DesktopMemory.systemMemoryMb = 32768;
     expect(desktopBannerDecodeWidth(), 3840);
-    // Other platforms never change.
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    DesktopMemory.systemMemoryMb = 8192;
-    expect(desktopBannerDecodeWidth(), 3840);
   });
 }

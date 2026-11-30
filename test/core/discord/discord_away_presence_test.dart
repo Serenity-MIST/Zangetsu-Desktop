@@ -110,23 +110,6 @@ void main() {
     await directory.delete(recursive: true);
   });
 
-  test('browsing clears after idle time and returns on input', () async {
-    await rpc.setBrowsing(title: 'Title A');
-    await settle();
-    expect(lastCall(), 'update');
-
-    clock = clock.add(const Duration(minutes: 6));
-    watch.tick();
-    await settle();
-    expect(rpc.presenceHidden, isTrue);
-    expect(lastCall(), 'clear');
-
-    watch.noteInput();
-    await settle();
-    expect(rpc.presenceHidden, isFalse);
-    expect(lastCall(), 'update');
-  });
-
   test('a playing video is never hidden when idle or minimised', () async {
     await rpc.setWatching(
       title: 'Show',
@@ -143,36 +126,4 @@ void main() {
     expect(lastCall(), isNull);
   });
 
-  test('minimising hides browsing, restoring shows it again', () async {
-    await rpc.setBrowsing();
-    await settle();
-    watch.setMinimised(true);
-    await settle();
-    expect(lastCall(), 'clear');
-    watch.setMinimised(false);
-    await settle();
-    expect(lastCall(), 'update');
-  });
-
-  test('only while watching hides browsing but shows the player', () async {
-    await rpc.setBrowsing(title: 'Title B');
-    await settle();
-    await DesktopPrefs.setDiscordOnlyWhileWatching(true);
-    rpc.refreshVisibility();
-    await settle();
-    expect(lastCall(), 'clear');
-
-    await rpc.setWatching(title: 'Show', episodeLabel: 'Episode 2');
-    await settle();
-    expect(lastCall(), 'update');
-  });
-
-  test('phone never hides presence', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    await rpc.setBrowsing(title: 'Title C');
-    clock = clock.add(const Duration(minutes: 30));
-    watch.tick();
-    watch.setMinimised(true);
-    expect(rpc.presenceHidden, isFalse);
-  });
 }

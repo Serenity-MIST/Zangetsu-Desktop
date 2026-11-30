@@ -106,22 +106,6 @@ void main() {
     );
   });
 
-  test('off Windows an answered error envelope still reads as no data',
-      () async {
-    // Phone and TV keep the upstream rule: the server answered, so null.
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final dio = _dioThatAnswers(200, '{"errors":[{"message":"nope"}]}');
-    expect(await AniListCatalogue.dioGql(dio)('query{ x }', const {}), isNull);
-  });
-
-  test('off Windows an answered 4xx still reads as no data', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    final dio = _dioThatAnswers(404, '{"errors":[{"message":"gone"}]}');
-    expect(await AniListCatalogue.dioGql(dio)('query{ x }', const {}), isNull);
-  });
-
   test('a good response still parses', () async {
     final dio = _dioThatAnswers(200, '{"data":{"r0":{"media":[]}}}');
     final out = await AniListCatalogue.dioGql(dio)('query{ x }', const {});

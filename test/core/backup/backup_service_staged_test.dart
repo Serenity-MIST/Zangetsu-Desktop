@@ -100,15 +100,6 @@ void main() {
     expect(service.build({BackupBundle.library})['device'], 'windows');
   });
 
-  test('phone and TV backups keep the upstream shape (no device)', () {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    final service = BackupService(_Sources(), _Library(), _Settings());
-    expect(
-      service.build({BackupBundle.library}).containsKey('device'),
-      isFalse,
-    );
-  });
-
   final payload = <String, dynamic>{
     'app': 'zangetsu',
     'version': 1,

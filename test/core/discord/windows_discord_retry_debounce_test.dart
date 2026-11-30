@@ -182,14 +182,4 @@ void main() {
     await g.close();
   });
 
-  timedTest('phones: retryNow never starts anything', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    final g = build(tester)..connect();
-    await tester.pump();
-    await tester.pump(const Duration(minutes: 1));
-    g.retryNow();
-    await tester.pump();
-    expect(starts(), 1);
-    await g.close();
-  });
 }

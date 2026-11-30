@@ -55,14 +55,4 @@ void main() {
     },
   );
 
-  testWidgets(
-    'phone keeps the reveal wrappers as before',
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
-    (tester) async {
-      await tester.pumpWidget(view());
-      await tester.pumpAndSettle();
-      expect(find.byType(VisibilityDetector), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
 }

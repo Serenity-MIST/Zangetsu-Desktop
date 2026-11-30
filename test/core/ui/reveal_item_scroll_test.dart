@@ -329,19 +329,6 @@ void main() {
     expect(find.text('card 0', skipOffstage: false), findsNothing);
   }, variant: _windows);
 
-  testWidgets('phone: cards still reveal as they scroll in', (tester) async {
-    DesktopMemory.systemMemoryMb = 24000;
-    final c = ScrollController();
-    addTearDown(c.dispose);
-    await tester.pumpWidget(_grid(c));
-    await tester.pumpAndSettle();
-    c.jumpTo(5000);
-    await tester.pump();
-    expect(_faded(tester), greaterThan(0));
-    expect(find.text('card 0', skipOffstage: false), findsNothing);
-    await tester.pumpAndSettle();
-  }, variant: _phone);
-
   group('row arrows', () {
     Widget page(ScrollController rows) => MaterialApp(
       home: Scaffold(

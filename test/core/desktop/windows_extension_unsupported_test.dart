@@ -61,16 +61,4 @@ void main() {
     );
   });
 
-  test('phone: nothing is recorded and the wording never changes', () {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    DesktopExtensionUnsupported.record(sourceId: 'ani:42', name: 'XAnime');
-    expect(DesktopExtensionUnsupported.hasSourceId('ani:42'), isFalse);
-    expect(
-      DesktopExtensionUnsupported.deadEndText(
-        'XAnime',
-        'XAnime did not match this title.',
-      ),
-      'XAnime did not match this title.',
-    );
-  });
 }

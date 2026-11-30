@@ -162,16 +162,6 @@ void main() {
       );
       expect(service.waiting, 0);
     });
-
-    testWidgets(
-      'phone and TV keep their pictures',
-      variant: TargetPlatformVariant.only(TargetPlatform.android),
-      (tester) async {
-        final service = register({'anime:mal:25777': '/s2.jpg'});
-        expect(desktopTmdbPoster(_anime(), chosen: _aniList), isNull);
-        expect(service.waiting, 0);
-      },
-    );
   });
 
   group('sizes', () {

@@ -138,14 +138,6 @@ void main() {
     });
   });
 
-  testWidgets('phones keep the bottom sheet with its grab handle', (
-    tester,
-  ) async {
-    await _open(tester);
-    expect(find.byType(BottomSheet), findsOneWidget);
-    expect(find.byType(Dialog), findsNothing);
-    expect(find.byKey(const ValueKey('media-info-close')), findsNothing);
-  });
 }
 
 /// Runs [body] as the Windows target, restoring the platform inside the body

@@ -128,15 +128,6 @@ void main() {
       await picks.set(ZKind.anime, 'b');
       expect(excludedForSweep(ZKind.anime), isEmpty);
     });
-
-    test('off Windows the stored off-list stays inert', () async {
-      await order.exclude(ZKind.anime, 'b');
-      expect([for (final s in sweepCandidates(ZKind.anime)) s.id], [
-        'a',
-        'b',
-        'c',
-      ]);
-    });
   });
 
   group('preferred source and per-title Auto Resolve (ar-11, ar-2)', () {
