@@ -1,18 +1,12 @@
-import 'package:background_downloader/background_downloader.dart';
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../../core/desktop/desktop_reveal.dart';
 import '../../core/ui/desktop_settings_surface.dart';
 import '../../core/di/injector.dart';
-import '../../core/download/download_manager.dart';
 import '../../core/download/download_prefs.dart';
-import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../l10n/l10n.dart';
 import '../../core/ui/settings_widgets.dart';
-import '../../core/ui/settings_search_target.dart';
 import 'desktop_settings_workspace.dart' show DesktopSettingsColumn;
 
 /// A clear, human folder name derived from a SAF directory tree URI — the
@@ -35,8 +29,8 @@ String folderLabelFromUri(Uri treeUri) {
   return [?root, ...parts].join(' › ');
 }
 
-/// Lets the user pick a custom SAF directory for MP4 downloads, or reset
-/// back to the default Downloads › Zangetsu location.
+/// Lets the user pick a custom download folder on this PC, open it in File
+/// Explorer, or reset back to the default Downloads\Zangetsu folder.
 class DownloadLocationScreen extends StatefulWidget {
   const DownloadLocationScreen({super.key});
 
@@ -45,34 +39,13 @@ class DownloadLocationScreen extends StatefulWidget {
 }
 
 class _DownloadLocationScreenState extends State<DownloadLocationScreen> {
-  // Detected drives (internal + any SD/USB/SSD) — the CloudStream-style list
-  // that works without the SAF picker. Loaded from the native side.
-  List<({String path, String label, bool removable})> _volumes = const [];
-
-  @override
-  void initState() {
-    super.initState();
-    _loadVolumes();
-  }
-
-  Future<void> _loadVolumes() async {
-    // Only Android exposes its storage-volume API. Windows uses the native
-    // directory picker and must not initialize download services to list it.
-    if (_isWindows) return;
-    final v = await sl<DownloadManager>().listDownloadVolumes();
-    if (mounted) setState(() => _volumes = v);
-  }
-
-  /// Windows build: desktop styling, real paths and Explorer actions.
-  bool get _isWindows => defaultTargetPlatform == TargetPlatform.windows;
-
   @override
   Widget build(BuildContext context) {
     // Windows reaches this page from the Downloads dock tab, Home and the
     // reader export too, all outside the settings workspace. Provide the
     // desktop settings scope here so it always renders the graphite design,
     // with the column centred in the window since no sidebar stands beside it.
-    if (_isWindows && !DesktopSettingsScope.contains(context)) {
+    if (!DesktopSettingsScope.contains(context)) {
       return DesktopSettingsScope(
         standalone: true,
         child: Builder(builder: _page),
@@ -207,154 +180,6 @@ class _DownloadLocationScreenState extends State<DownloadLocationScreen> {
     );
   }
 
-  Widget _page(BuildContext context) {
-    if (_isWindows) return _windowsPage(context);
-    final prefs = sl<DownloadPrefs>();
-    final current = prefs.locationUri;
-    return Scaffold(
-      backgroundColor: settingsPageBackground(context),
-      appBar: settingsAppBar(context.l10n.downloadLocation),
-      body: SettingsSearchList(
-        padding: const EdgeInsets.only(top: 4, bottom: 28),
-        children: [
-          SettingsSectionLabel(context.l10n.currentLocation),
-          SettingsCard(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 14,
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.folder_rounded,
-                      color: AppColors.textSecondary,
-                      size: 22,
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Text(
-                        downloadDestinationLabel(
-                          keepPrivate: prefs.keepPrivate,
-                          locationLabel: prefs.locationLabel,
-                          publicFallback: _isWindows
-                              ? 'Choose a folder before your first download'
-                              : context.l10n.downloadsZangetsu,
-                        ),
-                        style: AppText.body,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          // While the private toggle is on, a picked folder is OVERRIDDEN — the
-          // file never leaves app storage. Offering the drive list and the
-          // folder picker then is a lie: they look actionable but change
-          // nothing. Hide them instead, so the screen states one truth.
-          if (!prefs.keepPrivate && _volumes.isNotEmpty) ...[
-            SettingsSectionLabel(context.l10n.availableDrives),
-            SettingsCard(
-              children: [
-                for (final v in _volumes)
-                  SettingsTile(
-                    icon: v.removable
-                        ? Icons.sd_storage_rounded
-                        : Icons.smartphone_rounded,
-                    title: v.label,
-                    subtitle: v.removable
-                        ? context.l10n.removableDrive
-                        : context.l10n.onThisDevice,
-                    iconAccent: current == v.path,
-                    trailing: current == v.path
-                        ? Icon(
-                            Icons.check_rounded,
-                            color: AppColors.accent,
-                            size: 20,
-                          )
-                        : null,
-                    onTap: () async {
-                      await sl<DownloadPrefs>().setLocation(v.path, v.label);
-                      if (mounted) setState(() {});
-                    },
-                  ),
-              ],
-            ),
-          ],
-          if (!prefs.keepPrivate)
-            SettingsCard(
-              children: [
-                SettingsTile(
-                  icon: Icons.folder_open_outlined,
-                  title: context.l10n.chooseFolder,
-                  onTap: () async {
-                    if (_isWindows) {
-                      await prefs.chooseDesktopFolder();
-                      if (mounted) setState(() {});
-                      return;
-                    }
-                    final uri = await FileDownloader().uri.pickDirectory(
-                      persistedUriPermission: true,
-                    );
-                    if (uri == null) return; // canceled
-                    await sl<DownloadPrefs>().setLocation(
-                      uri.toString(),
-                      folderLabelFromUri(uri),
-                    );
-                    if (mounted) setState(() {});
-                  },
-                ),
-                if (prefs.locationUri != null)
-                  SettingsTile(
-                    icon: Icons.restore_rounded,
-                    title: context.l10n.resetToDefault,
-                    onTap: () async {
-                      await sl<DownloadPrefs>().setLocation(null, null);
-                      if (mounted) setState(() {});
-                    },
-                  ),
-              ],
-            ),
-          // Its own section label, like every other group on this screen: without
-          // one the toggle card butts straight against the folder card above and
-          // reads as part of it. This is the gap that separates them.
-          if (!_isWindows) ...[
-            SettingsSectionLabel(context.l10n.privacy),
-            SettingsCard(
-              children: [
-                SettingsTile(
-                  icon: Icons.lock_outline_rounded,
-                  title: context.l10n.keepDownloadsPrivate,
-                  subtitle: context.l10n.keepDownloadsPrivateSubtitle,
-                  subtitleMaxLines: null,
-                  onTap: () async {
-                    await prefs.setKeepPrivate(!prefs.keepPrivate);
-                    if (mounted) setState(() {});
-                  },
-                  trailing: Switch.adaptive(
-                    value: prefs.keepPrivate,
-                    activeThumbColor: AppColors.accent,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    onChanged: (v) async {
-                      await prefs.setKeepPrivate(v);
-                      if (mounted) setState(() {});
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ],
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
-            child: Text(
-              context.l10n.newDownloadsSaveHere,
-              style: AppText.caption,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  /// Page body. This Windows-only build always shows the desktop folder page.
+  Widget _page(BuildContext context) => _windowsPage(context);
 }

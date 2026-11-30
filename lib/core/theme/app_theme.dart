@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'app_colors.dart';
 import 'app_text.dart';
@@ -6,11 +5,10 @@ import 'app_text.dart';
 /// Widest a Windows snackbar grows; narrower windows use the full width.
 const double kDesktopSnackBarWidth = 640;
 
-/// Windows-only snackbar look: a bounded, centred, floating graphite toast
-/// instead of a bar stretched across the whole window. Null elsewhere, so the
-/// phone/TV theme is untouched. A SnackBar's own width/colours still win.
+/// Windows snackbar look: a bounded, centred, floating graphite toast
+/// instead of a bar stretched across the whole window. A SnackBar's own
+/// width/colours still win. Never null; the nullable type is kept for callers.
 SnackBarThemeData? desktopSnackBarTheme() {
-  if (defaultTargetPlatform != TargetPlatform.windows) return null;
   return SnackBarThemeData(
     behavior: SnackBarBehavior.floating,
     width: kDesktopSnackBarWidth,
@@ -30,12 +28,11 @@ SnackBarThemeData? desktopSnackBarTheme() {
   );
 }
 
-/// Windows-only hover tooltip look: the same dark graphite card as the
-/// desktop snackbar, instead of Material's light grey bubble that clashes
-/// with the dark UI. Null elsewhere, so phone/TV tooltips are unchanged.
-/// A local TooltipTheme (e.g. the player's) still wins.
+/// Windows hover tooltip look: the same dark graphite card as the desktop
+/// snackbar, instead of Material's light grey bubble that clashes with the
+/// dark UI. A local TooltipTheme (e.g. the player's) still wins. Never null;
+/// the nullable type is kept for callers.
 TooltipThemeData? desktopTooltipTheme() {
-  if (defaultTargetPlatform != TargetPlatform.windows) return null;
   return TooltipThemeData(
     decoration: BoxDecoration(
       color: const Color(0xFF1F2026),
@@ -84,9 +81,8 @@ ThemeData buildAppTheme() {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
     ),
-    // Windows only; null keeps the stock phone/TV snackbars.
+    // The Windows graphite snackbars and tooltips.
     snackBarTheme: desktopSnackBarTheme(),
-    // Windows only; null keeps the stock phone/TV tooltips.
     tooltipTheme: desktopTooltipTheme(),
     dividerTheme: const DividerThemeData(
       color: AppColors.hairline,

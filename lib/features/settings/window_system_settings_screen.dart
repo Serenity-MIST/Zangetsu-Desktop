@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/desktop/desktop_native.dart';
@@ -194,8 +193,8 @@ class _WindowSystemSettingsScreenState
     // provide the desktop scope so it always renders the graphite design,
     // with the column centred since no Settings sidebar stands beside it
     // (like Download location and Manual matches).
-    if (defaultTargetPlatform == TargetPlatform.windows &&
-        !DesktopSettingsScope.contains(context)) {
+    // (The platform check was dropped: this app only runs on Windows.)
+    if (!DesktopSettingsScope.contains(context)) {
       return DesktopSettingsScope(
         standalone: true,
         child: Builder(builder: _page),

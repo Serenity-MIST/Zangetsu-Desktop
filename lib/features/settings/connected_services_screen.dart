@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../core/anilist/anilist_service.dart';
 import '../../core/di/injector.dart';
 import '../../core/discord/discord_rpc.dart';
-import '../../core/platform/apple_tv.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/tracker/mal_service.dart';
@@ -14,7 +13,6 @@ import '../../core/ui/desktop_settings_surface.dart';
 import '../../core/ui/settings_widgets.dart';
 import '../../l10n/l10n.dart';
 import '../../l10n/ui_strings.dart';
-import '../auth/tv_tracker_connect_screen.dart';
 import 'discord_settings_screen.dart';
 import 'tracker_settings_screen.dart';
 
@@ -31,6 +29,9 @@ List<_TrackerRow> _trackerRows() => [
 class ConnectedServicesScreen extends StatefulWidget {
   const ConnectedServicesScreen({super.key, required this.isTv});
 
+  /// Kept for API compatibility with existing callers. The Windows app never
+  /// runs in TV mode, so the screen always uses its desktop layout and
+  /// ignores this flag.
   final bool isTv;
 
   static int get connectedTrackerCount =>
@@ -50,14 +51,7 @@ class _ConnectedServicesScreenState extends State<ConnectedServicesScreen> {
   }
 
   Future<void> _manageTracker(_TrackerRow row) async {
-    if (!widget.isTv) {
-      await _open(TrackerSettingsScreen(tracker: row.tracker));
-    } else if (row.tracker.isConnected) {
-      await row.tracker.disconnect();
-      if (mounted) setState(() {});
-    } else {
-      await _open(TvTrackerConnectScreen(trackerId: row.id));
-    }
+    await _open(TrackerSettingsScreen(tracker: row.tracker));
   }
 
   Widget _serviceLogo(String id) {
@@ -79,7 +73,7 @@ class _ConnectedServicesScreenState extends State<ConnectedServicesScreen> {
     );
   }
 
-  SettingsTile _trackerTile(_TrackerRow row, {required bool autofocus}) {
+  SettingsTile _trackerTile(_TrackerRow row) {
     final l10n = context.l10n;
     final connected = row.tracker.isConnected;
     final name = connected ? row.tracker.viewerName : null;
@@ -94,13 +88,6 @@ class _ConnectedServicesScreenState extends State<ConnectedServicesScreen> {
       title: row.name,
       subtitle: status,
       semanticLabel: '${row.name}, $status',
-      autofocus: autofocus,
-      trailing: widget.isTv
-          ? Text(
-              connected ? l10n.disconnect : l10n.connect,
-              style: AppText.caption.copyWith(color: AppColors.textSecondary),
-            )
-          : null,
       onTap: () => _manageTracker(row),
     );
   }
@@ -115,9 +102,9 @@ class _ConnectedServicesScreenState extends State<ConnectedServicesScreen> {
         : l10n.off;
     // Windows settings workspace: laid out like the Reader page, a plain list
     // from the left edge whose cards cap themselves at the shared settings
-    // width (centred only when the page fills the window on its own). Phone
-    // and TV keep the centred 680 column.
-    final desktop = !widget.isTv && DesktopSettingsScope.contains(context);
+    // width (centred only when the page fills the window on its own). Outside
+    // the desktop settings scope it keeps the centred 680 column.
+    final desktop = DesktopSettingsScope.contains(context);
     return Scaffold(
       backgroundColor: desktop ? settingsPageBackground(context) : AppColors.bg,
       appBar: settingsAppBar(
@@ -129,7 +116,7 @@ class _ConnectedServicesScreenState extends State<ConnectedServicesScreen> {
               ? const BoxConstraints()
               : const BoxConstraints(maxWidth: 680),
           child: ListView(
-            clipBehavior: widget.isTv ? Clip.none : Clip.hardEdge,
+            clipBehavior: Clip.hardEdge,
             padding: desktop
                 ? DesktopSettingsScope.listPadding(context, top: 16, bottom: 28)
                 : const EdgeInsets.only(top: 8, bottom: 24),
@@ -138,11 +125,10 @@ class _ConnectedServicesScreenState extends State<ConnectedServicesScreen> {
               SettingsCard(
                 radius: 26,
                 children: [
-                  for (var i = 0; i < trackers.length; i++)
-                    _trackerTile(trackers[i], autofocus: widget.isTv && i == 0),
+                  for (final row in trackers) _trackerTile(row),
                 ],
               ),
-              if (discord != null && (!widget.isTv || !isAppleTv)) ...[
+              if (discord != null) ...[
                 const SettingsSectionLabel('Activity sharing'),
                 SettingsCard(
                   radius: 26,
@@ -165,16 +151,6 @@ class _ConnectedServicesScreenState extends State<ConnectedServicesScreen> {
                   ],
                 ),
               ],
-              if (widget.isTv)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(28, 18, 20, 0),
-                  child: Text(
-                    l10n.disconnectingHereOnlySignsThisTrackerOutOnTheTVYourPhoneStaysConnected,
-                    style: AppText.caption.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ),
             ],
           ),
         ),

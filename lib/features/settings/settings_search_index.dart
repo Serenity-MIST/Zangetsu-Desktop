@@ -56,10 +56,6 @@ abstract final class LeafParent {
 /// tests can flip it with `debugDefaultTargetPlatformOverride`.
 bool _onWindows() => defaultTargetPlatform == TargetPlatform.windows;
 
-/// Leaf predicate: the owning page hides this row on Windows, so Windows
-/// search must not offer it either.
-bool _hiddenOnWindows() => !_onWindows();
-
 /// Leaf predicate for the Aniyomi NSFW row: Windows shows it only when the
 /// bundled extension engine exists, because without it there are no Aniyomi
 /// sources for the switch to affect. The Privacy page uses the same check.
@@ -162,12 +158,6 @@ final settingsLeaves = <SettingsLeaf>[
   ),
   SettingsLeaf(
     LeafParent.playback,
-    (l) => l.defaultAudio,
-    keywords: 'sub dub language',
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.playback,
     (l) => l.defaultAudioAnimeSubDub,
     keywords: 'sub dub',
   ),
@@ -183,12 +173,6 @@ final settingsLeaves = <SettingsLeaf>[
   ),
   SettingsLeaf(
     LeafParent.playback,
-    (l) => l.videoRenderer,
-    keywords: 'output gpu vulkan',
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.playback,
     (l) => l.anime4kEnhancement,
     keywords: 'upscale shader glsl anime4k',
   ),
@@ -199,12 +183,6 @@ final settingsLeaves = <SettingsLeaf>[
   ),
   SettingsLeaf(
     LeafParent.playback,
-    (l) => l.defaultPlayer,
-    keywords: 'external mpv android native vlc',
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.playback,
     (l) => l.playerControls,
     keywords: 'buttons reorder hide bar',
   ),
@@ -212,13 +190,6 @@ final settingsLeaves = <SettingsLeaf>[
     LeafParent.playback,
     (l) => l.resumePlayback,
     keywords: 'continue where left off',
-  ),
-  // TV native player's on-screen seek buttons (and how far each press jumps).
-  SettingsLeaf(
-    LeafParent.playback,
-    (l) => l.seekButton,
-    keywords: 'tv remote skip jump interval',
-    visible: _hiddenOnWindows,
   ),
   SettingsLeaf(
     LeafParent.playback,
@@ -333,30 +304,6 @@ final settingsLeaves = <SettingsLeaf>[
   ),
   SettingsLeaf(
     LeafParent.playback,
-    (l) => l.nativeTVPlayer,
-    keywords: 'exoplayer tv android',
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.playback,
-    (l) => l.softwareAudioDolbyDTS,
-    keywords: 'passthrough ac3 dolby dts',
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.playback,
-    (l) => l.inAppMiniPlayer,
-    keywords: 'minimize dock pinch resize',
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.playback,
-    (l) => l.autoPictureInPicture,
-    keywords: 'pip floating window',
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.playback,
     (l) => l.playerInfoOverlay,
     keywords: 'stats debug hud',
   ),
@@ -364,43 +311,6 @@ final settingsLeaves = <SettingsLeaf>[
     LeafParent.playback,
     (l) => l.showQualityLabel,
     keywords: 'resolution badge 1080p',
-  ),
-  SettingsLeaf(
-    LeafParent.playback,
-    (l) => l.orientationLock,
-    keywords: 'rotate portrait landscape default player',
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.playback,
-    (l) => l.doubleTapSkip,
-    keywords: 'seek seconds gesture',
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.playback,
-    (l) => l.gestureControls,
-    keywords: 'swipe brightness volume',
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.playback,
-    (l) => l.swipeToSeek,
-    keywords: 'drag scrub gesture',
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.playback,
-    (l) => l.holdFor2Speed,
-    keywords: 'long press fast 2x',
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.playback,
-    (l) => l.bufferAndCache,
-    keywords: 'buffer cache memory disk mb seconds minutes length size stall android player custom',
-    // The Buffer and cache page is phone/TV; Windows keeps its preset rows.
-    visible: _hiddenOnWindows,
   ),
   SettingsLeaf(
     LeafParent.playback,
@@ -455,33 +365,6 @@ final settingsLeaves = <SettingsLeaf>[
     keywords: 'subs language translate',
   ),
 
-  SettingsLeaf(
-    LeafParent.playback,
-    (l) => l.tvDecoderMode,
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.playback,
-    (l) => l.autoPlayerFallback,
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.playback,
-    (l) => l.portraitVideoEdgeToEdge,
-    keywords: 'portrait video full width mini player',
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.playback,
-    (l) => l.ambientPlayer,
-    keywords: 'glow portrait',
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.playback,
-    (l) => l.androidPlayerCache,
-    visible: _hiddenOnWindows,
-  ),
 
   // Reading → ReaderSettingsScreen
   SettingsLeaf(
@@ -508,18 +391,6 @@ final settingsLeaves = <SettingsLeaf>[
     LeafParent.reader,
     (l) => l.preloadPages,
     keywords: 'ahead buffer manga',
-  ),
-  SettingsLeaf(
-    LeafParent.reader,
-    (l) => l.tapZones,
-    keywords: 'tapping regions navigation',
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.reader,
-    (l) => l.orientationLock,
-    keywords: 'rotate portrait landscape',
-    visible: _hiddenOnWindows,
   ),
   SettingsLeaf(
     LeafParent.reader,
@@ -590,28 +461,12 @@ final settingsLeaves = <SettingsLeaf>[
   ),
 
   SettingsLeaf(LeafParent.reader, (l) => l.showPageNumber),
-  SettingsLeaf(
-    LeafParent.reader,
-    (l) => l.mangaTranslationSettings,
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.reader,
-    (l) => l.mangaTranslationAppearance,
-    visible: _hiddenOnWindows,
-  ),
 
   // Interface → AppearanceScreen
   SettingsLeaf(
     LeafParent.appearance,
     (l) => l.customColour,
     windowsKeywords: 'accent color colour wheel palette',
-  ),
-  SettingsLeaf(
-    LeafParent.appearance,
-    (l) => l.materialYou,
-    keywords: 'wallpaper colours dynamic theme',
-    visible: _hiddenOnWindows,
   ),
   SettingsLeaf(
     LeafParent.appearance,
@@ -692,24 +547,6 @@ final settingsLeaves = <SettingsLeaf>[
     (l) => l.adultCatalogue,
     keywords: 'adult 18+ nsfw anilist mal tmdb catalogue hentai',
   ),
-  SettingsLeaf(
-    LeafParent.privacy,
-    (l) => l.enableAdultCatalogue,
-    keywords: 'adult 18+ nsfw catalogue confirm show titles',
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.privacy,
-    (l) => l.enableNSFWSources,
-    keywords: 'adult 18+ nsfw sources confirm enable',
-    visible: _hiddenOnWindows,
-  ),
-  SettingsLeaf(
-    LeafParent.privacy,
-    (l) => l.showNSFWAniyomiSources,
-    keywords: 'adult 18+ nsfw aniyomi confirm show',
-    visible: _hiddenOnWindows,
-  ),
 
   // Downloads → StorageSettingsScreen
   SettingsLeaf(
@@ -752,12 +589,6 @@ final settingsLeaves = <SettingsLeaf>[
     keywords: 'download location folder show reveal explorer',
     windowsParentId: LeafParent.downloadLocation,
     visible: _windowsOnly,
-  ),
-  SettingsLeaf(
-    LeafParent.downloads,
-    (l) => l.keepDownloadsPrivate,
-    keywords: 'private hidden app storage downloads folder',
-    visible: _hiddenOnWindows,
   ),
   // Windows-only rows on the Reader and Playback pages.
   SettingsLeaf(

@@ -1,23 +1,13 @@
-import 'dart:async';
-
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../../core/di/injector.dart';
 import '../../core/reading/reader_prefs.dart';
-import '../../core/reading/manga_translation/manga_page_translation_models.dart';
-import '../../core/reading/manga_translation/manga_page_translation_service.dart';
-import '../../core/reading/manga_translation/manga_translation_languages.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
-import '../../core/ui/app_toast.dart';
 import '../../l10n/l10n.dart';
 import '../../core/ui/settings_widgets.dart';
 import '../../core/ui/settings_search_target.dart';
 import '../../core/ui/desktop_settings_surface.dart';
-import '../reader/manga_page_translation_settings_sheet.dart';
-import '../reader/manga_translation_appearance_sheet.dart';
 import '../reader/novel_desktop_fonts.dart';
 import 'desktop_settings_slider.dart';
 import 'tap_zones_screen.dart';
@@ -42,13 +32,6 @@ class ReaderSettingsScreen extends StatefulWidget {
 class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
   ReaderPrefs get _prefs => sl<ReaderPrefs>();
 
-  /// Windows layout: page translation is hidden (no OCR engine there) and the
-  /// settings both readers share get one row each instead of two.
-  bool get _desktop => defaultTargetPlatform == TargetPlatform.windows;
-
-  final MangaPageTranslationService _translationService =
-      MangaPageTranslationService();
-
   static const List<(String, String)> _directionOptions = [
     ('ltr', 'Left to right'),
     ('rtl', 'Right to left'),
@@ -72,16 +55,6 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
     ('grayscale', 'Grayscale'),
     ('invert', 'Invert'),
     ('sepia', 'Sepia'),
-  ];
-  static const List<(String, String)> _orientationOptions = [
-    ('system', 'System'),
-    ('portrait', 'Portrait'),
-    ('landscape', 'Landscape'),
-  ];
-  static const List<(String, String)> _fontOptions = [
-    ('inter', 'Inter'),
-    ('serif', 'Serif'),
-    ('system', 'System'),
   ];
   static const List<(String, String)> _textDirectionOptions = [
     ('auto', 'Auto'),
@@ -200,114 +173,6 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
     if (picked == null) return;
     await onPicked(picked);
     if (mounted) setState(() {});
-  }
-
-  Future<void> _openMangaTranslationSettings() async {
-    try {
-      final sourceLanguages = MangaTranslationLanguages.ocrIntersection(
-        await _translationService.supportedOcrLanguages(),
-      );
-      final offlineLanguages = MangaTranslationLanguages.offlineIntersection(
-        await _translationService.supportedOfflineLanguages(),
-      );
-      if (!mounted) return;
-      if (sourceLanguages.isEmpty) {
-        showAppToast(context, context.l10n.mangaTranslationError);
-        return;
-      }
-
-      final prefs = _prefs;
-      await showModalBottomSheet<void>(
-        context: context,
-        backgroundColor: Colors.transparent,
-        isScrollControlled: true,
-        builder: (context) => MangaPageTranslationSettingsSheet(
-          sourceLanguages: sourceLanguages,
-          onlineTargetLanguages: MangaTranslationLanguages.online,
-          offlineTargetLanguages: offlineLanguages,
-          initialSourceLanguage: prefs.mangaTranslationSourceLanguage,
-          initialTargetLanguage: prefs.mangaTranslationTargetLanguage,
-          initialEngine: prefs.mangaTranslationEngine,
-          initialProvider: prefs.mangaOnlineTranslationProvider,
-          settingsOnly: true,
-          onSelectionChanged: (source, target, engine, provider) {
-            unawaited(
-              _persistMangaTranslationSelection(
-                prefs,
-                source,
-                target,
-                engine,
-                provider,
-              ),
-            );
-          },
-          onCheckProviderKey: _translationService.isProviderConfigured,
-          onSaveProviderKey: _translationService.saveProviderKey,
-          onDeleteProviderKey: _translationService.removeProviderKey,
-        ),
-      );
-    } on Object {
-      if (mounted) {
-        showAppToast(
-          context,
-          _desktop
-              ? 'Page translation needs an OCR engine, which is not available on Windows yet.'
-              : context.l10n.mangaTranslationError,
-        );
-      }
-    }
-  }
-
-  Future<void> _openMangaTranslationAppearanceSettings() async {
-    final prefs = _prefs;
-    if (DesktopSettingsScope.contains(context)) {
-      await showDialog<void>(
-        context: context,
-        useRootNavigator: false,
-        builder: (context) => Dialog(
-          backgroundColor: const Color(0xFF1A1B20),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: const BorderSide(color: Color(0xFF36373E)),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: 640,
-              maxHeight: MediaQuery.sizeOf(context).height * 0.8,
-            ),
-            child: MangaTranslationAppearanceSheet(prefs: prefs),
-          ),
-        ),
-      );
-      return;
-    }
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: AppColors.surface,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => MangaTranslationAppearanceSheet(prefs: prefs),
-    );
-  }
-
-  Future<void> _persistMangaTranslationSelection(
-    ReaderPrefs prefs,
-    String source,
-    String target,
-    MangaTranslationEngine engine,
-    MangaOnlineTranslationProvider provider,
-  ) async {
-    try {
-      await prefs.setMangaTranslationSourceLanguage(source);
-      await prefs.setMangaTranslationTargetLanguage(target);
-      await prefs.setMangaTranslationEngine(engine);
-      await prefs.setMangaOnlineTranslationProvider(provider);
-    } on Object {
-      // A failed preference write should not block the rest of Reader settings.
-    }
   }
 
   /// A boolean row — same shape as `PlaybackSettingsScreen._toggleRow`.
@@ -478,7 +343,7 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
                 title: context.l10n.colourFilter,
                 // Desktop: says why a pick may not show — the reader's own
                 // custom colour tint replaces this preset while it is on.
-                subtitle: _desktop && prefs.customColorFilter
+                subtitle: prefs.customColorFilter
                     ? 'The custom colour tint set in the reader is on and '
                           'replaces this filter'
                     : null,
@@ -486,16 +351,6 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
                 current: prefs.colorFilter,
                 onPicked: prefs.setColorFilter,
               ),
-              // Desktop windows resize freely; phone orientation locks have no
-              // Windows implementation and must not appear as working controls.
-              if (!_desktop)
-                _pickerRow(
-                  icon: Icons.screen_rotation_outlined,
-                  title: context.l10n.orientationLock,
-                  options: _orientationOptions,
-                  current: prefs.orientation,
-                  onPicked: prefs.setOrientation,
-                ),
               _toggleRow(
                 icon: Icons.vertical_split_rounded,
                 title: context.l10n.doublePageLandscape,
@@ -530,61 +385,12 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
                 unit: (v) => context.l10n.desktopPagesAheadUnit(v.round()),
                 defaultValue: 6,
               ),
-              // Windows shows these once, in the shared card below.
-              if (!_desktop) ...[
-                _keepScreenOnRow(prefs),
-                _fullscreenRow(prefs),
-              ],
-              // Page translation needs an OCR engine Windows does not have:
-              // both rows (and their appearance values) could only fail
-              // there, so they are left out of the Windows page.
-              if (!_desktop) ...[
-                SettingsTile(
-                  icon: Icons.translate_rounded,
-                  title: context.l10n.mangaTranslationSettings,
-                  onTap: _openMangaTranslationSettings,
-                ),
-                SettingsTile(
-                  icon: Icons.palette_outlined,
-                  title: context.l10n.mangaTranslationAppearance,
-                  subtitle: context.l10n.mangaTranslationAppearanceSubtitle,
-                  onTap: _openMangaTranslationAppearanceSettings,
-                ),
-              ],
             ],
           ),
-          // Desktop readers use keyboard/mouse navigation. Touch-zone editing
-          // cannot affect them and should not look like a functioning PC setting.
-          if (!_desktop) ...[
-            SettingsSectionLabel(context.l10n.gestures),
-            SettingsCard(
-              children: [
-                SettingsTile(
-                  icon: Icons.touch_app_outlined,
-                  title: context.l10n.tapZones,
-                  subtitle: context.l10n.whatTappingEachPartOfThePageDoes,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const TapZonesScreen(),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
           SettingsSectionLabel(context.l10n.modeNovel),
           SettingsCard(
             children: [
-              if (_desktop)
-                _desktopFontRow(prefs)
-              else
-                _pickerRow(
-                  icon: Icons.font_download_outlined,
-                  title: context.l10n.font,
-                  options: _fontOptions,
-                  current: prefs.fontFamily,
-                  onPicked: prefs.setFontFamily,
-                ),
+              _desktopFontRow(prefs),
               _pickerRow(
                 icon: Icons.style_outlined,
                 title: context.l10n.theme,
@@ -675,53 +481,47 @@ class _ReaderSettingsScreenState extends State<ReaderSettingsScreen> {
                   if (mounted) setState(() {});
                 },
               ),
-              if (!_desktop) ...[
-                _keepScreenOnRow(prefs),
-                _fullscreenRow(prefs),
-              ],
             ],
           ),
           // Windows: one row per setting both readers share. It is a single
           // preference, so a row under each reader only looked like two.
-          if (_desktop) ...[
-            SettingsSectionLabel('Both readers'),
-            SettingsCard(
-              children: [
-                _keepScreenOnRow(
-                  prefs,
-                  subtitle:
-                      'Stops the display from sleeping while a manga or '
-                      'novel is open',
-                ),
-                _fullscreenRow(
-                  prefs,
-                  subtitle: context.l10n.readerFullscreenWindowsSubtitle,
-                ),
-                // reader-7: left/right click turns the page in paged modes.
-                _toggleRow(
-                  icon: Icons.ads_click_rounded,
-                  title: context.l10n.clickToTurnPages,
-                  subtitle: context.l10n.clickToTurnPagesSubtitle,
-                  value: prefs.clickToTurn,
-                  onChanged: (v) async {
-                    await prefs.setClickToTurn(v);
-                    if (mounted) setState(() {});
-                  },
-                ),
-                // The click zones use the same layout editor as phone taps.
-                SettingsTile(
-                  icon: Icons.touch_app_outlined,
-                  title: context.l10n.clickZones,
-                  subtitle: context.l10n.clickZonesSubtitle,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const TapZonesScreen(),
-                    ),
+          SettingsSectionLabel('Both readers'),
+          SettingsCard(
+            children: [
+              _keepScreenOnRow(
+                prefs,
+                subtitle:
+                    'Stops the display from sleeping while a manga or '
+                    'novel is open',
+              ),
+              _fullscreenRow(
+                prefs,
+                subtitle: context.l10n.readerFullscreenWindowsSubtitle,
+              ),
+              // reader-7: left/right click turns the page in paged modes.
+              _toggleRow(
+                icon: Icons.ads_click_rounded,
+                title: context.l10n.clickToTurnPages,
+                subtitle: context.l10n.clickToTurnPagesSubtitle,
+                value: prefs.clickToTurn,
+                onChanged: (v) async {
+                  await prefs.setClickToTurn(v);
+                  if (mounted) setState(() {});
+                },
+              ),
+              // The click zones use the same layout editor as phone taps.
+              SettingsTile(
+                icon: Icons.touch_app_outlined,
+                title: context.l10n.clickZones,
+                subtitle: context.l10n.clickZonesSubtitle,
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const TapZonesScreen(),
                   ),
                 ),
-              ],
-            ),
-          ],
+              ),
+            ],
+          ),
         ],
       ),
     );

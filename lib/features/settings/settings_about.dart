@@ -23,17 +23,6 @@ class _AboutSettingsScreenState extends State<AboutSettingsScreen> {
   static const String _windowsUpdatesUrl =
       'https://github.com/Serenity-MIST/Zangetsu/commits/zangetsu-windows-desktop';
 
-  final UpdateService _updateService = UpdateService();
-  bool _betaUpdates = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _updateService.betaOptIn().then((v) {
-      if (mounted) setState(() => _betaUpdates = v);
-    });
-  }
-
   Future<void> _open(String url) async {
     final uri = Uri.parse(url);
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
@@ -106,63 +95,21 @@ class _AboutSettingsScreenState extends State<AboutSettingsScreen> {
               ),
               SettingsTile(
                 icon: Icons.system_update_rounded,
-                title: _windowsUi
-                    ? context.l10n.windowsUpdates
-                    : context.l10n.checkForUpdates,
-                subtitle: _windowsUi
-                    ? context.l10n.windowsUpdatesSubtitle
-                    : context.l10n.checkForUpdatesSubtitle,
-                onTap: () {
-                  // Upstream's installer flow downloads Android APKs. The
-                  // Windows build comes from its own fork and branch, so the
-                  // useful page is that branch's history, not upstream main.
-                  if (_windowsUi) {
-                    _open(_windowsUpdatesUrl);
-                    return;
-                  }
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(context.l10n.checkingForUpdates)),
-                  );
-                  maybeShowUpdateDialog(context, manual: true);
-                },
+                title: context.l10n.windowsUpdates,
+                subtitle: context.l10n.windowsUpdatesSubtitle,
+                // Upstream's installer flow downloads Android APKs. The
+                // Windows build comes from its own fork and branch, so the
+                // useful page is that branch's history, not upstream main.
+                onTap: () => _open(_windowsUpdatesUrl),
               ),
-              // Beta opt-in controls APK updates and has no desktop effect.
-              if (!_windowsUi) SettingsTile(
-                icon: Icons.science_outlined,
-                title: context.l10n.betaUpdates,
-                subtitle: context.l10n.betaUpdatesSubtitle,
-                subtitleMaxLines: null,
-                trailing: Switch.adaptive(
-                  value: _betaUpdates,
-                  activeThumbColor: AppColors.accent,
-                  onChanged: (v) async {
-                    // Turning it on: confirm first so it's never a silent opt-in.
-                    if (v && !await confirmJoinBeta(context)) return;
-                    await _updateService.setBetaOptIn(v);
-                    if (!mounted) return;
-                    setState(() => _betaUpdates = v);
-                    // Then check right away so a waiting beta shows up.
-                    if (v && context.mounted) {
-                      maybeShowUpdateDialog(context, manual: true);
-                    }
-                  },
-                ),
-              ),
+              // No pre-release opt-in row: it controls APK updates and has no
+              // desktop effect.
               SettingsTile(
                 icon: Icons.favorite_border_rounded,
                 title: context.l10n.supportTheApp,
                 subtitle: context.l10n.buyMeACoffee,
                 onTap: () => _push(const DonateScreen()),
               ),
-              if (sl.isRegistered<AppMode>() &&
-                  sl<AppMode>().isTv &&
-                  kExoSpikeEnabled)
-                SettingsTile(
-                  icon: Icons.speed_rounded,
-                  title: context.l10n.exoplayerSpikeDev,
-                  subtitle: context.l10n.sp0TestSurfaceViewPlaybackSmoothness,
-                  onTap: () => _push(const TvExoSpikeScreen()),
-                ),
             ],
           ),
           const SizedBox(height: 24),

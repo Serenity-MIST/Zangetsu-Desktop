@@ -1,16 +1,12 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import '../../core/ui/settings_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_config.dart';
-import '../../core/app_mode.dart';
-import '../../core/di/injector.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
-import '../../core/tv/tv_focusable.dart';
 import '../../l10n/l10n.dart';
 
 /// Support / Donate screen — a short message and one way to tip: Buy Me a
@@ -51,10 +47,9 @@ class DonateScreen extends StatelessWidget {
     );
   }
 
-  /// Horizontal padding: 24 on phone and TV; on Windows, enough to centre a
-  /// 520px column once the pane is wider than that.
+  /// Horizontal padding: enough to centre a 520px column once the pane is
+  /// wider than that, never less than 24.
   static double _sideInset(double width) {
-    if (defaultTargetPlatform != TargetPlatform.windows) return 24;
     return math.max(24, (width - 520) / 2);
   }
 
@@ -115,7 +110,6 @@ class _DonateButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isTv = sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
     final button = Container(
       height: 54,
       decoration: BoxDecoration(
@@ -150,14 +144,6 @@ class _DonateButton extends StatelessWidget {
         ),
       ),
     );
-    if (isTv) {
-      return TvFocusable(
-        variant: TvFocusVariant.pill,
-        semanticLabel: label,
-        onTap: onTap,
-        child: button,
-      );
-    }
     return Material(
       color: Colors.transparent,
       child: InkWell(

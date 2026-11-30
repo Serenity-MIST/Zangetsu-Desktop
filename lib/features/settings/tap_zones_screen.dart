@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../../core/desktop/desktop_dialogs.dart';
@@ -50,60 +48,14 @@ class _TapZonesScreenState extends State<TapZonesScreen> {
     ];
   }
 
-  /// Windows (reader-7 C): the same zones drive "Click to turn pages".
-  bool get _desktop => defaultTargetPlatform == TargetPlatform.windows;
-
+  /// Picks a new action for zone [index] with the app's graphite choice
+  /// dialog (the same zones drive "Click to turn pages" on Windows).
   Future<void> _assign(int index, TapZoneLayout layout) async {
-    // Windows: the app's graphite choice dialog instead of a bottom sheet.
-    if (_desktop) {
-      final picked = await showDesktopChoiceDialog<ReaderAction>(
-        context,
-        title: context.l10n.tapZones,
-        current: layout.zones[index].action,
-        options: [for (final a in _actions) (a, a.label)],
-      );
-      if (picked == null) return;
-      await _prefs.setTapZones(layout.withZoneAction(index, picked));
-      if (mounted) setState(() {});
-      return;
-    }
-    final picked = await showModalBottomSheet<ReaderAction>(
-      context: context,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              margin: const EdgeInsets.only(top: 12, bottom: 8),
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: AppColors.textTertiary.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            for (final a in _actions)
-              ListTile(
-                title: Text(
-                  a.label,
-                  style: AppText.body.copyWith(
-                    color: a == layout.zones[index].action
-                        ? AppColors.accent
-                        : AppColors.textPrimary,
-                  ),
-                ),
-                trailing: a == layout.zones[index].action
-                    ? Icon(Icons.check_rounded, color: AppColors.accent)
-                    : null,
-                onTap: () => Navigator.pop(ctx, a),
-              ),
-          ],
-        ),
-      ),
+    final picked = await showDesktopChoiceDialog<ReaderAction>(
+      context,
+      title: context.l10n.tapZones,
+      current: layout.zones[index].action,
+      options: [for (final a in _actions) (a, a.label)],
     );
     if (picked == null) return;
     await _prefs.setTapZones(layout.withZoneAction(index, picked));
@@ -164,13 +116,13 @@ class _TapZonesScreenState extends State<TapZonesScreen> {
               child: ConstrainedBox(
                 // Windows: a window-shaped map, kept to a readable size.
                 constraints: BoxConstraints(
-                  maxWidth: _desktop ? 560 : double.infinity,
+                  maxWidth: 560,
                 ),
                 child: AspectRatio(
-                  // Roughly a phone screen (or a window on Windows), so the
+                  // Window-shaped, so the
                   // map reads as the page you'd be looking at rather than an
                   // abstract grid.
-                  aspectRatio: _desktop ? 1.4 : 0.62,
+                  aspectRatio: 1.4,
                   child: _ZoneMap(
                     layout: layout,
                     onTapZone: (i) => _assign(i, layout),
@@ -189,14 +141,13 @@ class _TapZonesScreenState extends State<TapZonesScreen> {
             ),
           ),
           // Windows: say when these zones apply to mouse clicks.
-          if (_desktop)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-              child: Text(
-                context.l10n.tapZonesWindowsNote,
-                style: AppText.caption,
-              ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+            child: Text(
+              context.l10n.tapZonesWindowsNote,
+              style: AppText.caption,
             ),
+          ),
         ],
       ),
     );

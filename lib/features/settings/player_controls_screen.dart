@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../../core/di/injector.dart';
@@ -397,7 +395,7 @@ class _PlayerControlsScreenState extends State<PlayerControlsScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Icon(
-              _windowsUi && id == 'rotate'
+              id == 'rotate'
                   ? Icons.fullscreen_rounded
                   : controlById(id)?.icon ?? Icons.help_outline,
               size: 16,
@@ -552,7 +550,7 @@ class _PlayerControlsScreenState extends State<PlayerControlsScreen> {
             const SizedBox(width: 29),
           // Keep the stable stored id, but name the action the PC player uses.
           Icon(
-            _windowsUi && id == 'rotate'
+            id == 'rotate'
                 ? Icons.fullscreen_rounded
                 : c.icon,
             size: 20,
@@ -561,7 +559,7 @@ class _PlayerControlsScreenState extends State<PlayerControlsScreen> {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              _windowsUi && id == 'rotate' ? 'Fullscreen' : c.label,
+              id == 'rotate' ? 'Fullscreen' : c.label,
               style: AppText.body.copyWith(color: tint, fontSize: 14.5),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -650,7 +648,3 @@ class _PlayerControlsScreenState extends State<PlayerControlsScreen> {
     );
   }
 }
-
-/// Windows desktop UI (the PC player names "rotate" Fullscreen). Read through
-/// [defaultTargetPlatform] so phone tests on a Windows host stay phone.
-bool get _windowsUi => defaultTargetPlatform == TargetPlatform.windows;

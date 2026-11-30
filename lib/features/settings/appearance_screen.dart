@@ -37,18 +37,6 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
   /// tests can switch it on.
   bool get _windows => defaultTargetPlatform == TargetPlatform.windows;
 
-  /// Android 12+ only. Resolved once; the row stays hidden everywhere else
-  /// rather than showing a switch that couldn't do anything.
-  bool _wallpaperSupported = false;
-
-  @override
-  void initState() {
-    super.initState();
-    ThemeController.supported().then((ok) {
-      if (mounted) setState(() => _wallpaperSupported = ok);
-    });
-  }
-
   bool get _accentIsCustom => !ThemeController.accentPresets.any(
     (p) => p.$2.toARGB32() == AppColors.accent.toARGB32(),
   );
@@ -433,14 +421,12 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
 
   Future<void> _updateProfileTheme({
     int? accentColor,
-    bool? materialYou,
     bool? amoled,
   }) async {
     final profiles = sl<ViewerProfileStore>();
     await profiles.updateTheme(
       profiles.activeId,
       accentColor: accentColor,
-      materialYou: materialYou,
       amoled: amoled,
     );
     if (mounted) setState(() {});
@@ -510,15 +496,8 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
           SettingsSectionLabel(context.l10n.theme),
           SettingsCard(
             children: [
-              if (_wallpaperSupported)
-                _switchTile(
-                  icon: Icons.palette_outlined,
-                  title: context.l10n.materialYou,
-                  // Doubles as the hint that the strip above still works.
-                  subtitle: context.l10n.coloursFromYourWallpaper,
-                  value: ThemeController.materialYou,
-                  onChanged: (value) => _updateProfileTheme(materialYou: value),
-                ),
+              // (The Android-only "Material You" wallpaper-colours row was
+              // removed: wallpaper colours are never supported on Windows.)
               _switchTile(
                 icon: Icons.dark_mode_outlined,
                 title: context.l10n.pureBlackBackground,

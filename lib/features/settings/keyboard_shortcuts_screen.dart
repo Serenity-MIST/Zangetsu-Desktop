@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -42,8 +41,8 @@ class KeyboardShortcutsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     // Reachable from the help overlay outside the settings workspace too;
     // provide the desktop scope so it always renders the graphite design.
-    if (defaultTargetPlatform == TargetPlatform.windows &&
-        !DesktopSettingsScope.contains(context)) {
+    // (Windows-only build: the old platform check is always true here.)
+    if (!DesktopSettingsScope.contains(context)) {
       return const DesktopSettingsScope(
         standalone: true,
         child: _KeyboardShortcutsPage(),

@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/desktop/desktop_prefs.dart';
@@ -183,7 +182,8 @@ class _DiscordSettingsScreenState extends State<DiscordSettingsScreen> {
               // Windows (track-12 C): skip Browsing / Looking at
               // entirely; the profile only shows something in the
               // player.
-              if (desktop && defaultTargetPlatform == TargetPlatform.windows)
+              // (The platform check collapsed: this app only runs on Windows.)
+              if (desktop)
                 _onlyWhileWatchingRow(),
             ],
           ),

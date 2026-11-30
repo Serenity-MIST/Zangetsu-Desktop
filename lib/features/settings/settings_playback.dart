@@ -19,13 +19,6 @@ class PlaybackSettingsScreen extends StatefulWidget {
 class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
   PlaybackPrefs get _prefs => sl<PlaybackPrefs>();
 
-  /// Windows desktop wording/layout for rows whose phone text describes a
-  /// phone (rotation, BACK key, touch slider). Target platform, so widget
-  /// tests can switch it on; phone and TV are unchanged.
-  bool get _windowsUi =>
-      defaultTargetPlatform == TargetPlatform.windows && !sl<AppMode>().isTv;
-
-  int _cacheBytes = 0;
   bool _shadersReady = ShaderPresets.downloaded;
   bool _shaderDownloading = false;
   double _shaderProgress = 0;
@@ -36,8 +29,7 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
   @override
   void initState() {
     super.initState();
-    // Windows no longer shows the size here (it links to Storage instead).
-    if (!_windowsUi) _loadCacheSize();
+    // No cache size here: the page links to Storage instead (set-6).
     ShaderPresets.refreshDownloaded().then((v) {
       if (mounted) setState(() => _shadersReady = v);
     });
@@ -97,20 +89,6 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _loadCacheSize() async {
-    final n = await MediaCache.sizeBytes();
-    if (mounted) setState(() => _cacheBytes = n);
-  }
-
-  Future<void> _clearCache() async {
-    await MediaCache.clear();
-    await _loadCacheSize();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(context.l10n.cacheCleared)));
-  }
-
   /// Windows mpv buffer size presets (value, label).
   static List<(String, String)> _bufferSizeOptions(AppLocalizations l10n) => [
     ('low', l10n.bufferSizeLow),
@@ -155,88 +133,13 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
   /// Multi-select of which fields the in-player info overlay shows.
   Future<void> _pickPlayerInfo() async {
     final selected = _prefs.playerInfoFields.toSet();
-    if (DesktopSettingsScope.contains(context)) {
-      await showGraphiteSettingsMultiChoice<String>(
-        context,
-        title: context.l10n.playerInfoOverlay,
-        description: context.l10n.pickWhatShowsOverVideo,
-        options: kPlayerInfoFields,
-        selected: selected,
-      );
-    } else {
-      await showModalBottomSheet<void>(
-        context: context,
-        backgroundColor: AppColors.surface,
-        isScrollControlled: true,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setSheet) => SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  margin: const EdgeInsets.only(top: 12, bottom: 8),
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.textTertiary.withValues(alpha: 0.5),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 2),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(
-                      context.l10n.playerInfoOverlay,
-                      style: AppText.headline,
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(
-                      context.l10n.pickWhatShowsOverVideo,
-                      style: AppText.caption,
-                    ),
-                  ),
-                ),
-                const Divider(color: AppColors.hairline, height: 1),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final f in kPlayerInfoFields)
-                          CheckboxListTile(
-                            value: selected.contains(f.$1),
-                            onChanged: (v) => setSheet(() {
-                              if (v == true) {
-                                selected.add(f.$1);
-                              } else {
-                                selected.remove(f.$1);
-                              }
-                            }),
-                            title: Text(f.$2, style: AppText.body),
-                            activeColor: AppColors.accent,
-                            controlAffinity: ListTileControlAffinity.trailing,
-                            dense: true,
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
+    await showGraphiteSettingsMultiChoice<String>(
+      context,
+      title: context.l10n.playerInfoOverlay,
+      description: context.l10n.pickWhatShowsOverVideo,
+      options: kPlayerInfoFields,
+      selected: selected,
+    );
     // Persist the ticked fields in canonical (display) order.
     final ordered = [
       for (final f in kPlayerInfoFields)
@@ -254,35 +157,6 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
     ('720p', '720p'),
     ('480p', '480p'),
   ];
-
-  static List<(TvDecoderMode, String)> _tvDecoderModeOptions(
-    AppLocalizations l10n,
-  ) => [
-    (TvDecoderMode.hardwareOnly, l10n.tvDecoderHardwareOnly),
-    (TvDecoderMode.hardwareFirst, l10n.tvDecoderHardwareFirst),
-    (TvDecoderMode.softwareFirst, l10n.tvDecoderSoftwareFirst),
-  ];
-
-  static String _tvDecoderModeLabel(
-    TvDecoderMode mode,
-    AppLocalizations l10n,
-  ) => switch (mode) {
-    TvDecoderMode.hardwareOnly => l10n.tvDecoderHardwareOnly,
-    TvDecoderMode.hardwareFirst => l10n.tvDecoderHardwareFirst,
-    TvDecoderMode.softwareFirst => l10n.tvDecoderSoftwareFirst,
-  };
-
-  Future<void> _pickTvDecoderMode() async {
-    final l10n = context.l10n;
-    final picked = await _pick<TvDecoderMode>(
-      title: l10n.tvDecoderMode,
-      options: _tvDecoderModeOptions(l10n),
-      current: _prefs.tvDecoderMode,
-    );
-    if (picked == null) return;
-    await _prefs.setTvDecoderMode(picked);
-    if (mounted) setState(() {});
-  }
 
   static const List<(String, String)> _audioOptions = [
     ('sub', 'Sub'),
@@ -309,13 +183,6 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
     (30, '30s'),
   ];
 
-  // Same triple as the manga reader's Orientation row.
-  static const List<(String, String)> _orientationOptions = [
-    ('landscape', 'Landscape'),
-    ('portrait', 'Portrait'),
-    ('system', 'System'),
-  ];
-
   String _labelFor<T>(List<(T, String)> options, T value, String fallback) {
     for (final (v, label) in options) {
       if (v == value) return label;
@@ -323,155 +190,18 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
     return fallback;
   }
 
-  /// Option picker: bottom sheet on phone, D-pad dialog on TV (Material sheet
-  /// focus paints behind opaque rows and is invisible at 10 feet).
+  /// Option picker: the graphite settings choice dialog. This page only
+  /// opens inside the Windows settings workspace.
   Future<T?> _pick<T>({
     required String title,
     required List<(T, String)> options,
     required T current,
   }) {
-    if (DesktopSettingsScope.contains(context)) {
-      return showGraphiteSettingsChoice<T>(
-        context,
-        title: title,
-        options: options,
-        current: current,
-      );
-    }
-    if (sl<AppMode>().isTv) {
-      return showDialog<T>(
-        context: context,
-        barrierColor: Colors.black54,
-        builder: (ctx) => Dialog(
-          backgroundColor: AppColors.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 80,
-            vertical: 48,
-          ),
-          child: SizedBox(
-            width: 400,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
-                  child: Text(
-                    title,
-                    style: AppText.title.copyWith(color: AppColors.textPrimary),
-                  ),
-                ),
-                const Divider(height: 1, color: AppColors.hairline),
-                Flexible(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: MediaQuery.of(context).size.height * 0.6,
-                    ),
-                    child: ListView(
-                      shrinkWrap: true,
-                      clipBehavior: Clip.none,
-                      padding: const EdgeInsets.only(bottom: 12),
-                      children: [
-                        for (final (value, label) in options)
-                          TvListFocusable(
-                            autofocus: value == current,
-                            semanticLabel: label,
-                            onTap: () => Navigator.pop(ctx, value),
-                            child: ExcludeSemantics(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 24,
-                                  vertical: 14,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        label,
-                                        style: AppText.headline,
-                                      ),
-                                    ),
-                                    if (value == current)
-                                      Icon(
-                                        Icons.check,
-                                        color: AppColors.accent,
-                                        size: 20,
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-    return showModalBottomSheet<T>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              margin: const EdgeInsets.only(top: 12, bottom: 8),
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: AppColors.textTertiary.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(title, style: AppText.headline),
-              ),
-            ),
-            const Divider(color: AppColors.hairline, height: 1),
-            Flexible(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.of(context).size.height * 0.6,
-                ),
-                child: ListView(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.only(bottom: 8),
-                  children: [
-                    for (final (value, label) in options)
-                      ListTile(
-                        onTap: () => Navigator.pop(ctx, value),
-                        title: Text(
-                          label,
-                          style: AppText.body.copyWith(
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        trailing: value == current
-                            ? Icon(Icons.check, color: AppColors.accent)
-                            : null,
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return showGraphiteSettingsChoice<T>(
+      context,
+      title: title,
+      options: options,
+      current: current,
     );
   }
 
@@ -488,7 +218,7 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
 
   /// Decoder choices: Windows names the D3D11 path mpv actually uses.
   List<(String, String)> _decoderOptions(AppLocalizations l10n) =>
-      _windowsUi ? kWindowsDecoderOptions : videoDecoderOptions(l10n);
+      kWindowsDecoderOptions;
 
   Future<void> _pickDecoder() async {
     final l10n = context.l10n;
@@ -499,18 +229,6 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
     );
     if (picked == null) return;
     await _prefs.setVideoDecoder(picked);
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _pickRenderer() async {
-    final l10n = context.l10n;
-    final picked = await _pick<String>(
-      title: l10n.videoRenderer,
-      options: videoRendererOptions(l10n),
-      current: _prefs.videoOutput,
-    );
-    if (picked == null) return;
-    await _prefs.setVideoOutput(picked);
     if (mounted) setState(() {});
   }
 
@@ -536,52 +254,15 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _pickSkip() async {
-    final picked = await _pick<int>(
-      title: context.l10n.doubleTapSkip,
-      options: _skipOptions,
-      current: _prefs.doubleTapSeconds,
-    );
-    if (picked == null) return;
-    await _prefs.setDoubleTapSeconds(picked);
-    if (mounted) setState(() {});
-  }
-
-  // Phone only: Windows has no orientation row, the player always opens on
-  // the watch page there (see initialPresentation in player_screen.dart).
-  Future<void> _pickOrientation() async {
-    final picked = await _pick<String>(
-      title: context.l10n.orientationLock,
-      options: _orientationOptions,
-      current: _prefs.playerOrientation,
-    );
-    if (picked == null) return;
-    await _prefs.setPlayerOrientation(picked);
-    if (mounted) setState(() {});
-  }
-
   Future<void> _pickCloseConfirmation() async {
     final l10n = context.l10n;
-    if (_windowsUi && DesktopSettingsScope.contains(context)) {
-      final picked = await showGraphiteSettingsChoice<String>(
-        context,
-        title: l10n.closeConfirmation,
-        description:
-            'From the full window, the first Esc or Back goes to the watch '
-            'page. This choice decides what closes the player from there.',
-        options: kWindowsCloseConfirmOptions,
-        current: _prefs.closeConfirmation,
-      );
-      if (picked == null) return;
-      await _prefs.setCloseConfirmation(picked);
-      if (mounted) setState(() {});
-      return;
-    }
-    final picked = await _pick<String>(
+    final picked = await showGraphiteSettingsChoice<String>(
+      context,
       title: l10n.closeConfirmation,
-      options: _windowsUi
-          ? kWindowsCloseConfirmOptions
-          : closeConfirmPickerOptions(l10n),
+      description:
+          'From the full window, the first Esc or Back goes to the watch '
+          'page. This choice decides what closes the player from there.',
+      options: kWindowsCloseConfirmOptions,
       current: _prefs.closeConfirmation,
     );
     if (picked == null) return;
@@ -606,7 +287,7 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _pickSeekSecondsForTV() async {
+  Future<void> _pickSeekSeconds() async {
     final picked = await _pick<int>(
       title: context.l10n.seekButtonDuration,
       options: _skipOptions,
@@ -614,74 +295,6 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
     );
     if (picked == null) return;
     await _prefs.setTvSeekSeconds(picked);
-    if (mounted) setState(() {});
-  }
-
-  // TV picker options for MegaSkip duration (the phone uses the inline slider).
-  static const List<(int, String)> _megaSkipDurationOptions = [
-    (10, '10s'),
-    (15, '15s'),
-    (30, '30s'),
-    (60, '60s'),
-    (85, '85s'),
-    (90, '90s'),
-    (120, '120s'),
-    (180, '180s'),
-  ];
-
-  Future<void> _pickMegaSkipDuration() async {
-    final picked = await _pick<int>(
-      title: context.l10n.megaSkipDuration,
-      options: _megaSkipDurationOptions,
-      current: _prefs.megaSkipSeconds,
-    );
-    if (picked == null) return;
-    await _prefs.setMegaSkipSeconds(picked);
-    if (mounted) setState(() {});
-  }
-
-  /// Default player picker: Built-in + any installed external players. Streams
-  /// then open in the chosen app instead of the in-app player.
-  Future<void> _pickPlayer() async {
-    final players = await ExternalPlayer().installed();
-    if (!mounted) return;
-    // Already known-first from the native side. The ones past the known block
-    // still play — header-gated streams included, since those route through the
-    // local proxy for any player that isn't MX/Just — but we don't know which
-    // extras they read, so external subtitles and the resume position may be
-    // dropped. Flagged rather than hidden: it's a real caveat, not a blocker.
-    final androidPlayerLabel = context.l10n.androidPlayer;
-    // Android first (the default), mpv second, then external apps.
-    final options = <(String, String)>[
-      (PlaybackPrefs.androidPlayerId, androidPlayerLabel),
-      ('', context.l10n.mpvPlayer),
-      for (final p in players)
-        (
-          p.package,
-          p.known ? p.label : '${p.label}${context.l10n.noSubsResumeSuffix}',
-        ),
-    ];
-    if (players.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.noOtherVideoAppsFound)),
-      );
-    }
-    final picked = await _pick<String>(
-      title: context.l10n.defaultPlayer,
-      options: options,
-      current: _prefs.externalPlayerPackage,
-    );
-    if (picked == null) return;
-    // From `players`, not `options` — the option label carries the "no headers"
-    // hint, which belongs in the picker but not in the saved name shown on the
-    // settings row afterwards.
-    final match = players.where((p) => p.package == picked);
-    final label = picked == PlaybackPrefs.androidPlayerId
-        ? androidPlayerLabel
-        : match.isEmpty
-        ? ''
-        : match.first.label;
-    await _prefs.setExternalPlayer(picked, picked.isEmpty ? '' : label);
     if (mounted) setState(() {});
   }
 
@@ -768,157 +381,46 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
   }) {
     // Windows settings: the shared slider row (value, unit and default in
     // the subtitle). It holds the value while dragging and saves on release.
-    if (DesktopSettingsScope.contains(context)) {
-      return DesktopSettingsSlider(
-        key: ValueKey(key),
-        sliderKey: ValueKey('$key-slider'),
-        icon: Icons.schedule_rounded,
-        title: title,
-        value: value.toDouble(),
-        min: ListIdleRule.minDays.toDouble(),
-        max: ListIdleRule.maxDays.toDouble(),
-        divisions: ListIdleRule.maxDays - ListIdleRule.minDays,
-        format: (v) => '${v.round()}',
-        unit: (_) => suffix,
-        defaultValue: defaultDays.toDouble(),
-        onChangeEnd: (v) async {
-          await onSave(v.round());
-          if (mounted) setState(() {});
-        },
-      );
-    }
-    var val = value.toDouble();
-    return StatefulBuilder(
+    return DesktopSettingsSlider(
       key: ValueKey(key),
-      builder: (context, setLocal) {
-        final slider = SizedBox(
-          width: 240,
-          child: Slider(
-            key: ValueKey('$key-slider'),
-            min: ListIdleRule.minDays.toDouble(),
-            max: ListIdleRule.maxDays.toDouble(),
-            divisions: ListIdleRule.maxDays - ListIdleRule.minDays,
-            value: val,
-            label: '${val.round()}',
-            activeColor: AppColors.accent,
-            onChanged: (v) => setLocal(() => val = v),
-            onChangeEnd: (v) async {
-              await onSave(v.round());
-              if (mounted) setState(() {});
-            },
-          ),
-        );
-        final subtitle = '${val.round()} $suffix';
-        return SettingsTile(
-          icon: Icons.schedule_rounded,
-          title: title,
-          subtitle: subtitle,
-          trailing: slider,
-        );
+      sliderKey: ValueKey('$key-slider'),
+      icon: Icons.schedule_rounded,
+      title: title,
+      value: value.toDouble(),
+      min: ListIdleRule.minDays.toDouble(),
+      max: ListIdleRule.maxDays.toDouble(),
+      divisions: ListIdleRule.maxDays - ListIdleRule.minDays,
+      format: (v) => '${v.round()}',
+      unit: (_) => suffix,
+      defaultValue: defaultDays.toDouble(),
+      onChangeEnd: (v) async {
+        await onSave(v.round());
+        if (mounted) setState(() {});
       },
     );
   }
 
-  /// MegaSkip jump-size slider (5–180s), shown under the MegaSkip toggle. Holds
-  /// the value locally while dragging (smooth, no per-tick Hive writes) and
-  /// persists on release.
+  /// MegaSkip jump-size slider (5–180s), shown under the MegaSkip toggle.
+  /// The shared desktop slider row (drag, click or arrow keys), with the jump
+  /// in seconds and the default in the subtitle. It persists on release.
   Widget _megaSkipDurationRow() {
-    double val = _prefs.megaSkipSeconds.toDouble();
-    // Desktop settings: the shared slider row (drag, click or arrow keys),
-    // with the jump in seconds and the default in the subtitle.
-    if (DesktopSettingsScope.contains(context)) {
-      return DesktopSettingsSlider(
-        key: const ValueKey('megaskip-duration-desktop'),
-        sliderKey: const ValueKey('megaskip-duration-slider'),
-        icon: Icons.timer_outlined,
-        title: context.l10n.megaSkipDuration,
-        value: val,
-        min: PlaybackPrefs.megaSkipMin.toDouble(),
-        max: PlaybackPrefs.megaSkipMax.toDouble(),
-        divisions: PlaybackPrefs.megaSkipMax - PlaybackPrefs.megaSkipMin,
-        format: (v) => '${v.round()}',
-        unit: (v) => context.l10n.desktopSecondsUnit(v.round()),
-        // 85 s is PlaybackPrefs.megaSkipSeconds' stored default.
-        defaultValue: 85,
-        onChangeEnd: (v) async {
-          await _prefs.setMegaSkipSeconds(v.round());
-          if (mounted) setState(() {});
-        },
-      );
-    }
-    final slider = StatefulBuilder(
-      builder: (context, setLocal) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.timer_outlined,
-                  color: AppColors.textSecondary,
-                  size: 22,
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Text(
-                    context.l10n.megaSkipDuration,
-                    style: AppText.headline.copyWith(
-                      color: AppColors.textPrimary,
-                      fontWeight: FontWeight.w500,
-                      fontSize: 15,
-                    ),
-                  ),
-                ),
-                Text(
-                  context.l10n.secondsShort(val.round()),
-                  style: AppText.headline.copyWith(
-                    color: AppColors.accent,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
-                  ),
-                ),
-              ],
-            ),
-            Row(
-              children: [
-                Text('${PlaybackPrefs.megaSkipMin}', style: AppText.caption),
-                Expanded(
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      activeTrackColor: AppColors.accent,
-                      thumbColor: AppColors.accent,
-                      inactiveTrackColor: AppColors.textSecondary.withValues(
-                        alpha: 0.3,
-                      ),
-                      overlayColor: AppColors.accent.withValues(alpha: 0.2),
-                    ),
-                    child: Slider(
-                      min: PlaybackPrefs.megaSkipMin.toDouble(),
-                      max: PlaybackPrefs.megaSkipMax.toDouble(),
-                      divisions:
-                          PlaybackPrefs.megaSkipMax - PlaybackPrefs.megaSkipMin,
-                      value: val,
-                      label: context.l10n.secondsShort(val.round()),
-                      onChanged: (v) => setLocal(() => val = v),
-                      onChangeEnd: (v) async {
-                        await _prefs.setMegaSkipSeconds(v.round());
-                        if (mounted) setState(() {});
-                      },
-                    ),
-                  ),
-                ),
-                Text('${PlaybackPrefs.megaSkipMax}', style: AppText.caption),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-    return SettingsSearchTarget.reveal(
-      context,
-      context.l10n.megaSkipDuration,
-      (_) => slider,
+    return DesktopSettingsSlider(
+      key: const ValueKey('megaskip-duration-desktop'),
+      sliderKey: const ValueKey('megaskip-duration-slider'),
+      icon: Icons.timer_outlined,
+      title: context.l10n.megaSkipDuration,
+      value: _prefs.megaSkipSeconds.toDouble(),
+      min: PlaybackPrefs.megaSkipMin.toDouble(),
+      max: PlaybackPrefs.megaSkipMax.toDouble(),
+      divisions: PlaybackPrefs.megaSkipMax - PlaybackPrefs.megaSkipMin,
+      format: (v) => '${v.round()}',
+      unit: (v) => context.l10n.desktopSecondsUnit(v.round()),
+      // 85 s is PlaybackPrefs.megaSkipSeconds' stored default.
+      defaultValue: 85,
+      onChangeEnd: (v) async {
+        await _prefs.setMegaSkipSeconds(v.round());
+        if (mounted) setState(() {});
+      },
     );
   }
 
@@ -928,10 +430,9 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
       backgroundColor: settingsPageBackground(context),
       appBar: settingsAppBar(context.l10n.playback),
       body: SettingsSearchList(
-        // TV focus chrome paints outside the row, so it must not be clipped.
-        // Phone has no focus ring — keep the normal clip so rows don't bleed
-        // past the list edge while scrolling.
-        clipBehavior: sl<AppMode>().isTv ? Clip.none : Clip.hardEdge,
+        // No focus ring paints outside the rows, so keep the normal clip and
+        // rows don't bleed past the list edge while scrolling.
+        clipBehavior: Clip.hardEdge,
         padding: const EdgeInsets.only(top: 4, bottom: 28),
         children: [
           // ── Quality & audio ─────────────────────────────────────────────
@@ -969,67 +470,46 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                 ),
                 onTap: _pickSpeed,
               ),
-              // Video decoder + Anime4K are mpv-renderer-only — the native TV
-              // player (ExoPlayer) ignores them, so hide them on TV.
-              if (!sl<AppMode>().isTv)
-                SettingsTile(
-                  icon: Icons.memory_outlined,
-                  title: context.l10n.videoDecoder,
-                  subtitle: _labelFor(
-                    _decoderOptions(context.l10n),
-                    _prefs.videoDecoder,
-                    _windowsUi
-                        ? kWindowsDecoderOptions.first.$2
-                        : context.l10n.decoderHardwareRecommended,
-                  ),
-                  onTap: _pickDecoder,
+              SettingsTile(
+                icon: Icons.memory_outlined,
+                title: context.l10n.videoDecoder,
+                subtitle: _labelFor(
+                  _decoderOptions(context.l10n),
+                  _prefs.videoDecoder,
+                  kWindowsDecoderOptions.first.$2,
                 ),
-              // Escape hatch for black video with working audio — see
-              // _rendererOptions. Takes effect on the next player open (mpv
-              // can't swap its video output on a live player).
-              // Windows fixes output to its embedded surface so renderer
-              // changes cannot create an uncontrolled external mpv window.
-              if (!sl<AppMode>().isTv && !_windowsUi)
-                SettingsTile(
-                  icon: Icons.display_settings_outlined,
-                  title: context.l10n.videoRenderer,
-                  subtitle: _labelFor(
-                    videoRendererOptions(context.l10n),
-                    _prefs.videoOutput,
-                    context.l10n.rendererAutoRecommended,
-                  ),
-                  onTap: _pickRenderer,
-                ),
+                onTap: _pickDecoder,
+              ),
+              // No video renderer row: Windows fixes output to its embedded
+              // surface so renderer changes cannot create an uncontrolled
+              // external mpv window.
               // Anime4K GLSL upscaling — downloaded on demand. One row = Off /
               // Mid / High (GPU tier). Anime-tuned; may over-sharpen live action.
-              if (!sl<AppMode>().isTv)
-                SettingsTile(
-                  icon: Icons.auto_awesome_outlined,
-                  title: context.l10n.anime4kEnhancement,
-                  subtitle: _shaderDownloading
-                      ? context.l10n.downloadingPercent(
-                          (_shaderProgress * 100).round(),
-                        )
-                      : (!_shadersReady
-                            ? context.l10n.tapToDownloadShaders
-                            : shaderStylePickerLabel(
-                                context.l10n,
-                                _prefs.videoShaderStyle,
-                              )),
-                  trailing: _shaderDownloading
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : null,
-                  onTap: _shaderDownloading
-                      ? null
-                      : (!_shadersReady ? _downloadShaders : _pickShaderStyle),
-                ),
-              if (!sl<AppMode>().isTv &&
-                  _shadersReady &&
-                  _prefs.videoShaderStyle != 'off')
+              SettingsTile(
+                icon: Icons.auto_awesome_outlined,
+                title: context.l10n.anime4kEnhancement,
+                subtitle: _shaderDownloading
+                    ? context.l10n.downloadingPercent(
+                        (_shaderProgress * 100).round(),
+                      )
+                    : (!_shadersReady
+                          ? context.l10n.tapToDownloadShaders
+                          : shaderStylePickerLabel(
+                              context.l10n,
+                              _prefs.videoShaderStyle,
+                            )),
+                trailing: _shaderDownloading
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : null,
+                onTap: _shaderDownloading
+                    ? null
+                    : (!_shadersReady ? _downloadShaders : _pickShaderStyle),
+              ),
+              if (_shadersReady && _prefs.videoShaderStyle != 'off')
                 SettingsTile(
                   icon: Icons.speed_outlined,
                   title: context.l10n.anime4kGPUTier,
@@ -1042,76 +522,27 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
             ],
           ),
 
-          // ── Player (external app handoff — Android) ─────────────────────
-          // External-player handoff is phone-only; the TV plays in its own
-          // native player, so hide this whole section on TV.
-          if (Platform.isAndroid && !sl<AppMode>().isTv) ...[
-            SettingsSectionLabel(context.l10n.sectionPlayer),
-            SettingsCard(
-              children: [
-                SettingsTile(
-                  icon: Icons.smart_display_outlined,
-                  title: context.l10n.defaultPlayer,
-                  subtitle:
-                      _prefs.externalPlayerPackage ==
-                          PlaybackPrefs.androidPlayerId
-                      ? context.l10n.androidPlayer
-                      : _prefs.externalPlayerPackage.isEmpty
-                      ? context.l10n.mpvPlayer
-                      : (_prefs.externalPlayerLabel.isNotEmpty
-                            ? _prefs.externalPlayerLabel
-                            : context.l10n.externalApp),
-                  onTap: _pickPlayer,
-                ),
-                _toggleRow(
-                  icon: Icons.swap_horiz_rounded,
-                  title: context.l10n.autoPlayerFallback,
-                  subtitle: context.l10n.autoPlayerFallbackDescription,
-                  value: _prefs.autoPlayerFallback,
-                  onChanged: (value) async {
-                    await _prefs.setAutoPlayerFallback(value);
-                    if (mounted) setState(() {});
-                  },
-                ),
-                SettingsTile(
-                  icon: Icons.tune_rounded,
-                  title: context.l10n.playerControls,
-                  subtitle: context.l10n.reorderOrHideTheButtonsOnThePlayerBar,
-                  onTap: () async {
-                    await Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const PlayerControlsScreen(),
-                      ),
-                    );
-                    if (mounted) setState(() {});
-                  },
-                ),
-              ],
-            ),
-          ],
-
-          // Desktop embeds its own player, but its bar arrangement remains
-          // editable. Do not gate this destination with Android app handoff.
-          if (_windowsUi) ...[
-            SettingsSectionLabel(context.l10n.sectionPlayer),
-            SettingsCard(
-              children: [
-                SettingsTile(
-                  icon: Icons.tune_rounded,
-                  title: context.l10n.playerControls,
-                  subtitle: context.l10n.reorderOrHideTheButtonsOnThePlayerBar,
-                  onTap: () async {
-                    await Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const PlayerControlsScreen(),
-                      ),
-                    );
-                    if (mounted) setState(() {});
-                  },
-                ),
-              ],
-            ),
-          ],
+          // ── Player ──────────────────────────────────────────────────────
+          // Windows embeds its own player, but its bar arrangement remains
+          // editable.
+          SettingsSectionLabel(context.l10n.sectionPlayer),
+          SettingsCard(
+            children: [
+              SettingsTile(
+                icon: Icons.tune_rounded,
+                title: context.l10n.playerControls,
+                subtitle: context.l10n.reorderOrHideTheButtonsOnThePlayerBar,
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const PlayerControlsScreen(),
+                    ),
+                  );
+                  if (mounted) setState(() {});
+                },
+              ),
+            ],
+          ),
 
           // ── Playback behaviour ──────────────────────────────────────────
           SettingsSectionLabel(context.l10n.playback),
@@ -1157,33 +588,25 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                   if (mounted) setState(() {});
                 },
               ),
-              // R5 (Windows only): auto Paused/Dropped for idle titles.
-              if (_windowsUi) ..._listIdleRows(),
+              // R5: auto Paused/Dropped for idle titles.
+              ..._listIdleRows(),
               SettingsTile(
                 icon: Icons.exit_to_app_outlined,
                 title: context.l10n.closeConfirmation,
-                subtitle: _windowsUi
-                    ? windowsCloseConfirmLabel(_prefs.closeConfirmation)
-                    : switch (_prefs.closeConfirmation) {
-                        'confirm' => context.l10n.closeConfirmationAsk,
-                        'direct' => context.l10n.closeConfirmationDirect,
-                        _ => context.l10n.closeConfirmationDoubleBack,
-                      },
+                subtitle: windowsCloseConfirmLabel(_prefs.closeConfirmation),
                 onTap: _pickCloseConfirmation,
               ),
-              // Windows only: play a finished download when every online
-              // source fails.
-              if (_windowsUi)
-                SettingsTile(
-                  icon: Icons.download_done_rounded,
-                  title: context.l10n.playDownloadedCopyIfFails,
-                  subtitle: switch (_prefs.localDownloadFallback) {
-                    'ask' => context.l10n.askFirst,
-                    'off' => context.l10n.off,
-                    _ => context.l10n.switchAutomatically,
-                  },
-                  onTap: _pickLocalDownloadFallback,
-                ),
+              // Play a finished download when every online source fails.
+              SettingsTile(
+                icon: Icons.download_done_rounded,
+                title: context.l10n.playDownloadedCopyIfFails,
+                subtitle: switch (_prefs.localDownloadFallback) {
+                  'ask' => context.l10n.askFirst,
+                  'off' => context.l10n.off,
+                  _ => context.l10n.switchAutomatically,
+                },
+                onTap: _pickLocalDownloadFallback,
+              ),
               _toggleRow(
                 icon: Icons.skip_next_outlined,
                 title: context.l10n.autoplayNextEpisode,
@@ -1233,19 +656,7 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                   if (mounted) setState(() {});
                 },
               ),
-              // Content warnings are phone/TV only; Windows has no card.
-              if (!_windowsUi)
-                _toggleRow(
-                  icon: Icons.shield_outlined,
-                  title: 'Content warnings',
-                  subtitle:
-                      'A short card (violence, profanity…) when a movie or show starts. Asks a free community site, using only the title’s IMDb id',
-                  value: _prefs.parentalGuide,
-                  onChanged: (v) async {
-                    await _prefs.setParentalGuide(v);
-                    if (mounted) setState(() {});
-                  },
-                ),
+              // No content warnings row: Windows has no warning card.
               _toggleRow(
                 icon: Icons.fast_forward_rounded,
                 title: context.l10n.autoSkipOpening,
@@ -1286,43 +697,17 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                   if (mounted) setState(() {});
                 },
               ),
-              // On TV the inline slider traps D-pad focus (↑/↓ change the value
-              // instead of moving on), so use a picker row there instead.
-              if (_prefs.megaSkip)
-                sl<AppMode>().isTv
-                    ? SettingsTile(
-                        icon: Icons.timer_outlined,
-                        title: context.l10n.megaSkipDuration,
-                        subtitle: context.l10n.secondsShort(
-                          _prefs.megaSkipSeconds,
-                        ),
-                        onTap: _pickMegaSkipDuration,
-                      )
-                    : _megaSkipDurationRow(),
-              if (sl<AppMode>().isTv && !isAppleTv)
-                _toggleRow(
-                  icon: Icons.forward_10,
-                  title: context.l10n.seekButton,
-                  subtitle: context.l10n.seekButtonDescription,
-                  value: _prefs.seekButtons,
-                  onChanged: (v) async {
-                    await _prefs.setSeekButtons(v);
-                    if (mounted) setState(() {});
-                  },
-                ),
+              if (_prefs.megaSkip) _megaSkipDurationRow(),
               // Desktop shortcuts use this duration even without seek buttons.
-              if (_prefs.seekButtons || _windowsUi)
-                SettingsTile(
-                  icon: Icons.timer_outlined,
-                  title: context.l10n.seekButtonDuration,
-                  // Windows: name the keys/buttons this step drives
-                  // (DesktopPlayerInput).
-                  subtitle: _windowsUi
-                      ? '${context.l10n.secondsShort(_prefs.tvSeekSeconds)}'
-                            ' · arrow keys, J / L and the mouse Forward button'
-                      : context.l10n.secondsShort(_prefs.tvSeekSeconds),
-                  onTap: _pickSeekSecondsForTV,
-                ),
+              SettingsTile(
+                icon: Icons.timer_outlined,
+                title: context.l10n.seekButtonDuration,
+                // Name the keys/buttons this step drives (DesktopPlayerInput).
+                subtitle:
+                    '${context.l10n.secondsShort(_prefs.tvSeekSeconds)}'
+                    ' · arrow keys, J / L and the mouse Forward button',
+                onTap: _pickSeekSeconds,
+              ),
               _toggleRow(
                 icon: Icons.screen_lock_portrait_outlined,
                 title: context.l10n.keepScreenOn,
@@ -1332,90 +717,9 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
                   if (mounted) setState(() {});
                 },
               ),
-              // Orientation also controls the phone player's opening layout.
-              // Windows hides it: the player always opens on the watch page
-              // there, and theatre / full screen are picked from that page.
-              if (!sl<AppMode>().isTv && !_windowsUi)
-                SettingsTile(
-                  icon: Icons.screen_rotation,
-                  title: context.l10n.orientationLock,
-                  subtitle: _labelFor(
-                    _orientationOptions,
-                    _prefs.playerOrientation,
-                    _prefs.playerOrientation,
-                  ),
-                  onTap: _pickOrientation,
-                ),
-              // Phone portrait watch-page options. Windows hides them: its
-              // player opens on the desktop watch page instead.
-              if (!sl<AppMode>().isTv && !_windowsUi)
-                _toggleRow(
-                  icon: Icons.width_full_outlined,
-                  title: context.l10n.portraitVideoEdgeToEdge,
-                  value: _prefs.portraitVideoEdgeToEdge,
-                  onChanged: (v) async {
-                    await _prefs.setPortraitVideoEdgeToEdge(v);
-                    if (mounted) setState(() {});
-                  },
-                ),
-              // Portrait-only concept — the TV player has no "watch page" for
-              // it to sit behind. Both engines (mpv and native) read this.
-              if (!sl<AppMode>().isTv && !_windowsUi)
-                _toggleRow(
-                  icon: Icons.gradient_outlined,
-                  title: context.l10n.ambientPlayer,
-                  subtitle: context.l10n.ambientPlayerDescription,
-                  value: _prefs.ambientPlayer,
-                  onChanged: (v) async {
-                    await _prefs.setAmbientPlayer(v);
-                    if (mounted) setState(() {});
-                  },
-                ),
-              if (sl<AppMode>().isTv && !isAppleTv)
-                _toggleRow(
-                  icon: Icons.tv_outlined,
-                  title: context.l10n.nativeTVPlayer,
-                  subtitle: context.l10n.nativeTvPlayerSubtitle,
-                  value: _prefs.nativeTvPlayer,
-                  onChanged: (v) async {
-                    await _prefs.setNativeTvPlayer(v);
-                    if (mounted) setState(() {});
-                  },
-                ),
-              if (sl<AppMode>().isTv && !isAppleTv && _prefs.nativeTvPlayer)
-                SettingsTile(
-                  icon: Icons.surround_sound_outlined,
-                  title: context.l10n.tvDecoderMode,
-                  subtitle: _tvDecoderModeLabel(
-                    _prefs.tvDecoderMode,
-                    context.l10n,
-                  ),
-                  onTap: _pickTvDecoderMode,
-                ),
-              if ((Platform.isAndroid || Platform.isIOS) && !sl<AppMode>().isTv)
-                _toggleRow(
-                  icon: Icons.close_fullscreen_rounded,
-                  title: context.l10n.inAppMiniPlayer,
-                  subtitle: context.l10n.inAppMiniPlayerSubtitle,
-                  value: _prefs.inAppMiniPlayer,
-                  onChanged: (value) async {
-                    await _prefs.setInAppMiniPlayer(value);
-                    if (!value) dockedPlayer.value?.onClose();
-                    if (mounted) setState(() {});
-                  },
-                ),
-              if (Platform.isAndroid && !sl<AppMode>().isTv)
-                _toggleRow(
-                  icon: Icons.picture_in_picture_alt_outlined,
-                  title: context.l10n.autoPictureInPicture,
-                  subtitle:
-                      context.l10n.shrinkToAFloatingWindowWhenYouLeaveTheApp,
-                  value: _prefs.autoPip,
-                  onChanged: (v) async {
-                    await _prefs.setAutoPip(v);
-                    if (mounted) setState(() {});
-                  },
-                ),
+              // No orientation or portrait watch-page rows: the Windows player
+              // always opens on the desktop watch page, and theatre / full
+              // screen are picked from that page.
               SettingsTile(
                 icon: Icons.info_outline_rounded,
                 title: context.l10n.playerInfoOverlay,
@@ -1439,120 +743,47 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
             ],
           ),
 
-          // Touch gestures have no desktop effect; Windows uses keyboard/mouse.
-          if (!sl<AppMode>().isTv && !_windowsUi) ...[
-            SettingsSectionLabel(context.l10n.sectionGestures),
-            SettingsCard(
-              children: [
-                SettingsTile(
-                  icon: Icons.touch_app_outlined,
-                  title: context.l10n.doubleTapSkip,
-                  subtitle: _labelFor(
-                    _skipOptions,
-                    _prefs.doubleTapSeconds,
-                    '${_prefs.doubleTapSeconds}s',
-                  ),
-                  onTap: _pickSkip,
-                ),
-                _toggleRow(
-                  icon: Icons.swipe_outlined,
-                  title: context.l10n.gestureControls,
-                  subtitle: context.l10n.swipeLeftForBrightnessRightForVolume,
-                  value: _prefs.gestureControls,
-                  onChanged: (v) async {
-                    await _prefs.setGestureControls(v);
-                    if (mounted) setState(() {});
-                  },
-                ),
-                _toggleRow(
-                  icon: Icons.swap_horiz_rounded,
-                  title: context.l10n.swipeToSeek,
-                  subtitle: context.l10n.dragLeftOrRightAcrossTheVideoToScrub,
-                  value: _prefs.swipeSeek,
-                  onChanged: (v) async {
-                    await _prefs.setSwipeSeek(v);
-                    if (mounted) setState(() {});
-                  },
-                ),
-                _toggleRow(
-                  icon: Icons.fast_forward_rounded,
-                  title: context.l10n.holdFor2Speed,
-                  subtitle: context.l10n.longPressTheVideoToPlayAt2WhileHeld,
-                  value: _prefs.holdSpeed,
-                  onChanged: (v) async {
-                    await _prefs.setHoldSpeed(v);
-                    if (mounted) setState(() {});
-                  },
-                ),
-              ],
-            ),
-          ],
+          // No gestures section: touch gestures have no desktop effect;
+          // Windows uses keyboard and mouse.
 
           // ── Cache (buffering + clear) ───────────────────────────────────
           SettingsSectionLabel(context.l10n.sectionCache),
           SettingsCard(
             children: [
-              // Windows keeps its preset pickers; the Buffer and cache page
-              // (ExoPlayer sliders) is for phone/TV.
-              if (_windowsUi) ...[
-                SettingsTile(
-                  icon: Icons.memory_rounded,
-                  title: context.l10n.videoBufferSize,
-                  subtitle: _labelFor(
-                    _bufferSizeOptions(context.l10n),
-                    _prefs.videoBufferSize,
-                    context.l10n.bufferSizeDefault,
+              // The mpv buffer preset pickers.
+              SettingsTile(
+                icon: Icons.memory_rounded,
+                title: context.l10n.videoBufferSize,
+                subtitle: _labelFor(
+                  _bufferSizeOptions(context.l10n),
+                  _prefs.videoBufferSize,
+                  context.l10n.bufferSizeDefault,
+                ),
+                onTap: _pickBufferSize,
+              ),
+              SettingsTile(
+                icon: Icons.timelapse_rounded,
+                title: context.l10n.videoBufferLength,
+                subtitle: _labelFor(
+                  _bufferLengthOptions(context.l10n),
+                  _prefs.videoBufferLength,
+                  context.l10n.bufferLengthDefault,
+                ),
+                onTap: _pickBufferLength,
+              ),
+              // set-6: caches are sized and cleared in one place, Storage, so
+              // this row links there instead of duplicating it.
+              SettingsTile(
+                key: const ValueKey('playback-storage-link'),
+                icon: Icons.storage_rounded,
+                title: context.l10n.cacheAndStorage,
+                subtitle: context.l10n.cacheAndStorageSubtitle,
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const StorageSettingsScreen(),
                   ),
-                  onTap: _pickBufferSize,
                 ),
-                SettingsTile(
-                  icon: Icons.timelapse_rounded,
-                  title: context.l10n.videoBufferLength,
-                  subtitle: _labelFor(
-                    _bufferLengthOptions(context.l10n),
-                    _prefs.videoBufferLength,
-                    context.l10n.bufferLengthDefault,
-                  ),
-                  onTap: _pickBufferLength,
-                ),
-              ],
-              if (!_windowsUi)
-                SettingsTile(
-                  icon: Icons.tune_rounded,
-                  title: context.l10n.bufferAndCache,
-                  subtitle: context.l10n.bufferAndCacheSummary,
-                  onTap: () async {
-                    await Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => BufferCacheScreen(
-                          showCaches: Platform.isAndroid && !sl<AppMode>().isTv,
-                        ),
-                      ),
-                    );
-                    if (mounted) setState(() {});
-                  },
-                ),
-              // Windows (set-6): caches are sized and cleared in one place,
-              // Storage, so this row links there instead of duplicating it.
-              if (_windowsUi)
-                SettingsTile(
-                  key: const ValueKey('playback-storage-link'),
-                  icon: Icons.storage_rounded,
-                  title: context.l10n.cacheAndStorage,
-                  subtitle: context.l10n.cacheAndStorageSubtitle,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const StorageSettingsScreen(),
-                    ),
-                  ),
-                )
-              else
-                SettingsTile(
-                  icon: Icons.delete_outline_rounded,
-                  title: context.l10n.clearImageVideoCache,
-                  subtitle: MediaCache.formatBytes(_cacheBytes),
-                  onTap: _clearCache,
-                ),
+              ),
             ],
           ),
 
@@ -1560,19 +791,17 @@ class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
           SettingsSectionLabel(context.l10n.subtitles),
           SettingsCard(
             children: [
-              // libass is the mpv renderer's .ass styling — the native TV
-              // player styles subtitles via ExoPlayer instead, so hide on TV.
-              if (!sl<AppMode>().isTv)
-                _toggleRow(
-                  icon: Icons.subtitles_outlined,
-                  title: context.l10n.styledSubtitlesLibass,
-                  subtitle: context.l10n.styledSubtitlesLibassSubtitlePlayback,
-                  value: _prefs.styledSubtitles,
-                  onChanged: (v) async {
-                    await _prefs.setStyledSubtitles(v);
-                    if (mounted) setState(() {});
-                  },
-                ),
+              // libass is the mpv renderer's .ass styling.
+              _toggleRow(
+                icon: Icons.subtitles_outlined,
+                title: context.l10n.styledSubtitlesLibass,
+                subtitle: context.l10n.styledSubtitlesLibassSubtitlePlayback,
+                value: _prefs.styledSubtitles,
+                onChanged: (v) async {
+                  await _prefs.setStyledSubtitles(v);
+                  if (mounted) setState(() {});
+                },
+              ),
               SettingsTile(
                 icon: Icons.text_fields_rounded,
                 title: context.l10n.subtitleStyle,

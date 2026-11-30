@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../../core/app_mode.dart';
 import '../../core/desktop/desktop_dialogs.dart';
 import '../../core/desktop/desktop_undo_toast.dart';
 import '../../core/mode/content_mode.dart';
@@ -10,8 +9,6 @@ import '../../core/di/injector.dart';
 import '../../core/playback/source_health_store.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
-import '../../core/tv/tv_focusable.dart';
-import '../../core/tv/tv_list_focusable.dart';
 import '../../core/ui/settings_widgets.dart';
 import '../../core/ui/desktop_settings_surface.dart';
 import 'desktop_source_priority_row.dart';
@@ -107,8 +104,6 @@ class SourcePriorityScreen extends StatefulWidget {
 
 class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
   SourceOrderPrefs get _prefs => sl<SourceOrderPrefs>();
-
-  bool get _isTv => sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
 
   // One list. Anime and Movies/TV share the same installed pool, so two
   // orders of the same sources was twice the list to keep straight for a
@@ -774,22 +769,10 @@ class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
                 style: AppText.body.copyWith(color: AppColors.textPrimary),
               ),
             ),
-            if (_isTv) ...[
-              _iconButton(
-                icon: Icons.remove_rounded,
-                semanticLabel: 'Try fewer sources',
-                onTap: () => _setCap(kind, _cap - 1),
-              ),
-              _iconButton(
-                icon: Icons.add_rounded,
-                semanticLabel: 'Try more sources',
-                onTap: () => _setCap(kind, _cap + 1),
-              ),
-            ],
           ],
         ),
       ),
-      if (!_isTv)
+      // Slider row (TV used +/- buttons instead; TV is never on Windows).
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
           child: Row(
@@ -849,26 +832,8 @@ class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
     await _prefs.setCap(kind, next);
   }
 
-  /// TV gets the focus wrapper every other row on this screen already uses,
-  /// with a plain label inside it — nesting a TextButton would put two tap
-  /// handlers on one target and steal D-pad traversal, which is exactly what
-  /// [SettingsTile] avoids by passing `onTap: null` under its focusable.
+  /// Plain "Unpin all" text button that clears every pin for [kind].
   Widget _resetButton(ZKind kind) {
-    if (_isTv) {
-      return TvListFocusable(
-        onTap: () => _reset(kind),
-        semanticLabel: 'Unpin all',
-        child: ExcludeSemantics(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Text(
-              'Unpin all',
-              style: AppText.caption.copyWith(color: AppColors.textSecondary),
-            ),
-          ),
-        ),
-      );
-    }
     return TextButton(
       onPressed: () => _reset(kind),
       child: const Text('Unpin all'),
@@ -931,14 +896,6 @@ class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
     final rank = _sweepRank;
     final pinned = _windows ? _pinnedIds : const <String>{};
     return _listSurface([
-      if (_isTv)
-        Column(
-          children: [
-            for (var i = 0; i < list.length; i++)
-              _tvRow(kind, list[i], i, list.length),
-          ],
-        )
-      else
         ReorderableListView(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
@@ -1145,123 +1102,4 @@ class _SourcePriorityScreenState extends State<SourcePriorityScreen> {
       style: AppText.caption.copyWith(color: h.color, fontSize: 11),
     ),
   );
-
-  Widget _iconButton({
-    required IconData icon,
-    required String semanticLabel,
-    required VoidCallback onTap,
-  }) {
-    final child = Padding(
-      padding: const EdgeInsets.all(5),
-      child: Icon(icon, size: 19, color: AppColors.textTertiary),
-    );
-    if (_isTv) {
-      return TvFocusable(
-        variant: TvFocusVariant.pill,
-        scale: 1.0,
-        semanticLabel: semanticLabel,
-        onTap: onTap,
-        child: child,
-      );
-    }
-    return Semantics(
-      button: true,
-      label: semanticLabel,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: child,
-      ),
-    );
-  }
-
-  /// TV row: up/down arrows instead of a drag handle — dragging isn't
-  /// D-pad-drivable, so this is the only way to reorder with a remote.
-  Widget _tvRow(
-    ZKind kind,
-    ({String id, String name}) s,
-    int index,
-    int count,
-  ) {
-    // Same two signals the phone row carries. Without them the number at the
-    // top of a TV screen is a setting with nothing on screen showing what it
-    // did — which is the state this whole screen was rewritten to leave.
-    final tried = index < _cap;
-    final atCut = index == _cap - 1;
-    return Column(
-      key: ValueKey(s.id),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 22,
-                child: Text(
-                  '${index + 1}',
-                  style: AppText.caption.copyWith(
-                    color: tried
-                        ? AppColors.textSecondary
-                        : AppColors.textTertiary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Opacity(
-                  opacity: tried ? 1 : 0.45,
-                  child: _nameAndRepo(
-                    s,
-                    color: AppColors.textPrimary,
-                    reason: _reasonFor(s.id),
-                  ),
-                ),
-              ),
-              if (_health(s.id) case final h?) ...[
-                _healthChip(h),
-                const SizedBox(width: 4),
-              ],
-              _tvMoveButton(
-                icon: Icons.keyboard_arrow_up_rounded,
-                enabled: index > 0,
-                semanticLabel: 'Move ${_labelFor(s)} up',
-                onTap: () => _move(kind, index, -1),
-              ),
-              const SizedBox(width: 6),
-              _tvMoveButton(
-                icon: Icons.keyboard_arrow_down_rounded,
-                enabled: index < count - 1,
-                semanticLabel: 'Move ${_labelFor(s)} down',
-                onTap: () => _move(kind, index, 1),
-              ),
-            ],
-          ),
-        ),
-        if (atCut) _cutLine(),
-      ],
-    );
-  }
-
-  Widget _tvMoveButton({
-    required IconData icon,
-    required bool enabled,
-    required String semanticLabel,
-    required VoidCallback onTap,
-  }) {
-    return TvFocusable(
-      variant: TvFocusVariant.pill,
-      scale: 1.0,
-      semanticLabel: semanticLabel,
-      onTap: enabled ? onTap : () {},
-      child: Padding(
-        padding: const EdgeInsets.all(6),
-        child: Icon(
-          icon,
-          size: 22,
-          color: enabled ? AppColors.textPrimary : AppColors.textTertiary,
-        ),
-      ),
-    );
-  }
 }

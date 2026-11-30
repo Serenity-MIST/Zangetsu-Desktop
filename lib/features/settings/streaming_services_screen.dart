@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -49,26 +48,22 @@ class _StreamingServicesScreenState extends State<StreamingServicesScreen> {
     _region = StreamingPrefs.region;
     _future = _fetch(_region);
     StreamingPrefs.revision.addListener(_regionChanged);
-    if (_desktop) BootConnectivity.instance.offline.addListener(_connectionChanged);
+    BootConnectivity.instance.offline.addListener(_connectionChanged);
   }
-
-  /// Windows keeps this page alive as a desktop tab, so it must recover by
-  /// itself: a time limit, an offline message, and a reload once back online.
-  static bool get _desktop => defaultTargetPlatform == TargetPlatform.windows;
 
   /// Whether the last load came back empty (offline, timed out or failed).
   bool _lastEmpty = false;
 
   Future<List<StreamingService>> _fetch(String region) {
     var f = sl<StreamingProvidersService>().list(region);
-    if (_desktop) {
-      if (BootConnectivity.instance.offline.value) {
-        f.ignore();
-        f = Future.value(const <StreamingService>[]);
-      } else {
-        f = f.timeout(const Duration(seconds: 15),
-            onTimeout: () => const <StreamingService>[]);
-      }
+    // Windows keeps this page alive as a desktop tab, so it must recover by
+    // itself: a time limit, an offline message, and a reload once back online.
+    if (BootConnectivity.instance.offline.value) {
+      f.ignore();
+      f = Future.value(const <StreamingService>[]);
+    } else {
+      f = f.timeout(const Duration(seconds: 15),
+          onTimeout: () => const <StreamingService>[]);
     }
     return f.then((list) {
       _lastEmpty = list.isEmpty;
@@ -106,7 +101,7 @@ class _StreamingServicesScreenState extends State<StreamingServicesScreen> {
   void dispose() {
     _openRequest++;
     StreamingPrefs.revision.removeListener(_regionChanged);
-    if (_desktop) BootConnectivity.instance.offline.removeListener(_connectionChanged);
+    BootConnectivity.instance.offline.removeListener(_connectionChanged);
     super.dispose();
   }
 
@@ -186,19 +181,7 @@ class _StreamingServicesScreenState extends State<StreamingServicesScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           final services = snap.data ?? const <StreamingService>[];
-          if (services.isEmpty && _desktop) return _desktopEmpty(context);
-          if (services.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Text(
-                  l10n.streamingServicesEmpty,
-                  textAlign: TextAlign.center,
-                  style: AppText.body.copyWith(color: AppColors.textSecondary),
-                ),
-              ),
-            );
-          }
+          if (services.isEmpty) return _desktopEmpty(context);
           return CustomScrollView(
             slivers: [
               SliverToBoxAdapter(

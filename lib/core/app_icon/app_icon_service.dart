@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:hive/hive.dart';
@@ -27,8 +25,9 @@ class AppIconOption {
 /// can't be swapped at runtime. The only supported approach is to declare one
 /// alias per icon and enable exactly one — which is what the native side does.
 ///
-/// Android-only. Everywhere else [supported] is false and the setting is hidden;
-/// iOS has its own unrelated API and TV has no icon picker at all.
+/// Android-only. On Windows [supported] is always false, so the setting is
+/// hidden and nothing here talks to the native side. The service stays
+/// because the stored icon id is part of the shared settings data.
 class AppIconService {
   static const _ch = MethodChannel('zangetsu/app_icon');
   static const String boxName = 'app_prefs';
@@ -65,13 +64,13 @@ class AppIconService {
     ),
   ];
 
-  /// Icon switching only exists on Android.
+  /// Icon switching only exists on Android, so this is false on Windows.
   ///
   /// A function rather than a plain getter so tests can reach the logic behind
   /// it — everything here is gated on this, so on a test host the whole service
   /// would otherwise be unreachable. Mirrors `StreamingPrefs.deviceRegion`.
   static bool Function() isSupported = _isSupported;
-  static bool _isSupported() => Platform.isAndroid;
+  static bool _isSupported() => false;
 
   @visibleForTesting
   static void resetSupportedForTest() => isSupported = _isSupported;

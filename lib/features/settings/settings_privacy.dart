@@ -232,59 +232,9 @@ class _ApiKeyDialogState extends State<_ApiKeyDialog> {
     super.dispose();
   }
 
+  /// The graphite settings alert look used across Windows settings.
   @override
-  Widget build(BuildContext context) {
-    // Windows: the graphite settings alert look; the phone keeps the plain
-    // dialog below unchanged. (Same gate as desktopPanelsEnabled, inline so
-    // settings_screen.dart needs no new import.)
-    final windowsUi =
-        defaultTargetPlatform == TargetPlatform.windows &&
-        !(sl.isRegistered<AppMode>() && sl<AppMode>().isTv);
-    if (windowsUi) return _buildDesktop(context);
-    return AlertDialog(
-      backgroundColor: AppColors.surface,
-      title: Text(context.l10n.opensubtitlesAPIKey, style: AppText.headline),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            cursorColor: AppColors.accent,
-            style: AppText.body.copyWith(color: AppColors.textPrimary),
-            decoration: InputDecoration(
-              labelText: context.l10n.apiKeyLabel,
-              hintText: context.l10n.pasteYourKey,
-            ),
-            onSubmitted: (v) => Navigator.pop(context, v.trim()),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            context.l10n.createAFreeKeyAtOpensubtitlesComConsumers,
-            style: AppText.caption,
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(
-            context.l10n.cancel,
-            style: AppText.body.copyWith(color: AppColors.textSecondary),
-          ),
-        ),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.accent,
-            foregroundColor: Colors.white,
-          ),
-          onPressed: () => Navigator.pop(context, _controller.text.trim()),
-          child: Text(context.l10n.save),
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => _buildDesktop(context);
 
   /// Graphite field border; the accent marks the focused state.
   OutlineInputBorder _border(Color color) => OutlineInputBorder(

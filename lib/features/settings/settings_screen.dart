@@ -18,7 +18,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/anilist/anilist_service.dart';
@@ -48,9 +47,7 @@ import '../player/player_screen.dart' show openSubtitleStyleSheet;
 import '../player/desktop_floating_player.dart'
     show closeFloatingPlayerBeforeProfileSwitch;
 import '../player/shader_presets.dart';
-import '../player/tv_exo_spike_screen.dart';
 import '../../core/di/injector.dart';
-import '../../core/platform/apple_tv.dart';
 import '../../core/playback/external_player.dart';
 import '../../core/playback/list_idle_runner.dart'; // R5 rows in Playback
 import '../../core/playback/list_idle_status.dart' show ListIdleRule;
@@ -65,18 +62,15 @@ import '../../core/aniyomi/aniyomi_provider.dart';
 import '../../core/provider/cloudstream_provider.dart';
 import '../../core/provider/cs_dns.dart';
 import '../../core/provider/provider_manager.dart';
-import '../companion/companion_settings_screen.dart';
 import '../downloads/downloads_screen.dart';
 import '../history/history_screen.dart';
 import 'app_face_screen.dart';
 import 'appearance_screen.dart';
 import 'poster_card_settings_screen.dart';
 import 'home_rows_screen.dart';
-import 'nav_tabs_screen.dart';
 import 'reader_settings_screen.dart';
 import 'keyboard_shortcuts_screen.dart';
 import 'window_system_settings_screen.dart';
-import 'torrent_settings_screen.dart';
 import '../../core/provider/provider_downloader.dart';
 import '../../core/provider/provider_registry.dart';
 import '../../core/state/active_source_cubit.dart';
@@ -133,7 +127,6 @@ part 'settings_storage.dart';
 part 'settings_about.dart';
 part 'settings_connections.dart';
 part 'settings_privacy.dart';
-part 'settings_tv_pickers.dart';
 
 /// Default name for a log saved on Windows, stamped to the minute so repeated
 /// saves never overwrite each other (zangetsu-logs-20261117-0930.txt).
@@ -157,13 +150,8 @@ String syncPartialFailureMessage({required int pushed, required int failed}) {
             'Run Sync library again to retry.';
 }
 
-/// Windows desktop UI gate for this library and its parts. Read through
-/// [defaultTargetPlatform] (not Platform.isWindows) so phone tests, which run
-/// on a Windows host as the Android target, keep the phone layout.
-bool get _windowsUi => defaultTargetPlatform == TargetPlatform.windows;
-
-/// Settings navigation shares one entry catalogue across platforms. Windows
-/// presents category cards; phone and TV retain their own navigation surfaces.
+/// Settings for the Windows app: one entry catalogue, shown in the desktop
+/// settings workspace (sidebar categories, graphite panels and dialogs).
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
@@ -174,14 +162,15 @@ class SettingsScreen extends StatefulWidget {
   final bool returnToPlayer;
   final bool showBackButton;
 
-  /// Test hook: forces the Windows settings workspace on (true) or off
-  /// (false). Null in the app, where the Windows host decides. Phone-layout
-  /// tests set false because the test host itself runs on Windows.
+  /// Former test hook that switched between the Windows settings workspace
+  /// and the phone hub. The workspace is now the only layout, so this is no
+  /// longer read; it is kept so existing tests that set it still compile.
   @visibleForTesting
   static bool? debugDesktopWorkspaceOverride;
 
-  /// Test hook: forces the Android/iOS-only "TV remote" entry on or off.
-  /// [Platform] cannot be faked in widget tests. Null uses the real platform.
+  /// Former test hook for the Android/iOS-only "TV remote" entry. Windows has
+  /// no phone remote, so the entry is gone and this is no longer read; it is
+  /// kept so existing tests that set it still compile.
   @visibleForTesting
   static bool? debugShowTvRemoteEntry;
 
@@ -190,19 +179,11 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  // Opt-in in-app DNS-over-HTTPS for CloudStream sources (Android-only). Loaded
-  // from native on open; CsDns.off (default) until then.
-  int _dnsChoice = CsDns.off;
-
   final TextEditingController _searchCtrl = TextEditingController();
-  // Search text + which section's sub-page is open. Held in a Cubit so the
-  // drill-down/search state is testable; the async prefs mirror below
-  // (_dnsChoice) and subtitle refreshes stay local setState.
+  // Search text + which section is open. Held in a Cubit so the
+  // navigation/search state is testable.
   late final SettingsCubit _settingsCubit = SettingsCubit();
 
-  /// Nested navigator for TV leaf screens (Playback, Downloads, …) so they
-  /// stay in the content pane beside the left rail instead of covering it.
-  final List<_TvSettingsLeaf> _tvLeaves = [];
   final _desktopNavigator = GlobalKey<NavigatorState>();
   int _desktopDepth = 0;
 
@@ -210,20 +191,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final FocusNode _desktopSearchFocus = FocusNode(
     debugLabel: 'desktop-settings-search',
   );
-
-  bool get _isTv => sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
-
-  /// Windows desktop build. Used for Windows-only rows and pickers; read via
-  /// [defaultTargetPlatform] so widget tests can switch it on.
-  bool get _windowsDesktop =>
-      defaultTargetPlatform == TargetPlatform.windows && !_isTv;
-
-  /// The Windows settings workspace (sidebar, graphite panels and dialogs)
-  /// instead of the phone hub. One gate for every layout and picker choice so
-  /// they can never disagree; tests flip it with
-  /// [SettingsScreen.debugDesktopWorkspaceOverride].
-  bool get _desktopWorkspace =>
-      !_isTv && (SettingsScreen.debugDesktopWorkspaceOverride ?? _windowsUi);
 
   /// Guards the avatar strip against a second switch while one is running.
   bool _switchingProfile = false;
@@ -243,11 +210,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     MetadataProviderPrefs.revision.addListener(_onProviderChanged);
-    if (Platform.isAndroid) {
-      CsDns.get().then((c) {
-        if (mounted) setState(() => _dnsChoice = c);
-      });
-    }
   }
 
   @override
@@ -257,11 +219,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _desktopSearchFocus.dispose();
     _settingsCubit.close();
     // Settings is gone, so nothing of it is open any more (shell-1).
-    if (_desktopWorkspace) DesktopSettingsNavigation.atRoot.value = true;
-    for (final leaf in _tvLeaves) {
-      if (!leaf.done.isCompleted) leaf.done.complete();
-    }
-    _tvLeaves.clear();
+    DesktopSettingsNavigation.atRoot.value = true;
     dockHiddenBySection.value = false; // never leave the dock stuck hidden
     shellBackIntercepted.value = false;
     super.dispose();
@@ -269,53 +227,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   ProviderRegistry get _registry => sl<ProviderRegistry>();
 
-  Future<void> _push(Widget screen) => _pushBuilder((_) => screen);
-
-  /// Pushes onto the TV nested navigator (or the root navigator on phone).
-  /// [builder] is re-invoked when Settings rebuilds so section pages stay fresh.
-  Future<void> _pushBuilder(Widget Function(BuildContext context) builder) {
-    if (_desktopWorkspace) return _pushDesktopBuilder(builder);
-    if (_isTv) {
-      final done = Completer<void>();
-      final key = UniqueKey();
-      setState(() {
-        _tvLeaves.add(_TvSettingsLeaf(key: key, builder: builder, done: done));
-      });
-      _syncShellBackIntercept();
-      return done.future;
-    }
-    // Desktop leaf pages must match the in-hub section slide/fade below;
-    // MaterialPageRoute otherwise chooses a different platform animation.
-    final desktop = _windowsUi;
-    return Navigator.of(context).push<void>(
-      desktop
-          ? PageRouteBuilder<void>(
-              pageBuilder: (context, animation, secondaryAnimation) =>
-                  builder(context),
-              transitionDuration: const Duration(milliseconds: 280),
-              reverseTransitionDuration: const Duration(milliseconds: 280),
-              transitionsBuilder:
-                  (context, animation, secondaryAnimation, child) {
-                    final curved = animation.drive(
-                      CurveTween(curve: Curves.easeOutCubic),
-                    );
-                    return FadeTransition(
-                      opacity: curved,
-                      child: SlideTransition(
-                        position: curved.drive(
-                          Tween<Offset>(
-                            begin: const Offset(1, 0),
-                            end: Offset.zero,
-                          ),
-                        ),
-                        child: child,
-                      ),
-                    );
-                  },
-            )
-          : MaterialPageRoute<void>(builder: builder),
-    );
-  }
+  /// Pushes [screen] onto the workspace's nested navigator, beside the
+  /// settings sidebar.
+  Future<void> _push(Widget screen) => _pushDesktopBuilder((_) => screen);
 
   /// Keeps Windows leaf pages inside the reference workspace rather than
   /// replacing its sidebar. Original route completion/await behavior survives.
@@ -351,60 +265,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  void _removeTvLeaf(Page<dynamic> page) {
-    final i = _tvLeaves.indexWhere((l) => l.key == page.key);
-    if (i < 0) return;
-    final leaf = _tvLeaves.removeAt(i);
-    if (!leaf.done.isCompleted) leaf.done.complete();
-  }
-
-  /// Tell the TV/phone shell when Settings owns Back (section, search, or a
-  /// nested leaf route on TV).
+  /// Tell the shell when Settings owns Back: a page above the open section,
+  /// or search text. Sidebar sections are peers, so an open section is not
+  /// something Back closes.
   void _syncShellBackIntercept({SettingsState? state}) {
     final s = state ?? _settingsCubit.state;
-    if (_desktopWorkspace) {
-      // Windows: sidebar sections are peers, so an open section is not
-      // something Back closes; only a page above it or search text are.
-      final owned = _desktopDepth > 0 || s.query.isNotEmpty;
-      shellBackIntercepted.value = owned;
-      DesktopSettingsNavigation.atRoot.value = !owned;
-      dockHiddenBySection.value = s.openSection != null;
-      return;
-    }
-    final nestedCanPop = _isTv && _tvLeaves.isNotEmpty;
-    shellBackIntercepted.value =
-        s.openSection != null || s.query.isNotEmpty || nestedCanPop;
-    if (!_isTv) {
-      dockHiddenBySection.value = s.openSection != null;
-    }
-  }
-
-  /// TV multi-item section list — same Material page push/pop as Playback.
-  Widget _tvSectionPage(BuildContext context, String section) {
-    final enabledCount = _registry.getAll().where((e) => e.enabled).length;
-    final connectedCount = ConnectedServicesScreen.connectedTrackerCount;
-    final items = _buildSettingsEntries(
-      l10n: context.l10n,
-      enabledCount: enabledCount,
-      connectedCount: connectedCount,
-    ).where((e) => e.section == section).toList();
-
-    return Scaffold(
-      backgroundColor: AppColors.bg,
-      appBar: settingsAppBar(settingsSectionTitle(context.l10n, section)),
-      body: ListView(
-        clipBehavior: Clip.none,
-        padding: const EdgeInsets.only(top: 8, bottom: 24),
-        children: [
-          SettingsCard(
-            children: [
-              for (var i = 0; i < items.length; i++)
-                items[i].toTile(iconAccent: i == 0, autofocus: i == 0),
-            ],
-          ),
-        ],
-      ),
-    );
+    final owned = _desktopDepth > 0 || s.query.isNotEmpty;
+    shellBackIntercepted.value = owned;
+    DesktopSettingsNavigation.atRoot.value = !owned;
+    dockHiddenBySection.value = s.openSection != null;
   }
 
   /// The metadata provider store is registered by `registerZangetsuMode`,
@@ -461,56 +330,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         )
         .toList();
 
-    final TitleLanguage? picked;
-    if (_isTv) {
-      picked = await showDialog<TitleLanguage>(
-        context: context,
-        barrierColor: Colors.black54,
-        builder: (ctx) => _TvOptionPicker<TitleLanguage>(
-          title: l10n.titleLanguage,
-          options: options,
-          current: prefs.titleLanguage,
-        ),
-      );
-    } else if (_desktopWorkspace) {
-      picked = await showGraphiteSettingsChoice<TitleLanguage>(
-        context,
-        title: l10n.titleLanguage,
-        options: options,
-        current: prefs.titleLanguage,
-      );
-    } else {
-      picked = await showModalBottomSheet<TitleLanguage>(
-        context: context,
-        backgroundColor: AppColors.surface,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        builder: (sheet) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 14),
-              Text(l10n.titleLanguage, style: AppText.headline),
-              const SizedBox(height: 10),
-              for (final t in TitleLanguage.values)
-                ListTile(
-                  title: Text(switch (t) {
-                    TitleLanguage.romaji => 'Romaji',
-                    TitleLanguage.english => 'English',
-                    TitleLanguage.native => l10n.titleLanguageNative,
-                  }, style: AppText.body),
-                  trailing: prefs.titleLanguage == t
-                      ? Icon(Icons.check_rounded, color: AppColors.accent)
-                      : null,
-                  onTap: () => Navigator.of(sheet).pop(t),
-                ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        ),
-      );
-    }
+    final picked = await showGraphiteSettingsChoice<TitleLanguage>(
+      context,
+      title: l10n.titleLanguage,
+      options: options,
+      current: prefs.titleLanguage,
+    );
     if (picked == null) return;
     await prefs.setTitleLanguage(picked);
   }
@@ -585,13 +410,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// Turning auto-update on at Windows runs one check right away, so the
   /// switch visibly does something; after that it runs once a day at launch
   /// (AppLaunchChecks in home_screen.dart, started by RootShell on Windows).
-  /// Phone keeps its launch-only behaviour.
   Future<void> _setAutoUpdateExtensions(bool value) async {
     final prefs = sl<PlaybackPrefs>();
     await prefs.setAutoUpdateExtensions(value);
     if (!mounted) return;
     setState(() {});
-    if (!value || !_windowsDesktop || _updatingExtensions) return;
+    if (!value || _updatingExtensions) return;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _updatingExtensions = true);
     messenger
@@ -623,7 +447,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
   }
 
-  /// Send the diagnostic log straight to us, falling back to the share sheet.
+  /// Send the diagnostic log straight to us, falling back to saving it.
   ///
   /// Sharing put the work on the reporter — find the file, pick an app, send it
   /// somewhere — so reports arrived as screen recordings with no log attached.
@@ -652,16 +476,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       title: context.l10n.reportSent,
       body: Text(context.l10n.reportSentBody(ref)),
       actions: [
-        // Windows: also offer the log as a file, since there is no share
-        // sheet worth using there.
-        if (_windowsDesktop)
-          TvAlertAction(
-            label: 'Save a copy',
-            onTap: () {
-              Navigator.of(context, rootNavigator: true).pop();
-              _shareLogs();
-            },
-          ),
+        // Also offer the log as a file, since Windows has no share sheet
+        // worth using.
+        TvAlertAction(
+          label: 'Save a copy',
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).pop();
+            _shareLogs();
+          },
+        ),
         TvAlertAction(
           label: context.l10n.copy,
           onTap: () {
@@ -679,6 +502,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// Saves the log through the Windows Save dialog.
   /// [reportFailed]: the upload just failed, so this is the fallback.
   Future<void> _shareLogs({bool reportFailed = false}) async {
     final file = await AppLogger.instance.exportFile();
@@ -691,12 +515,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         );
       return;
     }
-    if (_windowsDesktop) {
-      return _saveLogsOnWindows(file, reportFailed: reportFailed);
-    }
-    await SharePlus.instance.share(
-      ShareParams(files: [XFile(file.path)], subject: 'Zangetsu logs'),
-    );
+    return _saveLogsOnWindows(file, reportFailed: reportFailed);
   }
 
   /// Windows replacement for the share sheet. The native Save dialog picks
@@ -727,7 +546,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       );
       // Null means the user cancelled the dialog: nothing to report.
       if (saved == null) return;
-      savedPath = saved.toFilePath(windows: Platform.isWindows);
+      savedPath = saved.toFilePath(windows: true);
       // The picker writes the bytes itself; make sure they really landed so
       // the snack bar never points at a file that is not there.
       final target = File(savedPath);
@@ -796,282 +615,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _pickDns() async {
-    final int? picked;
-    if (_isTv) {
-      picked = await showDialog<int>(
-        context: context,
-        barrierColor: Colors.black54,
-        builder: (ctx) => _TvOptionPicker<int>(
-          title: ctx.l10n.dns,
-          options: CsDns.labels.entries.map((e) => (e.key, e.value)).toList(),
-          current: _dnsChoice,
-        ),
-      );
-    } else {
-      picked = await showModalBottomSheet<int>(
-        context: context,
-        backgroundColor: AppColors.surface,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        builder: (ctx) {
-          final sheetL10n = ctx.l10n;
-          return SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  margin: const EdgeInsets.only(top: 12, bottom: 8),
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.textTertiary.withValues(alpha: 0.5),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(sheetL10n.dns, style: AppText.headline),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(sheetL10n.dnsBlurb, style: AppText.caption),
-                  ),
-                ),
-                const Divider(color: AppColors.hairline, height: 1),
-                for (final e in CsDns.labels.entries)
-                  ListTile(
-                    title: Text(e.value, style: AppText.body),
-                    trailing: e.key == _dnsChoice
-                        ? Icon(Icons.check_rounded, color: AppColors.accent)
-                        : null,
-                    onTap: () => Navigator.pop(ctx, e.key),
-                  ),
-                const SizedBox(height: 8),
-              ],
-            ),
-          );
-        },
-      );
-    }
-    if (picked == null || picked == _dnsChoice) return;
-    await CsDns.set(picked);
-    if (mounted) setState(() => _dnsChoice = picked!);
-  }
-
-  /// Selects the TV keyboard presentation independently of result layout.
-  Future<void> _pickTvSearchStyle() async {
-    final prefs = sl<SearchPrefs>();
-    final selected = await showDialog<String>(
-      context: context,
-      builder: (ctx) => _TvOptionPicker<String>(
-        title: 'Search style',
-        options: const [('classic', 'Classic'), ('new', 'New')],
-        current: prefs.tvSearchStyle,
-      ),
-    );
-    if (selected == null) return;
-    await prefs.setTvSearchStyle(selected);
-    if (mounted) setState(() {});
-  }
-
   /// Picks the result layout independently of the TV keyboard style.
   Future<void> _pickSearchLayout() async {
     final prefs = sl<SearchPrefs>();
-    final SearchLayout? picked;
-    if (_isTv) {
-      picked = await showDialog<SearchLayout>(
-        context: context,
-        barrierColor: Colors.black54,
-        builder: (ctx) => _TvOptionPicker<SearchLayout>(
-          title: ctx.l10n.searchLayout,
-          options: SearchLayout.values
-              .map((l) => (l, l.localizedLabel(ctx)))
-              .toList(),
-          current: prefs.layout,
-        ),
-      );
-    } else if (_desktopWorkspace) {
-      picked = await showGraphiteSettingsChoice<SearchLayout>(
-        context,
-        title: context.l10n.searchLayout,
-        options: SearchLayout.values
-            .map((layout) => (layout, layout.localizedLabel(context)))
-            .toList(),
-        current: prefs.layout,
-      );
-    } else {
-      picked = await showModalBottomSheet<SearchLayout>(
-        context: context,
-        backgroundColor: AppColors.surface,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        builder: (ctx) {
-          final sheetL10n = ctx.l10n;
-          return SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  margin: const EdgeInsets.only(top: 12, bottom: 8),
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.textTertiary.withValues(alpha: 0.5),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(
-                      sheetL10n.searchLayout,
-                      style: AppText.headline,
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(
-                      sheetL10n.searchLayoutBlurb,
-                      style: AppText.caption,
-                    ),
-                  ),
-                ),
-                const Divider(color: AppColors.hairline, height: 1),
-                for (final l in SearchLayout.values)
-                  ListTile(
-                    title: Text(l.localizedLabel(ctx), style: AppText.body),
-                    trailing: l == prefs.layout
-                        ? Icon(Icons.check_rounded, color: AppColors.accent)
-                        : null,
-                    onTap: () => Navigator.pop(ctx, l),
-                  ),
-                const SizedBox(height: 8),
-              ],
-            ),
-          );
-        },
-      );
-    }
+    final picked = await showGraphiteSettingsChoice<SearchLayout>(
+      context,
+      title: context.l10n.searchLayout,
+      options: SearchLayout.values
+          .map((layout) => (layout, layout.localizedLabel(context)))
+          .toList(),
+      current: prefs.layout,
+    );
     if (picked == null) return;
     await prefs.setLayout(picked);
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _pickBatchDownloadStyle() async {
-    final prefs = sl<PlaybackPrefs>();
-    final l10n = context.l10n;
-    final options = <(String, String)>[
-      ('classic', l10n.batchDownloadClassic),
-      ('minimal', l10n.batchDownloadMinimal),
-    ];
-    final String? picked;
-    if (_isTv) {
-      picked = await showDialog<String>(
-        context: context,
-        barrierColor: Colors.black54,
-        builder: (ctx) => _TvOptionPicker<String>(
-          title: ctx.l10n.batchDownloadStyle,
-          options: options,
-          current: prefs.batchDownloadStyle,
-        ),
-      );
-    } else if (_desktopWorkspace) {
-      picked = await showGraphiteSettingsChoice<String>(
-        context,
-        title: l10n.batchDownloadStyle,
-        description: l10n.batchDownloadStyleBlurb,
-        options: options,
-        current: prefs.batchDownloadStyle,
-        optionDescriptions: {
-          'classic': l10n.batchDownloadClassicBlurb,
-          'minimal': l10n.batchDownloadMinimalBlurb,
-        },
-      );
-    } else {
-      picked = await showModalBottomSheet<String>(
-        context: context,
-        backgroundColor: AppColors.surface,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        builder: (ctx) {
-          final sheetL10n = ctx.l10n;
-          final sheetOptions = <(String, String, String)>[
-            (
-              'classic',
-              sheetL10n.batchDownloadClassic,
-              sheetL10n.batchDownloadClassicBlurb,
-            ),
-            (
-              'minimal',
-              sheetL10n.batchDownloadMinimal,
-              sheetL10n.batchDownloadMinimalBlurb,
-            ),
-          ];
-          return SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  margin: const EdgeInsets.only(top: 12, bottom: 8),
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.textTertiary.withValues(alpha: 0.5),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(
-                      sheetL10n.batchDownloadStyle,
-                      style: AppText.headline,
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(
-                      sheetL10n.batchDownloadStyleBlurb,
-                      style: AppText.caption,
-                    ),
-                  ),
-                ),
-                const Divider(color: AppColors.hairline, height: 1),
-                for (final o in sheetOptions)
-                  ListTile(
-                    title: Text(o.$2, style: AppText.body),
-                    subtitle: Text(o.$3, style: AppText.caption),
-                    trailing: o.$1 == prefs.batchDownloadStyle
-                        ? Icon(Icons.check_rounded, color: AppColors.accent)
-                        : null,
-                    onTap: () => Navigator.pop(ctx, o.$1),
-                  ),
-                const SizedBox(height: 8),
-              ],
-            ),
-          );
-        },
-      );
-    }
-    if (picked == null) return;
-    await prefs.setBatchDownloadStyle(picked);
     if (mounted) setState(() {});
   }
 
@@ -1079,73 +635,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// library records. The selected descriptive row displays an accent check.
   Future<void> _pickMyListStyle() async {
     final prefs = sl<NavPrefs>();
-    final selected = _desktopWorkspace
-        ? await showGraphiteSettingsChoice<String>(
-            context,
-            title: 'My List style',
-            description:
-                'Choose how your library is organized. Your saved titles and progress stay the same.',
-            options: const [('classic', 'Classic'), ('new', 'New')],
-            current: prefs.myListStyle,
-            optionDescriptions: const {
-              'classic':
-                  'Switch between Streaming, Manga and Novel inside My List.',
-              'new':
-                  'My List follows Anime, Movie/TV, Manga or Novel selected in the dock.',
-            },
-          )
-        : await showModalBottomSheet<String>(
-            context: context,
-            backgroundColor: AppColors.surface,
-            constraints: const BoxConstraints(maxWidth: 640),
-            shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-            ),
-            builder: (ctx) => SafeArea(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    margin: const EdgeInsets.only(top: 12, bottom: 12),
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: AppColors.textTertiary,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  const ListTile(
-                    title: Text('My List style'),
-                    subtitle: Text(
-                      'Choose how your library is organized. Your saved titles and progress stay the same.',
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  for (final option in const [
-                    (
-                      'classic',
-                      'Classic',
-                      'Switch between Streaming, Manga and Novel inside My List.',
-                    ),
-                    (
-                      'new',
-                      'New',
-                      'My List follows Anime, Movie/TV, Manga or Novel selected in the dock.',
-                    ),
-                  ])
-                    ListTile(
-                      title: Text(option.$2),
-                      subtitle: Text(option.$3),
-                      trailing: prefs.myListStyle == option.$1
-                          ? Icon(Icons.check_rounded, color: AppColors.accent)
-                          : null,
-                      onTap: () => Navigator.pop(ctx, option.$1),
-                    ),
-                  const SizedBox(height: 8),
-                ],
-              ),
-            ),
-          );
+    final selected = await showGraphiteSettingsChoice<String>(
+      context,
+      title: 'My List style',
+      description:
+          'Choose how your library is organized. Your saved titles and progress stay the same.',
+      options: const [('classic', 'Classic'), ('new', 'New')],
+      current: prefs.myListStyle,
+      optionDescriptions: const {
+        'classic': 'Switch between Streaming, Manga and Novel inside My List.',
+        'new':
+            'My List follows Anime, Movie/TV, Manga or Novel selected in the dock.',
+      },
+    );
     if (selected == null) return;
     await prefs.setMyListStyle(selected);
     if (mounted) setState(() {});
@@ -1158,34 +660,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// not only a locale guess.
   Future<void> _pickStreamingRegion() async {
     final current = StreamingPrefs.region;
-    final picked = _desktopWorkspace
-        ? await showGraphiteSettingsChoice<String>(
-            context,
-            title: context.l10n.streamingRegion,
-            description: context.l10n.streamingRegionSubtitle,
-            options: [for (final code in kStreamingRegions) (code, code)],
-            current: current,
-          )
-        : await showModalBottomSheet<String>(
-            context: context,
-            backgroundColor: AppColors.surface,
-            isScrollControlled: true,
-            builder: (ctx) => SafeArea(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (final code in kStreamingRegions)
-                    ListTile(
-                      title: Text(code, style: AppText.body),
-                      trailing: code == current
-                          ? Icon(Icons.check_rounded, color: AppColors.accent)
-                          : null,
-                      onTap: () => Navigator.pop(ctx, code),
-                    ),
-                ],
-              ),
-            ),
-          );
+    final picked = await showGraphiteSettingsChoice<String>(
+      context,
+      title: context.l10n.streamingRegion,
+      description: context.l10n.streamingRegionSubtitle,
+      options: [for (final code in kStreamingRegions) (code, code)],
+      current: current,
+    );
     if (picked == null || picked == current) return;
     await StreamingPrefs.setRegion(picked);
     // The cached provider list is per region; leaving it would show the old
@@ -1196,11 +677,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) setState(() {});
   }
 
-  /// Viewer, account, and external services each have their own destination.
-  Widget _accountCard(BuildContext context, List<_SettingsEntry> entries) {
-    final services = entries
-        .where((entry) => entry.section == SettingsSection.account)
-        .toList();
+  /// The profile and account card at the top of the Account section. It
+  /// opens the profile editor; the strip below it switches profiles.
+  Widget _accountCard(BuildContext context) {
     final profiles = sl<ViewerProfileStore>();
     return BlocBuilder<AuthCubit, AuthState>(
       builder: (context, auth) => ValueListenableBuilder<ViewerProfile?>(
@@ -1210,61 +689,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
           final accountStatus = auth.isLoggedIn
               ? (auth.user?.email ?? auth.displayName)
               : context.l10n.notSignedIn;
-          if (_desktopWorkspace) {
-            return DesktopSettingsProfile(
-              title: context.l10n.profilesAndAccount,
-              subtitle: context.l10n.watchingAsNameStatus(
-                profile.name,
-                accountStatus,
-              ),
-              onOpen: () => _push(const ViewerProfilesScreen()),
-              avatar: CircleAvatar(
-                radius: 22,
-                backgroundColor: viewerProfileAvatarColor(profile.avatar),
-                child: ProfileAvatarFace(
+          return DesktopSettingsProfile(
+            title: context.l10n.profilesAndAccount,
+            subtitle: context.l10n.watchingAsNameStatus(
+              profile.name,
+              accountStatus,
+            ),
+            onOpen: () => _push(const ViewerProfilesScreen()),
+            avatar: CircleAvatar(
+              radius: 22,
+              backgroundColor: viewerProfileAvatarColor(profile.avatar),
+              child: ProfileAvatarFace(
+                profile: profile,
+                photoUrl: profilePhotoForFace(
                   profile: profile,
-                  photoUrl: profilePhotoForFace(
-                    profile: profile,
-                    accountPhotoUrl: auth.avatarUrl,
-                  ),
-                  iconSize: 22,
-                  photoDiameter: 44,
+                  accountPhotoUrl: auth.avatarUrl,
                 ),
+                iconSize: 22,
+                photoDiameter: 44,
               ),
-            );
-          }
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: SettingsCard(
-              radius: 26,
-              children: [
-                SettingsTile(
-                  onTap: () => _push(
-                    ViewerProfilesScreen(onSwitchProfile: _openProfilePicker),
-                  ),
-                  autofocus: _isTv,
-                  icon: Icons.people_outline_rounded,
-                  leading: CircleAvatar(
-                    radius: 17,
-                    backgroundColor: viewerProfileAvatarColor(profile.avatar),
-                    child: ProfileAvatarFace(
-                      profile: profile,
-                      photoUrl: profilePhotoForFace(
-                        profile: profile,
-                        accountPhotoUrl: auth.avatarUrl,
-                      ),
-                      iconSize: 19,
-                      photoDiameter: 34,
-                    ),
-                  ),
-                  title: 'Profiles',
-                  subtitle: 'Watching as ${profile.name}',
-                ),
-                _accountTile(auth),
-                // Build every account entry; .single would throw if the
-                // section ever holds more than one.
-                for (final entry in services) entry.toTile(),
-              ],
             ),
           );
         },
@@ -1272,50 +715,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  void _openProfilePicker() {
-    const picker = ViewerProfilesScreen(selectionOnly: true);
-    if (_isTv) {
-      _push(picker);
-      return;
-    }
-    Navigator.of(context).push(
-      ProfilePickerRoute(
-        reduceMotion: MediaQuery.disableAnimationsOf(context),
-        builder: (_) => picker,
-      ),
-    );
-  }
-
-  SettingsTile _accountTile(AuthState auth) => SettingsTile(
-    icon: Icons.manage_accounts_outlined,
-    title: AccountScreen.title,
-    subtitle: auth.isLoggedIn
-        ? AccountScreen.statusLabel(context, auth)
-        : 'Sign in to sync',
-    onTap: () => _push(const AccountScreen()),
-  );
-
   /// A plain grey value shown at the row's trailing edge (before the chevron).
   /// Used for e.g. "Rows", "Off", "2 linked".
-  Widget _value(String text) =>
-      _desktopWorkspace ? DesktopSettingsValue(text) : _rowValue(text);
-
-  /// The phone and TV form of [_value].
-  Widget _rowValue(String text) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Text(
-        text,
-        style: AppText.caption.copyWith(color: AppColors.textSecondary),
-      ),
-      const SizedBox(width: 6),
-      const Icon(
-        Icons.chevron_right_rounded,
-        color: AppColors.textTertiary,
-        size: 20,
-      ),
-    ],
-  );
+  Widget _value(String text) => DesktopSettingsValue(text);
 
   /// The current accent colour, on the Theme & colour row.
   Widget _accentDot() => Container(
@@ -1328,66 +730,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ),
   );
 
-  /// Live "Search settings" field — filters every setting as you type
-  /// (title, description and keyword synonyms), Samsung-style. A clear (×)
-  /// button appears once there's a query.
-  Widget _searchField(String query) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-    child: Container(
-      decoration: BoxDecoration(
-        color: AppColors.settingsCard,
-        borderRadius: BorderRadius.circular(24),
-      ),
-      padding: const EdgeInsetsDirectional.only(start: 14, end: 4),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.search_rounded,
-            color: AppColors.textTertiary,
-            size: 20,
-          ),
-          const SizedBox(width: 11),
-          Expanded(
-            child: TextField(
-              controller: _searchCtrl,
-              onChanged: (v) => _settingsCubit.setQuery(v.trim()),
-              style: AppText.body.copyWith(color: AppColors.textPrimary),
-              cursorColor: AppColors.accent,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                isCollapsed: true,
-                contentPadding: const EdgeInsets.symmetric(vertical: 13),
-                border: InputBorder.none,
-                hintText: context.l10n.settingsSearchHint,
-                hintStyle: AppText.body.copyWith(color: AppColors.textTertiary),
-              ),
-            ),
-          ),
-          if (query.isNotEmpty)
-            InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: () {
-                _searchCtrl.clear();
-                _settingsCubit.setQuery('');
-                DesktopFocusRepair.dropFocus(context);
-              },
-              child: const Padding(
-                padding: EdgeInsets.all(8),
-                child: Icon(
-                  Icons.close_rounded,
-                  color: AppColors.textSecondary,
-                  size: 18,
-                ),
-              ),
-            ),
-        ],
-      ),
-    ),
-  );
-
   /// Counts every account type, including the reading-only MangaBaka tracker.
-  /// Windows workspace only; phone and TV use
-  /// [ConnectedServicesScreen.connectedTrackerCount].
   int get _connectedTrackerCount => <Tracker>[
     if (sl.isRegistered<AniListService>()) sl<AniListService>(),
     if (sl.isRegistered<MalService>()) sl<MalService>(),
@@ -1397,8 +740,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// The Windows Account section rows: Connections, Discord, Sync library to
   /// cloud and Backup & Restore, each its own row as on the Windows build
-  /// before the upstream merge. Phone and TV use the single Connected
-  /// services entry instead.
+  /// before the upstream merge.
   List<_SettingsEntry> _desktopAccountEntries({
     required AppLocalizations l10n,
     required int connectedCount,
@@ -1497,47 +839,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ),
   ];
 
-  /// Shared entry list for phone and TV. Visibility gates use [_isTv],
-  /// [Platform.isAndroid], and [isAppleTv] so one catalog drives both hubs.
+  /// The settings catalogue: every row of every section, in order. One list
+  /// drives the sidebar sections, the section pages and search.
   List<_SettingsEntry> _buildSettingsEntries({
     required AppLocalizations l10n,
     required int enabledCount,
     required int connectedCount,
   }) => [
-    // Phone remote pairing: on TVs it lets a phone control this TV, on
-    // phones it connects to a TV. Only Android and iOS have the native side.
-    if (SettingsScreen.debugShowTvRemoteEntry ??
-        (Platform.isAndroid || Platform.isIOS))
-      _SettingsEntry(
-        section: SettingsSection.account,
-        icon: Icons.connected_tv_rounded,
-        title: 'TV remote',
-        subtitle: _isTv
-            ? 'Control this TV with your phone'
-            : 'Connect to your TV',
-        keywords: 'remote companion pairing bluetooth wifi tv',
-        onTap: () => _push(const CompanionSettingsScreen()),
-      ),
-    // Windows workspace: the Account section keeps its own rows.
-    if (_desktopWorkspace)
-      ..._desktopAccountEntries(l10n: l10n, connectedCount: connectedCount)
-    else
-    _SettingsEntry(
-      section: SettingsSection.account,
-      icon: Icons.link_rounded,
-      title: settingsSectionTitle(l10n, SettingsSection.account),
-      subtitle: connectedCount == 0
-          ? 'Link a service'
-          : connectedCount == 1
-          ? '1 tracker connected'
-          : '$connectedCount trackers connected',
-      keywords:
-          'anilist myanimelist mal simkl mangabaka discord tracker rich presence',
-      onTap: () async {
-        await _push(ConnectedServicesScreen(isTv: _isTv));
-        if (mounted) setState(() {});
-      },
-    ),
+    // The Account section keeps its own Windows rows.
+    ..._desktopAccountEntries(l10n: l10n, connectedCount: connectedCount),
     if (WatchTogetherController.isEnabled)
       _SettingsEntry(
         section: SettingsSection.watchParty,
@@ -1571,10 +881,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _SettingsEntry(
       section: SettingsSection.sources,
       icon: Icons.low_priority_rounded,
-      title: _windowsDesktop ? context.l10n.sourcePriority : 'Source Priority',
-      subtitle: _windowsDesktop
-          ? context.l10n.sourcePrioritySubtitle
-          : 'Order Auto Resolve tries sources in',
+      title: context.l10n.sourcePriority,
+      subtitle: context.l10n.sourcePrioritySubtitle,
       keywords: 'source priority order auto resolve sweep anime movies tv',
       onTap: () => _push(const SourcePriorityScreen()),
     ),
@@ -1594,56 +902,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
       keywords: 'source health test working dead status check',
       onTap: () => _push(const SourceHealthScreen()),
     ),
-    // Update notifications are an Android notification feature; auto-update
-    // itself also runs on Windows (CloudStream, JS and the bundled Aniyomi
-    // engine), so that row is shown there too.
-    if (Platform.isAndroid)
-      _SettingsEntry(
-        section: SettingsSection.sources,
-        icon: Icons.update_rounded,
-        title: l10n.sourceUpdates,
-        subtitle: l10n.sourceUpdatesSubtitle,
-        keywords: 'source updates notify extensions upgrade',
-        trailing: Switch.adaptive(
-          value: sl<CloudStreamManager>().notifyUpdates,
-          activeThumbColor: AppColors.accent,
-          onChanged: (v) async {
-            await sl<CloudStreamManager>().setNotifyUpdates(v);
-            if (mounted) setState(() {});
-          },
-        ),
+    // Auto-update runs on Windows for CloudStream, JS and the bundled Aniyomi
+    // engine.
+    _SettingsEntry(
+      section: SettingsSection.sources,
+      icon: Icons.autorenew_rounded,
+      title: l10n.autoUpdateExtensions,
+      subtitle: _updatingExtensions
+          ? 'Checking for updates now…'
+          // The daily check is started at launch by RootShell
+          // (AppLaunchChecks), whatever the Start page is.
+          : 'Updates installed extensions once a day, when Zangetsu '
+                'opens. Turning it on checks now.',
+      keywords:
+          'auto update extensions sources plugins automatic upgrade cloudstream aniyomi',
+      trailing: Switch.adaptive(
+        value: sl<PlaybackPrefs>().autoUpdateExtensions,
+        activeThumbColor: AppColors.accent,
+        // The same row height as the other pages' switches.
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        onChanged: _updatingExtensions ? null : _setAutoUpdateExtensions,
       ),
-    if (Platform.isAndroid || _windowsDesktop)
-      _SettingsEntry(
-        section: SettingsSection.sources,
-        icon: Icons.autorenew_rounded,
-        title: l10n.autoUpdateExtensions,
-        subtitle: _windowsDesktop
-            ? (_updatingExtensions
-                  ? 'Checking for updates now…'
-                  // The daily check is started at launch by RootShell
-                  // (AppLaunchChecks), whatever the Start page is.
-                  : 'Updates installed extensions once a day, when Zangetsu '
-                        'opens. Turning it on checks now.')
-            : l10n.autoUpdateExtensionsSubtitle,
-        keywords:
-            'auto update extensions sources plugins automatic upgrade cloudstream aniyomi',
-        trailing: Switch.adaptive(
-          value: sl<PlaybackPrefs>().autoUpdateExtensions,
-          activeThumbColor: AppColors.accent,
-          // Windows: the same row height as the other pages' switches.
-          materialTapTargetSize: _desktopWorkspace
-              ? MaterialTapTargetSize.shrinkWrap
-              : null,
-          onChanged: _updatingExtensions ? null : _setAutoUpdateExtensions,
-        ),
-        // The desktop row toggles on click, like every other switch row.
-        onTap: _windowsDesktop && !_updatingExtensions
-            ? () => _setAutoUpdateExtensions(
-                !sl<PlaybackPrefs>().autoUpdateExtensions,
-              )
-            : null,
-      ),
+      // The row toggles on click, like every other switch row.
+      onTap: _updatingExtensions
+          ? null
+          : () => _setAutoUpdateExtensions(
+              !sl<PlaybackPrefs>().autoUpdateExtensions,
+            ),
+    ),
     // Playback & downloads
     _SettingsEntry(
       section: SettingsSection.playback,
@@ -1653,28 +939,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
       subtitle: l10n.playbackSubtitle,
       // Windows has no touch gestures or decoder picker, so search must not
       // send those words to a page that does not show them.
-      keywords: _windowsDesktop
-          ? 'playback quality autoplay speed player audio subtitle resume seek'
-          : 'playback quality autoplay speed player decoder audio subtitle '
-                'resume gesture',
+      keywords:
+          'playback quality autoplay speed player audio subtitle resume seek',
       // set-1: Playback is its section's only page, so Windows shows it
       // as the section itself.
       page: (_) => const PlaybackSettingsScreen(),
       onTap: () => _push(const PlaybackSettingsScreen()),
     ),
-    // Manga/novel reader — phone only. TV has no reading surface.
-    if (!_isTv)
-      _SettingsEntry(
-        section: SettingsSection.reading,
-        id: LeafParent.reader,
-        icon: Icons.menu_book_outlined,
-        title: l10n.reader,
-        subtitle: l10n.readerSubtitle,
-        keywords:
-            'reader manga novel reading defaults fit direction fontsize theme orientation preload',
-        page: (_) => const ReaderSettingsScreen(),
-        onTap: () => _push(const ReaderSettingsScreen()),
-      ),
+    // Manga/novel reader.
+    _SettingsEntry(
+      section: SettingsSection.reading,
+      id: LeafParent.reader,
+      icon: Icons.menu_book_outlined,
+      title: l10n.reader,
+      subtitle: l10n.readerSubtitle,
+      keywords:
+          'reader manga novel reading defaults fit direction fontsize theme orientation preload',
+      page: (_) => const ReaderSettingsScreen(),
+      onTap: () => _push(const ReaderSettingsScreen()),
+    ),
     _SettingsEntry(
       section: SettingsSection.history,
       icon: Icons.history_rounded,
@@ -1692,7 +975,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       id: LeafParent.downloads,
       icon: Icons.download_outlined,
       title: l10n.downloads,
-      subtitle: _isTv ? l10n.downloadsSubtitleTv : l10n.downloadsSubtitle,
+      subtitle: l10n.downloadsSubtitle,
       keywords: 'downloads offline episodes save manage',
       onTap: () => _push(const DownloadsScreen()),
     ),
@@ -1705,30 +988,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
       keywords: 'storage space cache clear disk usage',
       onTap: () => _push(const StorageSettingsScreen()),
     ),
-    // Windows: the download folder gets its own row (phone reaches it from
-    // the Downloads page). Search leaves for "Choose folder…", "Reset to
-    // default" and "Open in File Explorer" open this row via its id.
-    if (_windowsDesktop)
-      _SettingsEntry(
-        section: SettingsSection.downloads,
-        id: LeafParent.downloadLocation,
-        icon: Icons.folder_outlined,
-        title: l10n.downloadLocation,
-        subtitle: 'The folder new downloads are saved in',
-        keywords: 'download location folder path directory drive save',
-        onTap: () => _push(const DownloadLocationScreen()),
-      ),
-    // This setting controls Android's torrent host and mobile-data permission.
-    // Desktop uses direct video streams and has neither native capability.
-    if (Platform.isAndroid)
-      _SettingsEntry(
-        section: SettingsSection.downloads,
-        icon: Icons.downloading_outlined,
-        title: l10n.torrents,
-        subtitle: l10n.torrentsSubtitle,
-        keywords: 'torrent magnet streaming seed data wifi',
-        onTap: () => _push(const TorrentSettingsScreen()),
-      ),
+    // The download folder gets its own row. Search leaves for "Choose
+    // folder…", "Reset to default" and "Open in File Explorer" open this row
+    // via its id.
+    _SettingsEntry(
+      section: SettingsSection.downloads,
+      id: LeafParent.downloadLocation,
+      icon: Icons.folder_outlined,
+      title: l10n.downloadLocation,
+      subtitle: 'The folder new downloads are saved in',
+      keywords: 'download location folder path directory drive save',
+      onTap: () => _push(const DownloadLocationScreen()),
+    ),
     // Interface & notifications
     _SettingsEntry(
       section: SettingsSection.interface,
@@ -1737,48 +1008,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
       icon: Icons.palette_outlined,
       title: 'Theme & colour',
       subtitle: 'Accent colour, dark mode and font',
-      // Windows: no AMOLED/wallpaper wording; it names its own rows instead.
-      keywords: _windowsDesktop
-          ? 'appearance accent colour color theme highlight personalise '
-                'dark pure black background font typeface animation motion '
-                'adaptive title logo'
-          : 'appearance accent colour color theme highlight personalise '
-                'dark amoled black font type animation motion',
+      // No AMOLED/wallpaper wording; Windows names its own rows instead.
+      keywords:
+          'appearance accent colour color theme highlight personalise '
+          'dark pure black background font typeface animation motion '
+          'adaptive title logo',
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
-        // Windows: the dot comes first, so this row's value and chevron end
-        // at the same right edge as every other row's.
-        children: _desktopWorkspace
-            ? [
-                _accentDot(),
-                const SizedBox(width: 10),
-                Flexible(child: _value(themeAccentLabel(l10n))),
-              ]
-            : [
-                _value(themeAccentLabel(l10n)),
-                const SizedBox(width: 10),
-                _accentDot(),
-              ],
+        // The dot comes first, so this row's value and chevron end at the
+        // same right edge as every other row's.
+        children: [
+          _accentDot(),
+          const SizedBox(width: 10),
+          Flexible(child: _value(themeAccentLabel(l10n))),
+        ],
       ),
       onTap: () => _push(const AppearanceScreen()),
     ),
     // Windows has no launcher-icon switch and its Home has one fixed hero, so
-    // only the splash picker remains there: the row is named for it.
-    if (!_isTv)
-      _SettingsEntry(
-        section: SettingsSection.interface,
-        group: 'Look',
-        icon: Icons.auto_awesome_outlined,
-        title: _windowsDesktop ? 'Splash screen' : 'Icon, splash & banner',
-        subtitle: _windowsDesktop
-            ? 'The animation that plays while Zangetsu starts'
-            : 'How the app looks before you open it',
-        keywords: _windowsDesktop
-            ? 'splash startup launch animation bankai wordmark intro'
-            : 'app icon launcher splash startup animation bankai wordmark '
-                  'home banner card panels face',
-        onTap: () => _push(const AppFaceScreen()),
-      ),
+    // only the splash picker remains: the row is named for it.
+    _SettingsEntry(
+      section: SettingsSection.interface,
+      group: 'Look',
+      icon: Icons.auto_awesome_outlined,
+      title: 'Splash screen',
+      subtitle: 'The animation that plays while Zangetsu starts',
+      keywords: 'splash startup launch animation bankai wordmark intro',
+      onTap: () => _push(const AppFaceScreen()),
+    ),
     _SettingsEntry(
       section: SettingsSection.interface,
       group: 'Look',
@@ -1790,73 +1047,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
           'score genre age 18 progress customize cards',
       onTap: () => _push(const PosterCardSettingsScreen()),
     ),
-    if (!_isTv)
-      _SettingsEntry(
-        section: SettingsSection.interface,
-        group: 'Layout',
-        // Lets the "Home rows" search leaf open this page.
-        id: LeafParent.homeRows,
-        icon: Icons.view_agenda_outlined,
-        title: l10n.homeRows,
-        subtitle: 'Which rows show on Home, and their order',
-        keywords: 'home rows order hide show continue watching trending',
-        onTap: () => _push(const HomeRowsScreen()),
-      ),
+    _SettingsEntry(
+      section: SettingsSection.interface,
+      group: 'Layout',
+      // Lets the "Home rows" search leaf open this page.
+      id: LeafParent.homeRows,
+      icon: Icons.view_agenda_outlined,
+      title: l10n.homeRows,
+      subtitle: 'Which rows show on Home, and their order',
+      keywords: 'home rows order hide show continue watching trending',
+      onTap: () => _push(const HomeRowsScreen()),
+    ),
     // Windows has a fixed sidebar instead of a dock, so the dock editor is
     // replaced by the one part of it that applies on PC: the start page.
-    if (_windowsDesktop)
-      _SettingsEntry(
-        section: SettingsSection.interface,
-        group: 'Layout',
-        icon: Icons.home_outlined,
-        title: 'Start page',
-        subtitle: 'The page Zangetsu opens on',
-        keywords:
-            'start page startup launch open opens on landing default home '
-            'my list sources downloads',
-        trailing: _value(_desktopStartLabel()),
-        onTap: _pickDesktopStartPage,
-      ),
-    if (!_isTv && !_windowsDesktop)
-      _SettingsEntry(
-        section: SettingsSection.interface,
-        group: 'Layout',
-        icon: Icons.dashboard_customize_outlined,
-        title: l10n.navigationBar,
-        subtitle: l10n.navigationBarSubtitle,
-        keywords:
-            'navigation bar tabs dock bottom reorder hide downloads '
-            'history customise customize interface',
-        onTap: () => _push(const NavTabsScreen()),
-      ),
-    // Windows only: Classic tabs or a My List that follows the dock.
-    if (_windowsDesktop)
-      _SettingsEntry(
-        section: SettingsSection.interface,
-        group: 'Layout',
-        icon: Icons.view_list_rounded,
-        title: 'My List style',
-        subtitle: 'Classic tabs or follow the dock media selection',
-        keywords:
-            'library my list classic new style dock content anime manga movie novel',
-        trailing: _value(
-          sl<NavPrefs>().myListStyle == 'new' ? 'New' : 'Classic',
-        ),
-        onTap: _pickMyListStyle,
-      ),
-    if (_isTv)
-      _SettingsEntry(
-        section: SettingsSection.interface,
-        group: 'Layout',
-        icon: Icons.keyboard_alt_outlined,
-        title: 'Search style',
-        subtitle: 'Choose Classic or New for search',
-        keywords: 'tv search style keyboard classic new alphabet letters input',
-        trailing: _value(
-          sl<SearchPrefs>().tvSearchStyle == 'new' ? 'New' : 'Classic',
-        ),
-        onTap: _pickTvSearchStyle,
-      ),
+    _SettingsEntry(
+      section: SettingsSection.interface,
+      group: 'Layout',
+      icon: Icons.home_outlined,
+      title: 'Start page',
+      subtitle: 'The page Zangetsu opens on',
+      keywords:
+          'start page startup launch open opens on landing default home '
+          'my list sources downloads',
+      trailing: _value(_desktopStartLabel()),
+      onTap: _pickDesktopStartPage,
+    ),
+    // Classic tabs or a My List that follows the dock.
+    _SettingsEntry(
+      section: SettingsSection.interface,
+      group: 'Layout',
+      icon: Icons.view_list_rounded,
+      title: 'My List style',
+      subtitle: 'Classic tabs or follow the dock media selection',
+      keywords:
+          'library my list classic new style dock content anime manga movie novel',
+      trailing: _value(sl<NavPrefs>().myListStyle == 'new' ? 'New' : 'Classic'),
+      onTap: _pickMyListStyle,
+    ),
     _SettingsEntry(
       section: SettingsSection.interface,
       group: 'Layout',
@@ -1867,24 +1094,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       trailing: _value(sl<SearchPrefs>().layout.localizedLabel(context)),
       onTap: _pickSearchLayout,
     ),
-    // Phone and TV only: the Windows batch download window has one look, so
-    // this choice never applied there (hidden from Windows search too).
-    if (!_windowsDesktop)
-      _SettingsEntry(
-        section: SettingsSection.interface,
-        group: 'Layout',
-        icon: Icons.download_rounded,
-        title: l10n.batchDownloadStyle,
-        subtitle: 'How the sheet looks when you grab a batch of episodes',
-        keywords:
-            'batch download style sheet minimal classic wheel episodes multi',
-        trailing: _value(
-          sl<PlaybackPrefs>().batchDownloadStyle == 'minimal'
-              ? l10n.batchDownloadMinimal
-              : l10n.batchDownloadClassic,
-        ),
-        onTap: _pickBatchDownloadStyle,
-      ),
+    // No batch download style row: the Windows batch download window has one
+    // look, so that choice never applied here (hidden from search too).
     _SettingsEntry(
       section: SettingsSection.interface,
       group: 'Language',
@@ -1947,72 +1158,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
       keywords: l10n.appLanguageKeywords,
       trailing: _value(appLanguageValueLabel(context)),
       onTap: () async {
-        if (_isTv) {
-          await pickAppLanguageTv(context);
-        } else if (_windowsDesktop) {
-          await _pickAppLanguageDesktop();
-        } else {
-          await pickAppLanguagePhone(context);
-        }
+        await _pickAppLanguageDesktop();
         if (mounted) setState(() {});
       },
     ),
-    if (Platform.isAndroid)
-      _SettingsEntry(
-        section: SettingsSection.notifications,
-        icon: Icons.notifications_none_rounded,
-        title: l10n.notifications,
-        subtitle: l10n.notificationsSubtitle,
-        keywords: 'notifications alerts new episode subscribe airing',
-        page: (_) => const SubscriptionsScreen(),
-        onTap: () => _push(const SubscriptionsScreen()),
-      ),
     // Advanced
-    if (Platform.isAndroid)
-      _SettingsEntry(
-        section: SettingsSection.advanced,
-        icon: Icons.vpn_lock_outlined,
-        title: l10n.dns,
-        subtitle: _isTv
-            ? (_dnsChoice == CsDns.off
-                  ? l10n.dnsOffTvSubtitle
-                  : CsDns.labelFor(_dnsChoice))
-            : l10n.dnsSubtitle,
-        keywords:
-            'dns cloudflare google adguard quad9 isp block bypass private',
-        trailing: _value(
-          _dnsChoice == CsDns.off ? l10n.off : CsDns.labelFor(_dnsChoice),
-        ),
-        onTap: _pickDns,
-      ),
-    // set-7: Windows takes DNS's place here with the desktop-only window,
-    // tray, start page, alerts and profile-lock settings.
-    if (_windowsDesktop)
-      _SettingsEntry(
-        section: SettingsSection.advanced,
-        id: LeafParent.windowSystem,
-        icon: Icons.desktop_windows_outlined,
-        title: context.l10n.windowAndSystem,
-        subtitle: context.l10n.windowAndSystemSubtitle,
-        keywords:
-            'window system startup launch sign in boot autostart close tray '
-            'minimise minimize remember size position start page open '
-            'notifications alerts new episode lock idle auto-lock',
-        onTap: () => _push(const WindowSystemSettingsScreen()),
-      ),
+    // set-7: the desktop-only window, tray, start page, alerts and
+    // profile-lock settings.
+    _SettingsEntry(
+      section: SettingsSection.advanced,
+      id: LeafParent.windowSystem,
+      icon: Icons.desktop_windows_outlined,
+      title: context.l10n.windowAndSystem,
+      subtitle: context.l10n.windowAndSystemSubtitle,
+      keywords:
+          'window system startup launch sign in boot autostart close tray '
+          'minimise minimize remember size position start page open '
+          'notifications alerts new episode lock idle auto-lock',
+      onTap: () => _push(const WindowSystemSettingsScreen()),
+    ),
     // set-8: every shortcut in one place, with player key remapping.
-    if (_windowsDesktop)
-      _SettingsEntry(
-        section: SettingsSection.advanced,
-        id: LeafParent.keyboardShortcuts,
-        icon: Icons.keyboard_alt_outlined,
-        title: context.l10n.keyboardShortcuts,
-        subtitle: context.l10n.keyboardShortcutsSubtitle,
-        keywords:
-            'keyboard shortcuts keys hotkeys bindings remap customise '
-            'customize player reader help',
-        onTap: () => _push(const KeyboardShortcutsScreen()),
-      ),
+    _SettingsEntry(
+      section: SettingsSection.advanced,
+      id: LeafParent.keyboardShortcuts,
+      icon: Icons.keyboard_alt_outlined,
+      title: context.l10n.keyboardShortcuts,
+      subtitle: context.l10n.keyboardShortcutsSubtitle,
+      keywords:
+          'keyboard shortcuts keys hotkeys bindings remap customise '
+          'customize player reader help',
+      onTap: () => _push(const KeyboardShortcutsScreen()),
+    ),
     _SettingsEntry(
       section: SettingsSection.advanced,
       icon: Icons.list_alt_rounded,
@@ -2022,24 +1198,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
       trailing: Switch.adaptive(
         value: sl<PlaybackPrefs>().chooseLinkFirst,
         activeThumbColor: AppColors.accent,
-        // Windows: the same row height as the other pages' switches.
-        materialTapTargetSize: _desktopWorkspace
-            ? MaterialTapTargetSize.shrinkWrap
-            : null,
+        // The same row height as the other pages' switches.
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         onChanged: (v) async {
           await sl<PlaybackPrefs>().setChooseLinkFirst(v);
           if (mounted) setState(() {});
         },
       ),
-      // The desktop row toggles on click, like every other switch row.
-      onTap: _windowsDesktop
-          ? () async {
-              await sl<PlaybackPrefs>().setChooseLinkFirst(
-                !sl<PlaybackPrefs>().chooseLinkFirst,
-              );
-              if (mounted) setState(() {});
-            }
-          : null,
+      // The row toggles on click, like every other switch row.
+      onTap: () async {
+        await sl<PlaybackPrefs>().setChooseLinkFirst(
+          !sl<PlaybackPrefs>().chooseLinkFirst,
+        );
+        if (mounted) setState(() {});
+      },
     ),
     _SettingsEntry(
       section: SettingsSection.advanced,
@@ -2073,8 +1245,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       keywords:
           'about version app info license developers credits team '
           'contributors social discord telegram how it works guide '
-          'check updates upgrade latest support donate coffee'
-          '${_windowsDesktop ? ' windows github' : ' beta prerelease'}',
+          'check updates upgrade latest support donate coffee windows github',
       page: (_) => const AboutSettingsScreen(),
       onTap: () => _push(const AboutSettingsScreen()),
     ),
@@ -2083,86 +1254,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final enabledCount = _registry.getAll().where((e) => e.enabled).length;
-    final l10n = context.l10n;
-    final connectedCount = _desktopWorkspace
-        ? _connectedTrackerCount
-        : ConnectedServicesScreen.connectedTrackerCount;
+    final connectedCount = _connectedTrackerCount;
 
-    // Single source of truth for both the grouped list and the search filter.
-    final entries = _buildSettingsEntries(
-      l10n: l10n,
-      enabledCount: enabledCount,
-      connectedCount: connectedCount,
-    );
-
-    // Windows keeps its desktop workspace; every other non-TV platform takes
-    // upstream's theme-revision-aware hub.
-    if (_desktopWorkspace) {
-      // Rebuild on theme changes (accent, background, pure black) so the
-      // section page and its row previews repaint as soon as one is changed,
-      // instead of keeping the old colours until Settings is reopened.
-      return ValueListenableBuilder<int>(
-        valueListenable: ThemeController.revision,
-        builder: (context, _, _) => _buildDesktopWorkspace(
-          _buildSettingsEntries(
-            l10n: context.l10n,
-            enabledCount: enabledCount,
-            connectedCount: connectedCount,
-          ),
+    // Rebuild on theme changes (accent, background, pure black) so the
+    // section page and its row previews repaint as soon as one is changed,
+    // instead of keeping the old colours until Settings is reopened.
+    return ValueListenableBuilder<int>(
+      valueListenable: ThemeController.revision,
+      builder: (context, _, _) => _buildDesktopWorkspace(
+        // Single source of truth for the sections and the search filter.
+        _buildSettingsEntries(
+          l10n: context.l10n,
+          enabledCount: enabledCount,
+          connectedCount: connectedCount,
         ),
-      );
-    }
-    if (!_isTv) {
-      // Screens paint AppColors directly at build time, so rebuild the hub
-      // whenever the theme's mutable colours change; otherwise the section
-      // you just edited keeps its old background until the app restarts.
-      return ValueListenableBuilder<int>(
-        valueListenable: ThemeController.revision,
-        builder: (_, _, _) => _buildHub(entries),
-      );
-    }
-    final hub = _buildHub(entries);
-
-    // Nested navigator keeps leaf settings beside the left rail. An outer
-    // PopScope owns system/TV Back (NavigatorPopHandler alone was unreliable
-    // once the shell stood down on [shellBackIntercepted]).
-    return PopScope(
-      canPop: widget.returnToPlayer && _tvLeaves.isEmpty,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        if (_tvLeaves.isNotEmpty) {
-          setState(() {
-            final leaf = _tvLeaves.removeLast();
-            if (!leaf.done.isCompleted) leaf.done.complete();
-          });
-          _syncShellBackIntercept();
-          return;
-        }
-        // Phone-style in-hub section/search (TV sections are nested pages).
-        final s = _settingsCubit.state;
-        if (s.openSection != null) {
-          _settingsCubit.back();
-          return;
-        }
-        if (s.query.isNotEmpty) {
-          _searchCtrl.clear();
-          _settingsCubit.setQuery('');
-        }
-      },
-      child: Navigator(
-        pages: [
-          MaterialPage<void>(key: const ValueKey('settings-hub'), child: hub),
-          for (final leaf in _tvLeaves)
-            MaterialPage<void>(
-              key: leaf.key,
-              name: leaf.key.toString(),
-              child: Builder(builder: leaf.builder),
-            ),
-        ],
-        onDidRemovePage: (page) {
-          setState(() => _removeTvLeaf(page));
-          _syncShellBackIntercept();
-        },
       ),
     );
   }
@@ -2429,7 +1534,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       summary: settingsSectionSummary(context.l10n, section, windows: true),
       children: [
         if (section == SettingsSection.account) ...[
-          _accountCard(context, entries),
+          _accountCard(context),
           _desktopProfilesPanel(),
         ],
         for (final (index, group) in groups.entries.indexed) ...[
@@ -2602,7 +1707,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     };
     return [
       for (final entry in entries)
-        if (entry.matches(query, allWords: true))
+        if (entry.matches(query))
           _DesktopResult(
             title: entry.title,
             subtitle: entry.subtitle,
@@ -2617,7 +1722,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             leaf.matches(query, l10n, allWords: true) &&
             // Skip a leaf that only repeats its own page's row (Home rows).
             !(byId[leaf.parentId]!.title == leaf.title(l10n) &&
-                byId[leaf.parentId]!.matches(query, allWords: true)))
+                byId[leaf.parentId]!.matches(query)))
           _DesktopResult(
             title: leaf.title(l10n),
             subtitle: byId[leaf.parentId]!.title,
@@ -2634,441 +1739,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ];
   }
 
-  /// Phone and other non-Windows layouts. Windows always returns the desktop
-  /// workspace from build() before reaching this (set-10 removed the old
-  /// Windows category-grid branches that used to live here).
-  Widget _buildHub(List<_SettingsEntry> entries) {
-    return BlocConsumer<SettingsCubit, SettingsState>(
-      bloc: _settingsCubit,
-      // Hide the shell's floating dock while a section sub-page is open, so
-      // it reads as a full page. The shell also gates on the active tab.
-      listener: (context, s) {
-        _syncShellBackIntercept(state: s);
-      },
-      builder: (context, s) {
-        final section = s.openSection;
-        final query = s.query;
-        final children = <Widget>[];
-        if (section != null) {
-          // Drill-down: a back header, then just this section's rows
-          // (lead row accent-tinted).
-          final items = entries.where((e) => e.section == section).toList();
-          children
-            ..add(_sectionHeader(section))
-            ..addAll(_groupedRows(items));
-        } else {
-          if (!widget.showBackButton) {
-            children.add(
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  _isTv ? 56 : 20,
-                  _isTv ? 24 : 12,
-                  _isTv ? 48 : 20,
-                  _isTv ? 16 : 14,
-                ),
-                child: _settingsWordmark(size: _isTv ? 34 : 30),
-              ),
-            );
-          }
-          if (!_isTv) children.add(_searchField(query));
-          if (query.isEmpty) {
-            // Browse view: identity rows followed by the settings categories.
-            children
-              ..add(_accountCard(context, entries))
-              ..addAll(_categoryRows(entries));
-          } else {
-            // Search includes the account and matches across all categories.
-            children.addAll(_buildSettingsList(entries, query));
-          }
-        }
-        return Scaffold(
-          backgroundColor: AppColors.bg,
-          appBar: widget.returnToPlayer
-              ? AppBar(
-                  leading: BackButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                  title: const Text('Back to player'),
-                )
-              : widget.showBackButton && section == null
-              ? settingsAppBar(context.l10n.settingsTitle)
-              : null,
-          body: SafeArea(
-            bottom: false,
-            child: PopScope(
-              // Phone: top level with no search → back leaves Settings.
-              // TV: the outer PopScope around the nested Navigator owns Back
-              // (leaves + sections); this one must not also fire cubit.back().
-              canPop:
-                  !_isTv &&
-                  (widget.returnToPlayer || (section == null && query.isEmpty)),
-              onPopInvokedWithResult: (didPop, _) {
-                if (didPop || _isTv) return;
-                if (section != null) {
-                  _settingsCubit.back();
-                } else if (query.isNotEmpty) {
-                  _searchCtrl.clear();
-                  _settingsCubit.setQuery('');
-                  DesktopFocusRepair.dropFocus(context);
-                }
-              },
-              // Slide the drill-down in like a real pushed page (matching the
-              // native transition you get opening e.g. Providers). Keyed by
-              // which "page" is showing so the switcher animates category↔section
-              // but NOT search-as-you-type (both are the same '_root' key).
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 280),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                transitionBuilder: (child, animation) => FadeTransition(
-                  opacity: animation,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(1, 0),
-                      end: Offset.zero,
-                    ).animate(animation),
-                    child: child,
-                  ),
-                ),
-                child: CustomScrollView(
-                  key: ValueKey(section ?? '_root'),
-                  slivers: [
-                    SliverPadding(
-                      // Bottom: clear the floating dock (its height arrives as
-                      // MediaQuery bottom padding thanks to extendBody).
-                      padding: EdgeInsets.only(
-                        bottom: 24 + MediaQuery.paddingOf(context).bottom,
-                      ),
-                      sliver: SliverList.list(children: children),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
+  /// The order of the sidebar sections.
   static const _sectionOrder = SettingsSection.order;
-
-  /// Renders [entries] grouped by section. When there's a query, only matching
-  /// entries survive; sections that end up empty are dropped, and an empty
-  /// result shows a "no matches" line.
-  List<Widget> _buildSettingsList(List<_SettingsEntry> entries, String query) {
-    final q = query.toLowerCase();
-    final out = <Widget>[];
-    var first = true;
-    // Settings that live inside a sub-page aren't in [entries], so a search
-    // could only ever return the category row. Each leaf names its category by
-    // id; that row supplies the icon and the tap, so a hit opens the page
-    // holding the setting. Leaf titles come from l10n, so they match and read
-    // in the same language as the rest of the results.
-    final l10n = context.l10n;
-    final byId = {
-      for (final e in entries)
-        if (e.id != null) e.id!: e,
-    };
-    final leaves = q.isEmpty
-        ? const <SettingsLeaf>[]
-        : settingsLeaves
-              .where(
-                (l) =>
-                    l.isVisible &&
-                    l.matches(q, l10n) &&
-                    byId.containsKey(l.parentId),
-              )
-              .toList();
-    for (final section in _sectionOrder) {
-      final items = entries
-          .where((e) => e.section == section && (q.isEmpty || e.matches(q)))
-          .toList();
-      final hits = leaves
-          .where((l) => byId[l.parentId]!.section == section)
-          .toList();
-      if (items.isEmpty && hits.isEmpty) continue;
-      if (section != SettingsSection.account) {
-        out.add(
-          SettingsSectionLabel(
-            settingsSectionTitle(context.l10n, section),
-            first: first,
-          ),
-        );
-        first = false;
-      }
-      out.add(
-        SettingsCard(
-          children: [
-            for (var i = 0; i < items.length; i++)
-              items[i].toTile(iconAccent: i == 0),
-            for (var i = 0; i < hits.length; i++)
-              _leafTile(
-                hits[i],
-                byId[hits[i].parentId]!,
-                l10n,
-                iconAccent: items.isEmpty && i == 0,
-              ),
-          ],
-        ),
-      );
-    }
-    if ([
-      AccountScreen.title,
-      l10n.syncLibraryToCloud,
-      l10n.backupAndRestore,
-      l10n.pairATV,
-      l10n.signIn,
-      l10n.logOut,
-      'cloud sync library upload backup restore account',
-    ].any((label) => label.toLowerCase().contains(q))) {
-      out.insert(
-        0,
-        BlocBuilder<AuthCubit, AuthState>(
-          builder: (context, auth) =>
-              SettingsCard(children: [_accountTile(auth)]),
-        ),
-      );
-    }
-    if (out.isEmpty) {
-      out.add(
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 40, 22, 40),
-          child: Center(
-            child: Text(
-              context.l10n.settingsNoMatch(_searchCtrl.text),
-              style: AppText.body.copyWith(color: AppColors.textTertiary),
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ),
-      );
-    }
-    return out;
-  }
-
-  Widget _leafTile(
-    SettingsLeaf leaf,
-    _SettingsEntry parent,
-    AppLocalizations l10n, {
-    bool iconAccent = false,
-  }) => SettingsTile(
-    icon: parent.icon,
-    title: leaf.title(l10n),
-    subtitle: parent.title,
-    onTap: () => _openLeaf(leaf, parent, l10n),
-    iconAccent: iconAccent,
-  );
-
-  Future<void> _openLeaf(
-    SettingsLeaf leaf,
-    _SettingsEntry parent,
-    AppLocalizations l10n,
-  ) async {
-    final title = leaf.title(l10n);
-    final Widget? page = switch (leaf.parentId) {
-      LeafParent.playback => const PlaybackSettingsScreen(),
-      LeafParent.reader => const ReaderSettingsScreen(),
-      LeafParent.appearance => const AppearanceScreen(),
-      LeafParent.privacy => const PrivacySettingsScreen(),
-      LeafParent.storage => const StorageSettingsScreen(),
-      LeafParent.downloads when !_isTv => const DownloadLocationScreen(),
-      _ => null,
-    };
-    if (page == null) {
-      parent.onTap?.call();
-      return;
-    }
-    FocusScope.of(context).unfocus();
-    await _push(SettingsSearchTarget(title: title, child: page));
-    if (mounted) setState(() {});
-  }
-
-  /// One tappable row per section (browse view). Each drills into the section's
-  /// sub-page. Built from the same [entries], so counts/conditionals stay in
-  /// sync — an empty section (e.g. all-Android entries on iOS) is skipped.
-  List<Widget> _categoryRows(List<_SettingsEntry> entries) {
-    final tiles = <Widget>[];
-    for (final section in _sectionOrder) {
-      if (section == SettingsSection.account) continue;
-      final items = entries.where((e) => e.section == section).toList();
-      if (items.isEmpty) continue;
-      tiles.add(_categoryTile(section, items, iconAccent: tiles.isEmpty));
-    }
-    return [SettingsCard(radius: 26, children: tiles)];
-  }
-
-  SettingsTile _categoryTile(
-    String section,
-    List<_SettingsEntry> items, {
-    bool iconAccent = false,
-  }) {
-    final l10n = context.l10n;
-    final summary = settingsSectionSummary(l10n, section);
-    return SettingsTile(
-      icon: settingsSectionIcon(section),
-      title: settingsSectionTitle(l10n, section),
-      subtitle: summary,
-      iconAccent: iconAccent,
-      // Single-destination sections open directly. Multi-item sections use
-      // the in-hub drill-down on phone and the nested navigator on TV.
-      onTap: items.length == 1
-          ? items.first.onTap
-          : () {
-              if (_isTv) {
-                _pushBuilder((ctx) => _tvSectionPage(ctx, section));
-              } else {
-                _settingsCubit.open(section);
-              }
-            },
-    );
-  }
-
-  /// A section's rows, split into cards under their [_SettingsEntry.group]
-  /// headings. A section whose rows carry no group renders as one card, which
-  /// is what every section did before groups existed.
-  List<Widget> _groupedRows(List<_SettingsEntry> items) {
-    if (items.every((e) => e.group == null)) {
-      return [
-        SettingsCard(
-          children: [
-            for (var i = 0; i < items.length; i++)
-              items[i].toTile(iconAccent: i == 0, autofocus: _isTv && i == 0),
-          ],
-        ),
-      ];
-    }
-    final out = <Widget>[];
-    String? current;
-    var block = <_SettingsEntry>[];
-    var first = true;
-
-    void flush() {
-      if (block.isEmpty) return;
-      if (current != null) {
-        out.add(SettingsSectionLabel(current, first: first));
-      }
-      out.add(
-        SettingsCard(
-          children: [
-            for (var i = 0; i < block.length; i++)
-              block[i].toTile(
-                iconAccent: first && i == 0,
-                autofocus: _isTv && first && i == 0,
-              ),
-          ],
-        ),
-      );
-      first = false;
-      block = <_SettingsEntry>[];
-    }
-
-    for (final e in items) {
-      if (e.group != current) {
-        flush();
-        current = e.group;
-      }
-      block.add(e);
-    }
-    flush();
-    return out;
-  }
-
-  /// Compact app-bar-style header for a section sub-page: a small back chevron
-  /// + an 18px title with a hairline underneath (replaces the oversized title).
-  /// On TV, a D-pad Back control pops the section via [SettingsCubit.back].
-  Widget _sectionHeader(String section) => Padding(
-    padding: EdgeInsets.fromLTRB(_isTv ? 16 : 6, _isTv ? 8 : 4, 16, 0),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            if (_isTv)
-              // Pop the section via cubit — don't Navigator.pop (that used to
-              // bubble to the TV shell and leave the Settings tab entirely).
-              TvFocusable(
-                semanticLabel: 'Back',
-                onTap: _settingsCubit.back,
-                child: ExcludeSemantics(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.arrow_back_rounded,
-                          color: AppColors.textPrimary,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Back',
-                          style: AppText.body.copyWith(
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              )
-            else
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(
-                  Icons.arrow_back_ios_new_rounded,
-                  color: AppColors.textPrimary,
-                  size: 18,
-                ),
-                onPressed: _settingsCubit.back,
-              ),
-            SizedBox(width: _isTv ? 12 : 2),
-            Expanded(
-              child: Text(
-                settingsSectionTitle(context.l10n, section),
-                style: AppText.headline.copyWith(
-                  fontSize: _isTv ? 22 : 18,
-                  fontWeight: FontWeight.w700,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        const Divider(height: 1, thickness: 1, color: AppColors.hairline),
-        const SizedBox(height: 14),
-      ],
-    ),
-  );
-
-  Widget _settingsWordmark({required double size}) {
-    return Text.rich(
-      TextSpan(
-        style: TextStyle(
-          color: AppColors.textPrimary,
-          fontWeight: FontWeight.w700,
-          fontSize: size,
-          letterSpacing: -0.5,
-        ),
-        children: [
-          TextSpan(text: context.l10n.settingsTitle),
-          TextSpan(
-            text: '.',
-            style: TextStyle(color: AppColors.accent),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
-/// One avatar in the Windows "Switch profile" strip. The active profile gets
+// One avatar in the Windows "Switch profile" strip. The active profile gets
 /// an accent ring and a "Watching" caption; the others show a hand cursor and
 /// a hover ring, and are keyboard-focusable.
 class _DesktopProfileAvatar extends StatefulWidget {
@@ -3178,20 +1853,6 @@ class _DesktopProfileAvatarState extends State<_DesktopProfileAvatar> {
   }
 }
 
-/// A TV leaf route stacked on the nested Settings navigator, with a [done]
-/// future completed when the page is popped (so `await _push(...)` still works).
-class _TvSettingsLeaf {
-  _TvSettingsLeaf({
-    required this.key,
-    required this.builder,
-    required this.done,
-  });
-
-  final LocalKey key;
-  final Widget Function(BuildContext context) builder;
-  final Completer<void> done;
-}
-
 /// One searchable settings row — the single source of truth for both the
 /// grouped list and the "Search settings" filter.
 class _SettingsEntry {
@@ -3233,25 +1894,12 @@ class _SettingsEntry {
   final Widget? trailing;
   final VoidCallback? onTap;
 
-  /// [q] is already lower-cased by the caller. [allWords] (Windows): every
-  /// word of [q] must appear, in any order.
-  bool matches(String q, {bool allWords = false}) {
+  /// [q] is already lower-cased by the caller. Every word of [q] must appear,
+  /// in any order.
+  bool matches(String q) {
     final text = '$title ${subtitle ?? ''} $keywords $section';
-    return allWords
-        ? settingsQueryMatches(text, q, allWords: true)
-        : text.toLowerCase().contains(q);
+    return settingsQueryMatches(text, q, allWords: true);
   }
-
-  SettingsTile toTile({bool iconAccent = false, bool autofocus = false}) =>
-      SettingsTile(
-        icon: icon,
-        title: title,
-        subtitle: subtitle,
-        trailing: trailing,
-        onTap: onTap,
-        iconAccent: iconAccent,
-        autofocus: autofocus,
-      );
 }
 
 /// One Windows settings search result: what the row shows and what opening

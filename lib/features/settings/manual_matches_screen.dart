@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -104,8 +103,7 @@ class ManualMatchesScreen extends StatelessWidget {
     // Opened from settings pages that may sit outside the Windows settings
     // workspace: add the desktop scope so shared rows use the graphite look,
     // with the column centred since no Settings sidebar stands beside it.
-    if (defaultTargetPlatform == TargetPlatform.windows &&
-        !DesktopSettingsScope.contains(context)) {
+    if (!DesktopSettingsScope.contains(context)) {
       return const DesktopSettingsScope(
         standalone: true,
         child: _ManualMatchesPage(),
