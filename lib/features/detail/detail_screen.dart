@@ -2782,19 +2782,9 @@ class _DetailViewState extends State<_DetailView>
       }
     }
     if (!mounted) return;
-    // A Stremio link played before (this episode, or the show's release group)
-    // is re-picked by the player itself, so the sheet only opens when there's
-    // nothing remembered. Play mirror (long-press) is how you choose again.
-    // Windows keeps opening its Stremio links panel every time, as before.
-    final stremioRemembered =
-        !index >= 0 &&
-        index < episodes.length &&
-        sl<TitlePrefsStore>().hasStremioPreference(
-          episodes[index].url,
-          widget.item.url,
-        );
-    if (!stremioRemembered &&
-        usesStremioLinks(widget.item.sourceId, initialSource: initialSource)) {
+    // Windows opens its Stremio links panel every time, even when a link for
+    // this episode was remembered before.
+    if (usesStremioLinks(widget.item.sourceId, initialSource: initialSource)) {
       final picked = await _pickStremioSource(
         episodes,
         index,
