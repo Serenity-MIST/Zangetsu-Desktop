@@ -1,5 +1,4 @@
 // lib/features/watch_together/ui/room_panel.dart
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../model/room_state.dart';
@@ -16,33 +15,21 @@ void showRoomParticipantsSheet(
   WatchTogetherController controller,
 ) {
   // Windows: right-docked graphite panel (Esc / click-outside close).
-  if (desktopPanelsEnabled) {
-    showDesktopDockedPanel<void>(
-      context,
-      width: 420,
-      dialogKey: const ValueKey('room-participants-desktop-panel'),
-      builder: (_) =>
-          _RoomParticipantsSheet(controller: controller, desktop: true),
-    );
-    return;
-  }
-  showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: Colors.transparent,
+  // desktopPanelsEnabled is always true on Windows (TV mode is off), so the
+  // old phone bottom-sheet fallback was removed.
+  showDesktopDockedPanel<void>(
+    context,
+    width: 420,
+    dialogKey: const ValueKey('room-participants-desktop-panel'),
     builder: (_) => _RoomParticipantsSheet(controller: controller),
   );
 }
 
+/// Participants list shown inside the Windows docked panel.
 class _RoomParticipantsSheet extends StatelessWidget {
-  const _RoomParticipantsSheet({
-    required this.controller,
-    this.desktop = false,
-  });
+  const _RoomParticipantsSheet({required this.controller});
 
   final WatchTogetherController controller;
-
-  /// Windows docked panel: title row with close instead of a drag handle.
-  final bool desktop;
 
   @override
   Widget build(BuildContext context) {
@@ -53,61 +40,15 @@ class _RoomParticipantsSheet extends StatelessWidget {
         final canControl = controller.canControl;
         return Container(
           // Windows: the docked panel supplies the surface and corners.
-          decoration: desktop
-              ? null
-              : const BoxDecoration(
-                  color: Color(0xE6121212),
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-                ),
           child: SafeArea(
             top: false,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 // Windows: a title row with a close button, no drag handle.
-                if (desktop)
-                  DesktopPanelTitleBar(
-                    title: 'Participants (${participants.length})',
-                  )
-                else ...[
-                  // Handle bar.
-                  Padding(
-                    padding: const EdgeInsets.only(top: 10, bottom: 6),
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.white24,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  // Header.
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.group,
-                          color: Colors.white70,
-                          size: 18,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Participants (${participants.length})',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                DesktopPanelTitleBar(
+                  title: 'Participants (${participants.length})',
+                ),
                 const Divider(color: Colors.white12, height: 1),
                 // Viewer banner — shown when the local user is not the host.
                 if (controller.room != null && !canControl)
@@ -377,30 +318,21 @@ void showRoomChatSheet(
   WatchTogetherController controller,
 ) {
   // Windows: right-docked graphite panel (Esc / click-outside close).
-  if (desktopPanelsEnabled) {
-    showDesktopDockedPanel<void>(
-      context,
-      width: 420,
-      dialogKey: const ValueKey('room-chat-desktop-panel'),
-      builder: (_) => _RoomChatSheet(controller: controller, desktop: true),
-    );
-    return;
-  }
-  showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
+  // desktopPanelsEnabled is always true on Windows (TV mode is off), so the
+  // old phone bottom-sheet fallback was removed.
+  showDesktopDockedPanel<void>(
+    context,
+    width: 420,
+    dialogKey: const ValueKey('room-chat-desktop-panel'),
     builder: (_) => _RoomChatSheet(controller: controller),
   );
 }
 
+/// Room chat shown inside the Windows docked panel.
 class _RoomChatSheet extends StatefulWidget {
-  const _RoomChatSheet({required this.controller, this.desktop = false});
+  const _RoomChatSheet({required this.controller});
 
   final WatchTogetherController controller;
-
-  /// Windows docked panel: title row with close instead of a drag handle.
-  final bool desktop;
 
   @override
   State<_RoomChatSheet> createState() => _RoomChatSheetState();
@@ -441,59 +373,13 @@ class _RoomChatSheetState extends State<_RoomChatSheet> {
       ),
       child: Container(
         // Windows: the docked panel supplies the surface and corners.
-        decoration: widget.desktop
-            ? null
-            : const BoxDecoration(
-                color: Color(0xE6121212),
-                borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-              ),
         child: SafeArea(
           top: false,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               // Windows: a title row with a close button, no drag handle.
-              if (widget.desktop)
-                DesktopPanelTitleBar(title: context.l10n.roomChat)
-              else ...[
-                // Drag handle.
-                Padding(
-                  padding: const EdgeInsets.only(top: 10, bottom: 6),
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.white24,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                // Header.
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.chat_bubble_outline,
-                        color: Colors.white70,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        context.l10n.roomChat,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+              DesktopPanelTitleBar(title: context.l10n.roomChat),
               const Divider(color: Colors.white12, height: 1),
               // Message list.
               AnimatedBuilder(
@@ -559,7 +445,7 @@ class _RoomChatSheetState extends State<_RoomChatSheet> {
                         onSubmitted: (_) => _send(),
                         // Windows: Enter sends and the caret stays in the
                         // field for the next message (no soft keyboard).
-                        onEditingComplete: widget.desktop ? () {} : null,
+                        onEditingComplete: () {},
                         textInputAction: TextInputAction.send,
                         maxLines: 1,
                       ),
@@ -603,9 +489,6 @@ class RoomChatPanel extends StatefulWidget {
 class _RoomChatPanelState extends State<RoomChatPanel> {
   final _textCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
-
-  // Windows UI gate (phone keeps the SDK's Enter behaviour).
-  bool get _windowsUi => defaultTargetPlatform == TargetPlatform.windows;
 
   @override
   void dispose() {
@@ -742,11 +625,11 @@ class _RoomChatPanelState extends State<RoomChatPanel> {
                           _send();
                           // Windows (R1): Enter sends, then hands the keys
                           // back to the player (click the field to type more).
-                          if (_windowsUi) DesktopFocusRepair.dropFocus(context);
+                          DesktopFocusRepair.dropFocus(context);
                         },
                         // Windows: stops the SDK from parking focus on the
                         // route scope on Enter, which left the player deaf.
-                        onEditingComplete: _windowsUi ? () {} : null,
+                        onEditingComplete: () {},
                         textInputAction: TextInputAction.send,
                         maxLines: 1,
                       ),

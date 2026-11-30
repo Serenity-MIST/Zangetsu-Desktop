@@ -1,6 +1,3 @@
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb;
-
 import '../environment.dart';
 import '../models/media_item.dart';
 import '../models/provider_info.dart';
@@ -19,10 +16,8 @@ class ShareLink {
   /// Windows: whether [value] points at a file on this PC (a `file:` link or a
   /// drive or network path). Such a path can hold the Windows user name and
   /// means nothing to anyone else, so it never goes into a public link. Other
-  /// platforms keep their behaviour.
+  /// platforms no longer exist: the app is Windows-only, so no platform check.
   static bool _isPrivatePath(String value) =>
-      !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.windows &&
       RegExp(
         r'^\s*(file:|[a-z]:[\\/]|\\\\)',
         caseSensitive: false,

@@ -1,21 +1,14 @@
-import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/ui/splash_style.dart';
 import 'bankai_splash.dart';
 import 'package:hive/hive.dart';
 
-import '../../core/app_mode.dart';
-import '../../core/di/injector.dart';
 import '../../core/state/active_source_cubit.dart';
 import '../../core/theme/app_colors.dart';
-import '../auth/auth_cubit.dart';
 import 'desktop_sources_onboarding.dart';
-import 'onboarding_pages.dart';
-import 'onboarding_screen_tv.dart';
 
 /// First-run flag, stored in the shared 'app_prefs' Hive box (opened during
 /// [initDependencies]). True once the user has completed onboarding.
@@ -168,8 +161,8 @@ class _SplashScreenState extends State<SplashScreen>
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Onboarding — first launch. A short logo moment, then the account screen
-// (sign in, sign up, or continue without an account), then the profile
+// Onboarding — first launch. On Windows the sources introduction
+// ([DesktopSourcesOnboarding]), then the profile
 // picker and the app via [onDone]. Nothing here downloads or installs anything.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -184,157 +177,23 @@ class OnboardingScreen extends StatefulWidget {
   /// picker and the app.
   final VoidCallback onDone;
 
-  /// Opened from Settings → How it works: runs the same screens again.
+  /// Opened from Settings → How it works: runs the same screens again
+  /// (the Windows introduction ignores it; kept for callers).
   final bool replay;
 
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
+/// Windows always runs its own first run: the three-page sources
+/// introduction ending in "Add sources now" / "I'll do it later". The poster
+/// wall / account flow and the TV layout never run on Windows, so they are gone.
 class _OnboardingScreenState extends State<OnboardingScreen> {
-  bool _introDone = false;
-  bool _finished = false;
-  Timer? _introTimer;
-  List<String> _posters = const [];
-
-  /// The account screen only appears when sign-in exists and nobody is signed
-  /// in already (or when replaying from Settings).
-  bool get _needsAccount =>
-      sl.isRegistered<AuthCubit>() &&
-      (widget.replay || !sl<AuthCubit>().state.isLoggedIn);
-
-  /// True on Windows outside the TV layout, where the first run is the
-  /// sources introduction rather than the account screen.
-  bool get _windowsFlow =>
-      defaultTargetPlatform == TargetPlatform.windows && !sl<AppMode>().isTv;
-
-  @override
-  void initState() {
-    super.initState();
-    // Windows shows [DesktopSourcesOnboarding] instead (see build), so none
-    // of the poster wall or the timed hand-off below may run there.
-    if (_windowsFlow) return;
-    unawaited(
-      fetchOnboardingPosters().then((p) {
-        if (mounted && p.isNotEmpty) setState(() => _posters = p);
-      }),
-    );
-    // A short logo moment, then the account screen (or straight on when
-    // there's nothing to ask).
-    _introTimer = Timer(const Duration(milliseconds: 1500), () {
-      if (!mounted) return;
-      if (_needsAccount) {
-        setState(() => _introDone = true);
-      } else {
-        _complete();
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _introTimer?.cancel();
-    super.dispose();
-  }
-
-  /// Marks onboarding done and hands over. Runs once, however it's reached
-  /// (guest button, sign-in or sign-up).
-  Future<void> _complete() async {
-    if (_finished) return;
-    _finished = true;
-    // A failed write must never trap someone here: worst case they see
-    // onboarding once more on the next launch.
-    try {
-      await _markOnboarded();
-    } catch (e) {
-      debugPrint('[onboarding] could not save the done flag: $e');
-    }
-    if (mounted) widget.onDone();
-  }
-
   @override
   Widget build(BuildContext context) {
-    if (sl<AppMode>().isTv) return OnboardingScreenTv(onDone: widget.onDone);
-    // Windows keeps its own first run: the three-page sources introduction
-    // ending in "Add sources now" / "I'll do it later".
-    if (_windowsFlow) {
-      return DesktopSourcesOnboarding(
-        onDone: widget.onDone,
-        markOnboarded: _markOnboardedSafely,
-      );
-    }
-    return Scaffold(
-      backgroundColor: AppColors.bg,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: OnbPosterWall(posters: _posters, animate: !_introDone),
-          ),
-          // Dims the wall behind the form. A plain colour overlay, not an
-          // Opacity layer, so the huge wall isn't rendered off-screen.
-          Positioned.fill(
-            child: IgnorePointer(
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 450),
-                color: AppColors.bg.withValues(alpha: _introDone ? 0.75 : 0.15),
-              ),
-            ),
-          ),
-          // Soft edges: posters dissolve into the background all round.
-          Positioned.fill(
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: const Alignment(0, -0.25),
-                    radius: 1.0,
-                    colors: [
-                      Colors.transparent,
-                      AppColors.bg.withValues(alpha: 0.55),
-                      AppColors.bg.withValues(alpha: 0.95),
-                    ],
-                    stops: const [0.35, 0.75, 1.0],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    AppColors.bg.withValues(alpha: 0.2),
-                    AppColors.bg.withValues(alpha: 0.78),
-                    AppColors.bg,
-                  ],
-                  stops: const [0, 0.45, 0.78],
-                ),
-              ),
-            ),
-          ),
-          SafeArea(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 450),
-              // Fill the screen: the default layout sizes the stack to its
-              // child, which pinned the intro to a narrow strip on the left.
-              layoutBuilder: (current, previous) => Stack(
-                fit: StackFit.expand,
-                children: [...previous, ?current],
-              ),
-              child: _introDone
-                  ? OnbAccountPage(
-                      key: const ValueKey('account'),
-                      active: true,
-                      onNext: _complete,
-                    )
-                  : const OnbBrandPage(key: ValueKey('intro'), active: true),
-            ),
-          ),
-        ],
-      ),
+    return DesktopSourcesOnboarding(
+      onDone: widget.onDone,
+      markOnboarded: _markOnboardedSafely,
     );
   }
 }

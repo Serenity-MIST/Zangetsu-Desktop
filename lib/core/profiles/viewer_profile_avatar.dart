@@ -48,14 +48,11 @@ IconData viewerProfileAvatarIcon(int avatar) =>
       viewerProfileAvatarIcons.length - 1,
     )];
 
-/// Fill colour behind [avatar]. Windows keeps its own colour per avatar (the
-/// accent for avatar 0); phone and TV use the flat [viewerProfileAvatarFill].
-Color viewerProfileAvatarColor(int avatar) =>
-    defaultTargetPlatform == TargetPlatform.windows
-    ? (avatar == 0
-          ? AppColors.accent
-          : _avatarColors[(avatar - 1) % _avatarColors.length])
-    : viewerProfileAvatarFill;
+/// Fill colour behind [avatar]: its own colour per avatar (the accent for
+/// avatar 0).
+Color viewerProfileAvatarColor(int avatar) => avatar == 0
+    ? AppColors.accent
+    : _avatarColors[(avatar - 1) % _avatarColors.length];
 
 String viewerProfileHeroTag(String profileId) => 'viewer-profile-$profileId';
 
@@ -115,10 +112,9 @@ class ProfileAvatarFace extends StatelessWidget {
   }
 
   Widget _photo(BuildContext context, Widget icon, String url) {
-    // Windows: a KLIPY GIF may have a larger file saved from an earlier run;
-    // redraw once that local lookup box is open. Phone/TV draw as before.
-    if (defaultTargetPlatform == TargetPlatform.windows &&
-        isKlipyAvatarMediaUrl(url)) {
+    // A KLIPY GIF may have a larger file saved from an earlier run; redraw
+    // once that local lookup box is open.
+    if (isKlipyAvatarMediaUrl(url)) {
       unawaited(ensureKlipyAvatarSizesLoaded());
       return ValueListenableBuilder<int>(
         valueListenable: klipyAvatarSizesRevision,
@@ -160,19 +156,11 @@ class ProfileAvatarFace extends StatelessWidget {
   /// fails to load, shows [fallback] (or nothing, revealing the icon).
   Widget _photoImage(String url, int decodeSize, Widget? fallback) {
     final source = AppImageCache.imageProvider(url);
-    // Windows: decode so the SHORT side covers the circle. The fit policy
-    // below limits the LONG side instead, so a non-square photo ended up
-    // smaller than the circle and was stretched back up (blurry avatars on
-    // the Who's watching picker and the title bar). Phone/TV keep fit.
-    final ImageProvider provider =
-        defaultTargetPlatform == TargetPlatform.windows
-        ? AvatarCoverImage(source, size: decodeSize)
-        : ResizeImage(
-            source,
-            width: decodeSize,
-            height: decodeSize,
-            policy: ResizeImagePolicy.fit,
-          );
+    // Decode so the SHORT side covers the circle. A fit policy would limit
+    // the LONG side instead, so a non-square photo ended up smaller than the
+    // circle and was stretched back up (blurry avatars on the Who's watching
+    // picker and the title bar).
+    final ImageProvider provider = AvatarCoverImage(source, size: decodeSize);
     return Image(
       image: provider,
       fit: BoxFit.cover,

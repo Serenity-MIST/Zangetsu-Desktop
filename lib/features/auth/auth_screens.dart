@@ -9,7 +9,6 @@ import '../../core/ui/settings_widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../../core/app_mode.dart';
 import '../../core/desktop/desktop_chrome_colors.dart';
 import '../../core/di/injector.dart';
 import '../../core/profiles/klipy_gif_service.dart';
@@ -21,12 +20,9 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/ui/buttons.dart';
 import '../../core/ui/desktop_docked_panel.dart';
-import '../../core/tv/tv_focusable.dart';
 import '../profiles/desktop_avatar_input.dart';
 import '../profiles/klipy_gif_picker.dart';
 import 'auth_cubit.dart';
-import 'auth_screens_tv.dart';
-import 'pair_tv_screen.dart';
 import 'reconnect.dart';
 import '../../l10n/l10n.dart';
 import '../../l10n/ui_strings.dart';
@@ -294,7 +290,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (sl<AppMode>().isTv) return const LoginScreenTv();
     // Windows gets desktop form keys: email focused on open, Enter moves to
     // the password and submits from there, plus password-manager hints.
     final desktop = desktopPanelsEnabled;
@@ -474,7 +469,6 @@ class _SignupScreenState extends State<SignupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (sl<AppMode>().isTv) return const SignupScreenTv();
     // Windows gets desktop form keys: the first field is focused on open,
     // Enter moves down the form and submits from the password field.
     final desktop = desktopPanelsEnabled;
@@ -883,7 +877,6 @@ class _ProfileAccountSectionState extends State<ProfileAccountSection> {
   @override
   Widget build(BuildContext context) => BlocBuilder<AuthCubit, AuthState>(
     builder: (context, state) {
-      final isTv = sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
       if (!state.isLoggedIn) {
         void signIn() {
           Navigator.of(
@@ -892,49 +885,13 @@ class _ProfileAccountSectionState extends State<ProfileAccountSection> {
         }
 
         return Padding(
-          padding: EdgeInsets.fromLTRB(24, isTv ? 20 : 28, 24, 24),
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(context.l10n.notSignedIn),
               const SizedBox(height: 12),
-              if (isTv)
-                TvFocusable(
-                  autofocus: true,
-                  semanticLabel: context.l10n.signIn,
-                  onTap: signIn,
-                  variant: TvFocusVariant.row,
-                  borderRadius: 14,
-                  child: Container(
-                    height: 56,
-                    decoration: BoxDecoration(
-                      color: const Color(0x1AFFFFFF),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppColors.hairline, width: 0.5),
-                    ),
-                    child: Center(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.login_rounded,
-                            color: AppColors.textPrimary,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            context.l10n.signIn,
-                            style: AppText.button.copyWith(
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                )
-              else
-                SecondaryButton(
+              SecondaryButton(
                   label: context.l10n.signIn,
                   icon: Icons.login_rounded,
                   onPressed: signIn,
@@ -945,7 +902,7 @@ class _ProfileAccountSectionState extends State<ProfileAccountSection> {
       }
 
       Widget accountAvatar() {
-        final radius = isTv ? 56.0 : 48.0;
+        const radius = 48.0;
         final profiles = sl.isRegistered<ViewerProfileStore>()
             ? sl<ViewerProfileStore>()
             : null;
@@ -983,44 +940,7 @@ class _ProfileAccountSectionState extends State<ProfileAccountSection> {
 
       final avatar = accountAvatar();
       final avatarBusy = state.busy || _avatarUploading;
-      final name = Text(state.displayName, style: AppText.title);
-      final logout = isTv
-          ? TvFocusable(
-              onTap: () {
-                context.read<AuthCubit>().logout();
-                Navigator.of(context).pop();
-              },
-              child: SizedBox(
-                height: 56,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: const Color(0x1AFFFFFF),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.hairline, width: 0.5),
-                  ),
-                  child: Center(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.logout_rounded,
-                          color: AppColors.textPrimary,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          context.l10n.logOut,
-                          style: AppText.button.copyWith(
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            )
-          : SecondaryButton(
+      final logout = SecondaryButton(
               label: context.l10n.logOut,
               icon: Icons.logout_rounded,
               onPressed: () async {
@@ -1031,16 +951,14 @@ class _ProfileAccountSectionState extends State<ProfileAccountSection> {
             );
 
       return Padding(
-        padding: EdgeInsets.fromLTRB(24, isTv ? 20 : 28, 24, 24),
+        padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Center(
-              child: isTv
-                  ? avatar
-                  // Windows: an image dropped or pasted on the avatar is
+              // Windows: an image dropped or pasted on the avatar is
                   // uploaded; clicking opens the avatar menu below it.
-                  : DesktopAvatarDropZone(
+              child: DesktopAvatarDropZone(
                       key: const ValueKey('account-avatar-drop'),
                       enabled: !avatarBusy,
                       borderRadius: BorderRadius.circular(999),
@@ -1087,9 +1005,7 @@ class _ProfileAccountSectionState extends State<ProfileAccountSection> {
             ),
             const SizedBox(height: 16),
             Center(
-              child: isTv
-                  ? name
-                  : InkWell(
+              child: InkWell(
                       borderRadius: BorderRadius.circular(8),
                       onTap: () => _editName(context, state.displayName),
                       child: Padding(
@@ -1122,20 +1038,7 @@ class _ProfileAccountSectionState extends State<ProfileAccountSection> {
             Center(
               child: Text(state.user?.email ?? '', style: AppText.caption),
             ),
-            SizedBox(height: isTv ? 24 : 32),
-            // Phone pairing remains available on mobile; desktop signs in directly.
-            if (!isTv && !Platform.isWindows) ...[
-              SizedBox(
-                width: double.infinity,
-                child: SecondaryButton(
-                  label: 'Pair a TV or PC',
-                  icon: Icons.tv_rounded,
-                  onPressed: () =>
-                      Navigator.of(context).push(PairTvScreen.route()),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
+            const SizedBox(height: 32),
             SizedBox(width: double.infinity, child: logout),
           ],
         ),
@@ -1149,7 +1052,6 @@ class ProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (sl<AppMode>().isTv) return const ProfileScreenTv();
     return Scaffold(
       backgroundColor: AppColors.bg,
       appBar: settingsAppBar(context.l10n.profile),

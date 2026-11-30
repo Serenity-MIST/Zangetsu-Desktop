@@ -8,8 +8,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 
-import '../platform/apple_tv.dart';
-import '../platform/app_paths.dart';
 
 // ── Pure helpers (tested) ─────────────────────────────────────────────────────
 
@@ -138,7 +136,6 @@ class BackupFile {
     // in which case the app-private copy above is the saved backup, so report
     // its path (restore-from-file lists it) instead of failing. On a phone
     // (keepLocalCopy == false) localCopyPath is null, so this is byte-identical.
-    if (isAppleTv) return localCopyPath;
     try {
       final shared = await FileDownloader().moveFileToSharedStorage(
         file.path,
@@ -152,11 +149,8 @@ class BackupFile {
     return localCopyPath;
   }
 
-  /// App-private backups directory (Caches on Apple TV, external storage on Android).
+  /// App-private backups directory (external storage, when the platform has one).
   Future<Directory?> _localBackupDir() async {
-    if (isAppleTv) {
-      return writableAppSubdir('backups');
-    }
     final ext = await getExternalStorageDirectory();
     if (ext == null) return null;
     final dir = Directory('${ext.path}/backups');
@@ -271,21 +265,12 @@ class BackupFile {
   /// Opens the system file picker (JSON filter), reads the chosen file, and
   /// returns the parsed map. Returns `null` if the user cancels.
   Future<Map<String, dynamic>?> import() async {
-    // Pick ANY file rather than FileType.custom + ['json']: Android's document
-    // picker greys out .json on many devices (its MIME map doesn't tag them),
-    // which makes the backup impossible to select — the #1 "restore doesn't
-    // work" cause. The content is validated by parseBackupJson/unwrapPayload
-    // right after reading, so allowing any file is safe (bad picks get a clear
-    // "isn't a Zangetsu backup" error).
-    // Windows titles its Open dialog so it is clear what to pick; other
-    // platforms keep the untitled system picker.
-    // Windows has no such MIME problem, so its Open dialog is filtered to
-    // .json backups (acct-12); Android keeps the any-file workaround.
-    final windows = Platform.isWindows;
+    // Titled Windows Open dialog filtered to .json backups (acct-12). The
+    // content is still validated by parseBackupJson right after reading.
     final picked = await FilePicker.pickFile(
-      dialogTitle: windows ? 'Choose a Zangetsu backup file' : null,
-      type: windows ? FileType.custom : FileType.any,
-      allowedExtensions: windows ? const ['json'] : null,
+      dialogTitle: 'Choose a Zangetsu backup file',
+      type: FileType.custom,
+      allowedExtensions: const ['json'],
     );
     if (picked == null) return null;
 

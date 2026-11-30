@@ -10,7 +10,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hive/hive.dart';
 
-import '../../core/app_mode.dart';
 import '../../core/desktop/desktop_context_menu.dart';
 import '../../core/desktop/desktop_dialogs.dart' show showDesktopConfirm;
 import '../../core/desktop/desktop_window.dart';
@@ -35,9 +34,6 @@ import '../../core/theme/app_text.dart';
 import '../../core/ui/image_fade.dart';
 import '../../core/ui/native_cover_provider.dart';
 import '../../core/ui/settings_widgets.dart';
-import '../../core/tv/tv_alert_dialog.dart';
-import '../../core/tv/tv_focusable.dart';
-import '../../core/tv/tv_list_focusable.dart';
 import '../../l10n/l10n.dart';
 import '../home/cubit/home_cubit.dart';
 import 'viewer_profile_editor_screen.dart';
@@ -63,9 +59,8 @@ String _pickerBackdropUrl(String url) {
 
 enum _RecoveryAction { dismiss, restore }
 
-/// Route that shows the "Who's watching" picker. Phone and TV open it
-/// instantly and fade it out; Windows keeps the normal page transition with
-/// a 300ms close, as it always had.
+/// Route that shows the "Who's watching" picker with the normal page
+/// transition and a 300ms close.
 class ProfilePickerRoute extends MaterialPageRoute<void> {
   /// Picker route built by [builder]; [reduceMotion] drops the fade-out.
   ProfilePickerRoute({required super.builder, required this.reduceMotion});
@@ -73,29 +68,9 @@ class ProfilePickerRoute extends MaterialPageRoute<void> {
   /// True when the system asks for fewer animations.
   final bool reduceMotion;
 
-  /// Windows keeps the default page transition for the picker.
-  static bool get _windows => defaultTargetPlatform == TargetPlatform.windows;
-
+  // The open transition keeps the route defaults; only the close is shorter.
   @override
-  Duration get transitionDuration =>
-      _windows ? super.transitionDuration : Duration.zero;
-
-  @override
-  Duration get reverseTransitionDuration => _windows
-      ? const Duration(milliseconds: 300)
-      : reduceMotion
-      ? Duration.zero
-      : const Duration(milliseconds: 160);
-
-  @override
-  Widget buildTransitions(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) => _windows
-      ? super.buildTransitions(context, animation, secondaryAnimation, child)
-      : FadeTransition(opacity: animation, child: child);
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 300);
 }
 
 class ViewerProfilesScreen extends StatefulWidget {
@@ -143,8 +118,6 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
   /// Windows: the "on this device only" restore prompt has been offered on
   /// this screen, so it is not shown twice.
   bool _recoveryPromptShown = false;
-  Set<String> _lockedProfileIds = {};
-  int _lockBadgeLoad = 0;
   bool _managingProfiles = false;
   String? _pickerArtworkUrl;
   ProfilePickerArtwork? _pickerArtwork;
@@ -218,7 +191,6 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
       HardwareKeyboard.instance.addHandler(_onDesktopPickerKey);
     }
     if (widget.selectionOnly) {
-      unawaited(_refreshLockBadges());
       if (Hive.isBoxOpen(ViewerProfileStore.boxName)) {
         final artwork = _pickerArtwork = ProfilePickerArtwork(
           box: Hive.box(ViewerProfileStore.boxName),
@@ -238,32 +210,6 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
           _pickerEntrance.forward();
         }
       });
-    }
-  }
-
-  /// Phone/TV: loads which profiles are locked for the picker badges.
-  /// Windows skips it; its [ProfileLockBadge] reads the saved status live.
-  Future<void> _refreshLockBadges() async {
-    if (defaultTargetPlatform == TargetPlatform.windows) return;
-    if (!sl.isRegistered<ProfileLockStore>()) return;
-    final request = ++_lockBadgeLoad;
-    final owner = _profiles.ownerKey;
-    try {
-      final locked = {
-        ...await sl<ProfileLockStore>().lockedProfileIds(
-          _profiles.profiles.map((profile) => profile.id),
-        ),
-      };
-      // Windows: a PIN from an older PC-only build, not yet moved into the
-      // synced lock, protects its profile too. False elsewhere.
-      for (final profile in _profiles.profiles) {
-        if (await hasLegacyPcPin(profile.id)) locked.add(profile.id);
-      }
-      if (mounted && request == _lockBadgeLoad && owner == _profiles.ownerKey) {
-        setState(() => _lockedProfileIds = locked);
-      }
-    } catch (_) {
-      // The picker can show profiles while status is unavailable.
     }
   }
 
@@ -376,11 +322,10 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
     );
   }
 
-  /// Windows picker menu: sets or changes [profile]'s PIN, then refreshes the
-  /// lock badges so the picker shows the new state.
+  /// Windows picker menu: sets or changes [profile]'s PIN. Each avatar's
+  /// [ProfileLockBadge] reads the saved status live, so nothing refreshes.
   Future<void> _manageDesktopLock(ViewerProfile profile) async {
     await manageProfileLock(context, profile);
-    if (mounted) unawaited(_refreshLockBadges());
   }
 
   @override
@@ -513,41 +458,6 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
     if (mounted) setState(() => _flyingAvatar = null);
   }
 
-  /// Adds the phone/TV lock badge to [avatar] when [profile] is locked.
-  /// Windows draws its own live [ProfileLockBadge] inside the avatar instead.
-  Widget _withLockBadge(ViewerProfile profile, Widget avatar) {
-    if (defaultTargetPlatform == TargetPlatform.windows ||
-        !_lockedProfileIds.contains(profile.id)) {
-      return avatar;
-    }
-    return Stack(
-      children: [
-        avatar,
-        PositionedDirectional(
-          end: 0,
-          bottom: 0,
-          child: IgnorePointer(
-            child: Container(
-              key: ValueKey('profile-lock-badge-${profile.id}'),
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.surface2,
-                border: Border.all(color: AppColors.bg, width: 2),
-              ),
-              child: const Icon(
-                Icons.lock_rounded,
-                size: 14,
-                semanticLabel: 'Locked profile',
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _buildAvatarGlide(Size size) {
     final flight = _flyingAvatar!;
     final profile = flight.profile;
@@ -664,7 +574,6 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
           ? (editorContext) => _delete(profile, dialogContext: editorContext)
           : null,
     );
-    if (mounted && widget.selectionOnly) unawaited(_refreshLockBadges());
   }
 
   /// Turning the launch picker off opens straight into the active profile —
@@ -772,40 +681,10 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
         : '${profile.name} is on this phone only';
     const body =
         'This profile is missing from cloud sync. It may have been created offline or deleted on another device. Restore it only if you want it on all your devices. Its local data is safe either way.';
-    final isTv = sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
-    // TV: plain AlertDialog + TextButton has no visible D-pad focus; use the
-    // TV alert with Later focused, like the other TV confirms.
-    final action = isTv
-        ? await showTvAlertDialog<_RecoveryAction>(
-            context,
-            title: title,
-            body: const Text(body),
-            actions: [
-              TvAlertAction(
-                label: 'Later',
-                autofocus: true,
-                onTap: () => Navigator.of(context, rootNavigator: true).pop(),
-              ),
-              TvAlertAction(
-                label: 'Don’t ask again',
-                onTap: () => Navigator.of(
-                  context,
-                  rootNavigator: true,
-                ).pop(_RecoveryAction.dismiss),
-              ),
-              TvAlertAction(
-                label: 'Restore to cloud',
-                primary: true,
-                onTap: () => Navigator.of(
-                  context,
-                  rootNavigator: true,
-                ).pop(_RecoveryAction.restore),
-              ),
-            ],
-          )
+    final action =
         // Windows: the graphite confirm like the rest of this page (Enter
         // restores, Esc means Later).
-        : desktopPanelsEnabled
+        desktopPanelsEnabled
         ? ((await showDesktopConfirm(
                 context,
                 title: title,
@@ -1145,7 +1024,6 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
               runSpacing: 2,
               children: [
                 FilledButton.tonalIcon(
-                  autofocus: sl.isRegistered<AppMode>() && sl<AppMode>().isTv,
                   onPressed: onSwitch,
                   icon: const Icon(Icons.swap_horiz_rounded, size: 18),
                   label: const Text('Switch profile'),
@@ -1178,10 +1056,9 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
   );
 
   Widget _buildProfilePicker() {
-    final isTv = sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
     final backdrop = _pickerBackdropItem();
     final screenSize = MediaQuery.sizeOf(context);
-    final useWideArt = isTv || screenSize.width >= screenSize.height;
+    final useWideArt = screenSize.width >= screenSize.height;
     final sourceBackdropUrl = useWideArt
         ? backdrop?.banner ?? backdrop?.cover
         : backdrop?.cover ?? backdrop?.banner;
@@ -1204,13 +1081,6 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
           2560,
         )
         .toInt();
-    if (isTv && screenSize.width > screenSize.height) {
-      return _buildTvProfilePicker(
-        backdropProvider: backdropProvider,
-        backdropUrl: backdropUrl,
-        backdropWidth: backdropWidth,
-      );
-    }
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: Stack(
@@ -1288,24 +1158,14 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    stops: isTv
-                        ? const [0, 0.18, 0.42, 0.72, 1]
-                        : const [0, 0.2, 0.36, 0.56, 1],
-                    colors: isTv
-                        ? [
-                            AppColors.bg.withValues(alpha: 0.52),
-                            AppColors.bg.withValues(alpha: 0.12),
-                            AppColors.bg.withValues(alpha: 0.34),
-                            AppColors.bg.withValues(alpha: 0.96),
-                            AppColors.bg,
-                          ]
-                        : [
-                            AppColors.bg.withValues(alpha: 0.24),
-                            AppColors.bg.withValues(alpha: 0.04),
-                            AppColors.bg.withValues(alpha: 0.78),
-                            AppColors.bg,
-                            AppColors.bg,
-                          ],
+                    stops: const [0, 0.2, 0.36, 0.56, 1],
+                    colors: [
+                      AppColors.bg.withValues(alpha: 0.24),
+                      AppColors.bg.withValues(alpha: 0.04),
+                      AppColors.bg.withValues(alpha: 0.78),
+                      AppColors.bg,
+                      AppColors.bg,
+                    ],
                   ),
                 ),
               ),
@@ -1316,12 +1176,10 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final wide = constraints.maxWidth >= 900;
-                final diameter = isTv
-                    ? (wide ? 160.0 : 120.0)
-                    : (constraints.maxWidth >= 600 ? 112.0 : 100.0);
-                final columns = isTv || wide ? 4 : 2;
+                final diameter = constraints.maxWidth >= 600 ? 112.0 : 100.0;
+                final columns = wide ? 4 : 2;
                 final gridWidth = math.min(
-                  isTv || wide
+                  wide
                       ? (diameter + 32) * columns + 16 * (columns - 1)
                       : constraints.maxWidth - 32,
                   math.max(0.0, constraints.maxWidth - (wide ? 96 : 32)),
@@ -1336,17 +1194,12 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
                     constraints: BoxConstraints(
                       minHeight: math.max(
                         0.0,
-                        constraints.maxHeight -
-                            topPadding -
-                            (isTv ? bottomPadding : 0),
+                        constraints.maxHeight - topPadding - 0,
                       ),
                     ),
                     child: Container(
                       key: const ValueKey('profile-picker-bottom-content'),
-                      width: math.min(
-                        constraints.maxWidth,
-                        isTv ? 1400.0 : 820.0,
-                      ),
+                      width: math.min(constraints.maxWidth, 820.0),
                       padding: EdgeInsets.fromLTRB(
                         16,
                         topPadding,
@@ -1387,27 +1240,13 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
                             diameter: diameter,
                             gridWidth: gridWidth,
                             columns: columns,
-                            isTv: isTv,
-                            gapScale: isTv ? 0.5 : 1.0,
+                            gapScale: 1.0,
                           );
                           final manage = FadeTransition(
                             key: const ValueKey('profile-picker-footer-fade'),
                             opacity: _footerOpacity,
-                            child: _manageProfilesButton(isTv),
+                            child: _manageProfilesButton(),
                           );
-                          if (isTv) {
-                            return Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                title,
-                                SizedBox(height: wide ? 28 : 16),
-                                grid,
-                                SizedBox(height: wide ? 16 : 8),
-                                manage,
-                              ],
-                            );
-                          }
                           return Column(
                             // Windows centres the picker in the window; the
                             // phone keeps it low in the thumb zone.
@@ -1436,344 +1275,7 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
     );
   }
 
-  Widget _buildTvProfilePicker({
-    required ImageProvider<Object>? backdropProvider,
-    required String? backdropUrl,
-    required int backdropWidth,
-  }) => Scaffold(
-    backgroundColor: AppColors.bg,
-    body: Stack(
-      fit: StackFit.expand,
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              center: const Alignment(-0.7, -0.8),
-              radius: 1.4,
-              colors: [AppColors.surface2, AppColors.bg],
-            ),
-          ),
-        ),
-        Positioned.fill(
-          key: const ValueKey('tv-profile-picker-art-panel'),
-          child: backdropProvider == null
-              ? const SizedBox.shrink()
-              : ExcludeSemantics(
-                  child: IgnorePointer(
-                    child: AnimatedSwitcher(
-                      key: const ValueKey('profile-picker-backdrop-switcher'),
-                      duration: const Duration(milliseconds: 900),
-                      reverseDuration: const Duration(milliseconds: 700),
-                      switchInCurve: Curves.easeOutCubic,
-                      switchOutCurve: Curves.easeInCubic,
-                      transitionBuilder: (child, animation) => FadeTransition(
-                        opacity: CurvedAnimation(
-                          parent: animation,
-                          curve: Curves.easeOutCubic,
-                          reverseCurve: Curves.easeInCubic,
-                        ),
-                        child: child,
-                      ),
-                      child: SizedBox.expand(
-                        key: ValueKey(backdropUrl),
-                        child: Image(
-                          key: const ValueKey('profile-picker-backdrop-image'),
-                          image: ResizeImage(
-                            backdropProvider,
-                            width: backdropWidth,
-                          ),
-                          fit: BoxFit.cover,
-                          alignment: Alignment.centerRight,
-                          frameBuilder: imageFadeIn,
-                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-        ),
-        Positioned.fill(
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  stops: const [0, 0.3, 0.52, 0.76, 1],
-                  colors: [
-                    AppColors.bg.withValues(alpha: 0.98),
-                    AppColors.bg.withValues(alpha: 0.92),
-                    AppColors.bg.withValues(alpha: 0.62),
-                    AppColors.bg.withValues(alpha: 0.16),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        Positioned.fill(
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  stops: const [0, 0.24, 0.72, 1],
-                  colors: [
-                    AppColors.bg.withValues(alpha: 0.12),
-                    Colors.transparent,
-                    Colors.transparent,
-                    AppColors.bg.withValues(alpha: 0.2),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(44, 28, 28, 28),
-            child: Row(
-              children: [
-                Expanded(
-                  flex: 4,
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 560),
-                      child: ValueListenableBuilder<int>(
-                        valueListenable: _profiles.revision,
-                        builder: (context, _, _) {
-                          final lastName = _profiles.active.value?.name;
-                          final profiles = _profiles.profiles;
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                "Who's watching?",
-                                style: AppText.title.copyWith(
-                                  fontSize: 34,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                lastName == null
-                                    ? 'Pick up where you left off.'
-                                    : 'Ready for the next watch, $lastName?',
-                                style: AppText.body.copyWith(
-                                  color: AppColors.textSecondary,
-                                  fontSize: 17,
-                                ),
-                              ),
-                              const SizedBox(height: 22),
-                              Expanded(
-                                child: SingleChildScrollView(
-                                  child: Column(
-                                    children: [
-                                      for (var i = 0; i < profiles.length; i++)
-                                        _tvProfileChoice(
-                                          profiles[i],
-                                          autofocus: i == 0,
-                                        ),
-                                      if (profiles.length <
-                                          ViewerProfileStore.maxProfiles)
-                                        _tvAddProfileChoice(),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Align(
-                                alignment: AlignmentDirectional.centerStart,
-                                child: _manageProfilesButton(true),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-                const Expanded(flex: 6, child: SizedBox.expand()),
-              ],
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
-
-  Widget _tvProfileChoice(ViewerProfile profile, {required bool autofocus}) {
-    final selected = _profiles.activeId == profile.id;
-    final photo = profilePhotoForFace(
-      profile: profile,
-      accountPhotoUrl: _accountPhoto(),
-    );
-    final avatarKey = GlobalKey<_ProfileAvatarTapTargetState>();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: TvListFocusable(
-        autofocus: autofocus,
-        semanticLabel: 'Select profile ${profile.name}',
-        variant: TvFocusVariant.none,
-        onTap: () {
-          final avatar = avatarKey.currentState;
-          if (avatar == null) {
-            _switchTo(profile);
-          } else {
-            avatar.runSelection();
-          }
-        },
-        builder: (focused) => Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: AnimatedContainer(
-            key: ValueKey('tv-profile-choice-${profile.id}'),
-            duration: const Duration(milliseconds: 150),
-            curve: Curves.easeOutCubic,
-            width: 360,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: focused
-                  ? Colors.white
-                  : selected
-                  ? AppColors.surface.withValues(alpha: 0.82)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(36),
-            ),
-            child: Row(
-              children: [
-                _withLockBadge(
-                  profile,
-                  _ProfileAvatarTapTarget(
-                    key: avatarKey,
-                    profileId: profile.id,
-                    diameter: 64,
-                    fill: viewerProfileAvatarColor(profile.avatar),
-                    shape: _windowsListAvatarShape,
-                    onTap: () => _switchTo(profile),
-                    child: ProfileAvatarFace(
-                      profile: profile,
-                      photoUrl: photo,
-                      iconSize: 28,
-                      photoDiameter: 64,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        profile.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.headline.copyWith(
-                          color: focused
-                              ? AppColors.bg
-                              : selected
-                              ? AppColors.textPrimary
-                              : AppColors.textSecondary,
-                          fontSize: 19,
-                          fontWeight: selected
-                              ? FontWeight.w700
-                              : FontWeight.w600,
-                        ),
-                      ),
-                      if (profile.isKids)
-                        Text(
-                          'KIDS',
-                          style: AppText.overline.copyWith(
-                            color: focused ? AppColors.bg : AppColors.accent,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                if (selected)
-                  Icon(
-                    Icons.check_circle_rounded,
-                    color: AppColors.accent,
-                    size: 22,
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _tvAddProfileChoice() => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: TvListFocusable(
-      semanticLabel: 'Add profile',
-      variant: TvFocusVariant.none,
-      onTap: () =>
-          _edit(null, defaultAvatarForNewProfile(_profiles.profiles.length)),
-      builder: (focused) => Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: AnimatedContainer(
-          key: const ValueKey('tv-profile-choice-add'),
-          duration: const Duration(milliseconds: 150),
-          width: 360,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: focused ? Colors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular(36),
-          ),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 64,
-                height: 64,
-                child: Icon(
-                  Icons.add_rounded,
-                  size: 38,
-                  color: focused ? AppColors.bg : AppColors.textSecondary,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                'Add profile',
-                style: AppText.headline.copyWith(
-                  color: focused ? AppColors.bg : AppColors.textSecondary,
-                  fontSize: 19,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-
-  Widget _manageProfilesButton(bool isTv) {
-    if (isTv) {
-      return TvListFocusable(
-        waitForKeyUp: true,
-        semanticLabel: 'Manage profiles',
-        onTap: _openProfileManager,
-        builder: (focused) => AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          width: 64,
-          height: 64,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: focused
-                ? Colors.white
-                : Colors.white.withValues(alpha: 0.12),
-          ),
-          child: Icon(
-            Icons.manage_accounts_rounded,
-            size: 24,
-            color: focused ? AppColors.bg : AppColors.textPrimary,
-          ),
-        ),
-      );
-    }
-
+  Widget _manageProfilesButton() {
     return TextButton.icon(
       onPressed: _openProfileManager,
       icon: const Icon(Icons.edit_rounded, size: 18),
@@ -1792,7 +1294,6 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
     required double diameter,
     required double gridWidth,
     required int columns,
-    required bool isTv,
     required double gapScale,
   }) {
     final profiles = _profiles.profiles;
@@ -1821,7 +1322,6 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
               child: _profilePickerChoice(
                 profile: profiles[i],
                 diameter: diameter,
-                isTv: isTv,
                 autofocus: _desktopPicker ? i == desktopFocusIndex : i == 0,
                 position: i,
               ),
@@ -1835,7 +1335,6 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
                 semanticLabel: 'Add profile',
                 icon: Icons.add_rounded,
                 diameter: diameter,
-                isTv: isTv,
                 autofocus: profiles.isEmpty,
                 onTap: () => _edit(
                   null,
@@ -1851,13 +1350,12 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
   Widget _profilePickerChoice({
     required ViewerProfile profile,
     required double diameter,
-    required bool isTv,
     required bool autofocus,
     int position = 0,
   }) {
     final selected = _profiles.activeId == profile.id;
     final fill = viewerProfileAvatarColor(profile.avatar);
-    final desktop = _desktopPicker && !isTv;
+    final desktop = _desktopPicker;
     // Windows keeps one key per profile so number keys reach the avatar.
     final avatarKey = desktop
         ? _desktopAvatarKeys.putIfAbsent(
@@ -1877,29 +1375,24 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
         children: [
           Opacity(
             opacity: _flyingAvatar?.profile.id == profile.id ? 0 : 1,
-            child: _withLockBadge(
-              profile,
-              _ProfileAvatarTapTarget(
-                key: avatarKey,
-                profileId: profile.id,
-                diameter: diameter,
-                fill: fill,
-                shape: _windowsGridAvatarShape,
-                onTap: () => _switchTo(
-                  profile,
-                  avatarContext: isTv
-                      ? null
-                      : avatarKey.currentState?._faceKey.currentContext,
-                ),
-                // On Windows the whole tile takes focus (with its own ring), so
-                // the avatar's ink is not a second Tab stop.
-                focusable: !desktop,
-                child: ProfileAvatarFace(
-                  profile: profile,
-                  photoUrl: photo,
-                  iconSize: diameter * 0.42,
-                  photoDiameter: diameter,
-                ),
+            child: _ProfileAvatarTapTarget(
+              key: avatarKey,
+              profileId: profile.id,
+              diameter: diameter,
+              fill: fill,
+              shape: _windowsGridAvatarShape,
+              onTap: () => _switchTo(
+                profile,
+                avatarContext: avatarKey.currentState?._faceKey.currentContext,
+              ),
+              // On Windows the whole tile takes focus (with its own ring), so
+              // the avatar's ink is not a second Tab stop.
+              focusable: !desktop,
+              child: ProfileAvatarFace(
+                profile: profile,
+                photoUrl: photo,
+                iconSize: diameter * 0.42,
+                photoDiameter: diameter,
               ),
             ),
           ),
@@ -1907,9 +1400,7 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
             behavior: HitTestBehavior.opaque,
             onTap: () => _switchTo(
               profile,
-              avatarContext: isTv
-                  ? null
-                  : avatarKey.currentState?._faceKey.currentContext,
+              avatarContext: avatarKey.currentState?._faceKey.currentContext,
             ),
             child: Column(
               children: [
@@ -1923,7 +1414,7 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
                     color: focused || selected
                         ? AppColors.textPrimary
                         : AppColors.textSecondary,
-                    fontSize: isTv ? 18 : 15,
+                    fontSize: 15,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                   ),
                 ),
@@ -1944,21 +1435,6 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
       ),
     );
 
-    if (isTv) {
-      return TvListFocusable(
-        autofocus: autofocus,
-        semanticLabel: 'Select profile ${profile.name}',
-        onTap: () {
-          final avatar = avatarKey.currentState;
-          if (avatar == null) {
-            _switchTo(profile);
-          } else {
-            avatar.runSelection();
-          }
-        },
-        builder: content,
-      );
-    }
     if (desktop) {
       // Windows (acct-7): focusable tile with a ring, Enter/Space opens,
       // arrows move, right-click / Menu key opens Edit / PIN / Delete, and a
@@ -1996,7 +1472,6 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
     required String semanticLabel,
     required IconData icon,
     required double diameter,
-    required bool isTv,
     required bool autofocus,
     required VoidCallback onTap,
   }) {
@@ -2031,21 +1506,13 @@ class _ViewerProfilesScreenState extends State<ViewerProfilesScreen>
             overflow: TextOverflow.ellipsis,
             style: AppText.headline.copyWith(
               color: AppColors.textSecondary,
-              fontSize: isTv ? 18 : 15,
+              fontSize: 15,
             ),
           ),
         ],
       ),
     );
 
-    if (isTv) {
-      return TvListFocusable(
-        autofocus: autofocus,
-        semanticLabel: semanticLabel,
-        onTap: onTap,
-        builder: content,
-      );
-    }
     if (_desktopPicker) {
       // Windows: the Add tile joins the arrow-key grid with the same ring.
       return _DesktopPickerTile(
@@ -2271,21 +1738,13 @@ const _profileAvatarOutline = CircleBorder(
   side: BorderSide(color: Color(0xFF2B3137), width: 2.8),
 );
 
-/// Avatar outline in the picker grid: Windows keeps its faint white ring,
-/// phone and TV use [_profileAvatarOutline].
-ShapeBorder get _windowsGridAvatarShape =>
-    defaultTargetPlatform == TargetPlatform.windows
-    ? CircleBorder(
-        side: BorderSide(color: AppColors.textPrimary.withValues(alpha: 0.25)),
-      )
-    : _profileAvatarOutline;
+/// Avatar outline in the picker grid: a faint white ring.
+ShapeBorder get _windowsGridAvatarShape => CircleBorder(
+  side: BorderSide(color: AppColors.textPrimary.withValues(alpha: 0.25)),
+);
 
-/// Avatar outline in the picker list rows: Windows keeps a plain circle,
-/// phone and TV use [_profileAvatarOutline].
-ShapeBorder get _windowsListAvatarShape =>
-    defaultTargetPlatform == TargetPlatform.windows
-    ? const CircleBorder()
-    : _profileAvatarOutline;
+/// Avatar outline in the picker list rows: a plain circle.
+ShapeBorder get _windowsListAvatarShape => const CircleBorder();
 
 class _ProfileAvatarTapTarget extends StatefulWidget {
   const _ProfileAvatarTapTarget({
@@ -2325,8 +1784,8 @@ class _ProfileAvatarTapTargetState extends State<_ProfileAvatarTapTarget>
   @override
   void initState() {
     super.initState();
-    if (_windowsAvatar) {
-      // Windows keeps its press bounce: dip, overshoot, settle (260ms).
+    {
+      // Press bounce: dip, overshoot, settle (260ms).
       _controller = AnimationController(
         vsync: this,
         duration: const Duration(milliseconds: 260),
@@ -2354,27 +1813,8 @@ class _ProfileAvatarTapTargetState extends State<_ProfileAvatarTapTarget>
           weight: 40,
         ),
       ]).animate(_controller);
-      return;
     }
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 160),
-    );
-    _scale = TweenSequence<double>([
-      TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.94), weight: 25),
-      TweenSequenceItem(
-        tween: Tween(
-          begin: 0.94,
-          end: 1.0,
-        ).chain(CurveTween(curve: Curves.easeOutCubic)),
-        weight: 75,
-      ),
-    ]).animate(_controller);
   }
-
-  /// Windows keeps its own avatar press bounce, Hero curve and lock badge;
-  /// phone and TV use the newer ones.
-  bool get _windowsAvatar => defaultTargetPlatform == TargetPlatform.windows;
 
   Future<void> runSelection() async {
     if (_activating) return;
@@ -2396,9 +1836,6 @@ class _ProfileAvatarTapTargetState extends State<_ProfileAvatarTapTarget>
 
   @override
   Widget build(BuildContext context) {
-    if (!_windowsAvatar) {
-      return SizedBox.square(dimension: widget.diameter, child: _avatar());
-    }
     return SizedBox.square(
       dimension: widget.diameter,
       child: Stack(
@@ -2450,7 +1887,7 @@ class _ProfileAvatarTapTargetState extends State<_ProfileAvatarTapTarget>
       child: Hero(
         key: _faceKey,
         tag: viewerProfileHeroTag(widget.profileId),
-        curve: _windowsAvatar ? Curves.fastOutSlowIn : Curves.linear,
+        curve: Curves.fastOutSlowIn,
         flightShuttleBuilder: (_, _, _, fromHeroContext, _) => FittedBox(
           key: const ValueKey('profile-flight-avatar'),
           fit: BoxFit.contain,
@@ -2495,9 +1932,6 @@ class ProfileLockBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (defaultTargetPlatform != TargetPlatform.windows) {
-      return const SizedBox.shrink();
-    }
     final legacy = sl.isRegistered<ProfilePinStore>()
         ? sl<ProfilePinStore>()
         : null;

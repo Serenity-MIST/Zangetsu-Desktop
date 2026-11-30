@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -19,7 +18,6 @@ import '../../core/profiles/viewer_profile_avatar.dart';
 import '../../core/supabase/supabase_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
-import '../../core/ui/desktop_docked_panel.dart' show desktopPanelsEnabled;
 import '../../core/ui/settings_widgets.dart';
 import 'desktop_avatar_input.dart';
 import '../auth/auth_cubit.dart';
@@ -196,8 +194,6 @@ class ProfileEditorResult {
   final String? coverUrl;
 }
 
-enum _PhotoSource { gallery, fileGif, klipy }
-
 class ViewerProfileEditorScreen extends StatefulWidget {
   const ViewerProfileEditorScreen({
     super.key,
@@ -351,90 +347,11 @@ class _ViewerProfileEditorScreenState extends State<ViewerProfileEditorScreen> {
     });
   }
 
-  /// Opens the avatar choices: a desktop menu on Windows, the sheet on phone.
+  /// Opens the avatar choices as a desktop menu anchored to [anchor].
+  /// (The phone bottom sheet was removed: desktop panels are always on in
+  /// the Windows app.)
   void _openPhotoChoices(BuildContext anchor) {
-    if (desktopPanelsEnabled) {
-      unawaited(_pickPhotoDesktop(anchor));
-    } else {
-      unawaited(_pickPhoto());
-    }
-  }
-
-  Future<void> _pickPhoto() async {
-    if (!requireLogin(context, action: 'change a profile avatar')) return;
-    final source = await showModalBottomSheet<_PhotoSource>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      builder: (sheetContext) => SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
-                child: Text('Choose avatar', style: AppText.title),
-              ),
-              ListTile(
-                tileColor: AppColors.surface2,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                leading: Icon(Icons.photo_outlined, color: AppColors.accent),
-                title: const Text('Photo from gallery'),
-                subtitle: const Text('Choose an image on this device'),
-                onTap: () =>
-                    Navigator.of(sheetContext).pop(_PhotoSource.gallery),
-              ),
-              const SizedBox(height: 8),
-              ListTile(
-                tileColor: AppColors.surface2,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                leading: Icon(
-                  Icons.movie_filter_outlined,
-                  color: AppColors.accent,
-                ),
-                title: const Text('Animated GIF file'),
-                subtitle: const Text('Choose a GIF on this device'),
-                onTap: () =>
-                    Navigator.of(sheetContext).pop(_PhotoSource.fileGif),
-              ),
-              const SizedBox(height: 8),
-              ListTile(
-                tileColor: AppColors.surface2,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                leading: Icon(Icons.search_rounded, color: AppColors.accent),
-                title: const Text('Search GIFs'),
-                subtitle: const Text('Find an animated avatar online'),
-                onTap: () => Navigator.of(sheetContext).pop(_PhotoSource.klipy),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (source == null || !mounted) return;
-    if (source == _PhotoSource.fileGif) {
-      await _pickGif();
-      return;
-    }
-    if (source == _PhotoSource.klipy) {
-      await _searchGifs();
-      return;
-    }
-    await _pickStillPhoto();
+    unawaited(_pickPhotoDesktop(anchor));
   }
 
   Future<void> _pickStillPhoto() async {
@@ -706,7 +623,6 @@ class _ViewerProfileEditorScreenState extends State<ViewerProfileEditorScreen> {
                                   ),
                                 ),
                               );
-                              if (!desktopPanelsEnabled) return face;
                               // Windows: clicking the avatar opens the avatar
                               // menu right below it.
                               return Tooltip(
@@ -1003,9 +919,7 @@ class _ViewerProfileEditorScreenState extends State<ViewerProfileEditorScreen> {
                 child: Text(
                   // Windows: say where the lock applies, since older PC
                   // builds kept the PIN on this PC only.
-                  defaultTargetPlatform == TargetPlatform.windows
-                      ? 'The profile PIN is saved to your account, so it locks this profile on your phone, TV and PC. This PC can check it offline after it has been used here once. Kids profiles hide adult-rated catalogue titles only when ratings are available.'
-                      : 'Kids profiles hide adult-rated catalogue titles only when ratings are available. This is not a parental lock.',
+                  'The profile PIN is saved to your account, so it locks this profile on your phone, TV and PC. This PC can check it offline after it has been used here once. Kids profiles hide adult-rated catalogue titles only when ratings are available.',
                   style: AppText.caption.copyWith(
                     color: AppColors.textTertiary,
                   ),

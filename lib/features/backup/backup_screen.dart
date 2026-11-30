@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, visibleForTesting;
+    show visibleForTesting;
 
 import '../../core/backup/auto_backup_runner.dart';
 import '../../core/backup/restore_safety.dart';
@@ -20,7 +20,6 @@ import 'stremio_backup_password_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../core/app_mode.dart';
 import '../../core/backup/backup_cloud.dart';
 import '../../core/backup/backup_file.dart';
 import '../../core/backup/backup_payload.dart';
@@ -34,8 +33,6 @@ import '../profiles/profile_unlock.dart'
     show ensureProfileAccess, hasLegacyPcPin;
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
-import '../../core/tv/tv_list_focusable.dart';
-import '../../core/ui/app_dialog.dart';
 import '../../core/ui/settings_widgets.dart';
 import '../auth/auth_cubit.dart';
 import '../auth/auth_screens.dart';
@@ -58,8 +55,6 @@ class _BackupScreenState extends State<BackupScreen> {
 
   BackupService get _service => sl<BackupService>();
   BackupCloud get _cloud => sl<BackupCloud>();
-
-  bool get _isTv => sl<AppMode>().isTv;
 
   // ── Last cloud backup date (acct-8) ─────────────────────────────────────
   // Fetched once per signed-in account (timestamp only) and again after an
@@ -104,14 +99,12 @@ class _BackupScreenState extends State<BackupScreen> {
     } catch (_) {
       // No AuthCubit above (some tests); the date line is hidden anyway.
     }
-    if (_isWindows) {
-      _savedBackups = BackupFile().listBackupsIn(
-        AutoBackupRunner.listedFolders(),
-      );
-      // Refresh the list when a backup is written or the folder changes.
-      AutoBackupRunner.revision.addListener(_reloadSavedBackups);
-      _prefsListenable = DesktopPrefs.changes..addListener(_reloadSavedBackups);
-    }
+    _savedBackups = BackupFile().listBackupsIn(
+      AutoBackupRunner.listedFolders(),
+    );
+    // Refresh the list when a backup is written or the folder changes.
+    AutoBackupRunner.revision.addListener(_reloadSavedBackups);
+    _prefsListenable = DesktopPrefs.changes..addListener(_reloadSavedBackups);
   }
 
   @override
@@ -193,9 +186,6 @@ class _BackupScreenState extends State<BackupScreen> {
     builder: (_) => StremioBackupPasswordDialog(confirm: confirm),
   );
 
-  /// Windows build: native-desktop wording and the Save-as flow below.
-  bool get _isWindows => defaultTargetPlatform == TargetPlatform.windows;
-
   /// Windows: build the backup, let the user choose where it goes with the
   /// native Save-as dialog, then show the real path with a "Show in folder"
   /// action. Cancelling the dialog is silent and saves nothing.
@@ -246,45 +236,8 @@ class _BackupScreenState extends State<BackupScreen> {
       password = await _addonPassword(confirm: true);
       if (!mounted || password == null) return;
     }
-    if (_isWindows) return _saveToFileWindows(password);
-    setState(() => _busy = true);
-    try {
-      if (!await _authorizeBackup()) return;
-      // On TV also keep an app-private copy so restore-from-file can list it
-      // without a document picker (see [_restoreFromFile]).
-      final path = await BackupFile().export(
-        await _service.buildProtected(
-          _selected,
-          forFile: true,
-          password: password,
-        ),
-        keepLocalCopy: _isTv,
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            path == null
-                ? context
-                      .l10n
-                      .couldnTSaveTheBackupFileStoragePermissionMayBeNeeded
-                : context.l10n.savedToDownloadsZangetsu,
-          ),
-        ),
-      );
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Could not save the backup. Your current data is unchanged.',
-            ),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    // Windows-only app: always the native Save-as flow.
+    return _saveToFileWindows(password);
   }
 
   Future<void> _restoreFromCloud() async {
@@ -293,35 +246,8 @@ class _BackupScreenState extends State<BackupScreen> {
     }
     final uid = context.read<AuthCubit>().state.user?.id;
     if (uid == null) return;
-    if (_isWindows) return _restoreFromCloudWindows(uid);
-    setState(() => _busy = true);
-    late final RestoreReport report;
-    try {
-      if (!await _authorizeBackup()) return;
-      final p = await _cloud.download(uid);
-      if (!mounted) return;
-      if (p == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.noCloudBackupFound)),
-        );
-        return;
-      }
-      report = await _service.restore(p, _selected);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.l10n.restoreFailed(context.l10n.somethingWentWrong),
-            ),
-          ),
-        );
-      }
-      return;
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-    if (mounted) _showResultAfterBusy(report);
+    // Windows-only app: download, then preview before restoring.
+    return _restoreFromCloudWindows(uid);
   }
 
   // ── Windows restore (acct-4, acct-10, acct-12) ──────────────────────────
@@ -464,7 +390,7 @@ class _BackupScreenState extends State<BackupScreen> {
     if (report == null || !mounted) return;
     final done = report;
     final snapshot = safety;
-    // After the busy overlay is gone, like [_showResultAfterBusy].
+    // Wait for the busy overlay to rebuild away before the next dialog.
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
     // Second step: the CloudStream plugins and extensions, one by one with
@@ -525,121 +451,8 @@ class _BackupScreenState extends State<BackupScreen> {
   Future<void> _restartApp() =>
       (BackupScreen.debugRestartApp ?? DesktopNative.restartApp)();
 
-  Future<void> _restoreFromFile() async {
-    if (_isWindows) return _restoreFromFileWindows();
-    // On TV, prefer the SAF document picker too — Android TV's DocumentsUI is
-    // D-pad-navigable, so a backup transferred from another device (e.g. the
-    // phone app) can be browsed to and restored. Fall back to scanning the
-    // app-readable backup files on boxes that genuinely lack a picker.
-    Map<String, dynamic>? p;
-    try {
-      p = await BackupFile().import();
-    } on FormatException {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.thatFileIsnTAValidBackup)),
-      );
-      if (!_isTv) return;
-      p = null; // on TV, fall back to the app-readable local picker below
-    } catch (_) {
-      p = null;
-    }
-    if (_isTv) p ??= await _pickLocalBackupTv();
-    if (p == null || !mounted) return;
-    String? password;
-    final sources = (p['bundles'] as Map?)?['sources'];
-    final envelope = sources is Map ? sources['stremio'] : null;
-    if (_selected.contains(BackupBundle.sources) &&
-        envelope is Map &&
-        envelope['format'] == StremioBackupCipher.format) {
-      password = await _addonPassword(confirm: false);
-      if (!mounted || password == null) return;
-    }
-    setState(() => _busy = true);
-    RestoreReport? report;
-    try {
-      if (!await _authorizeBackup()) return;
-      report = await _service.restore(p, _selected, password: password);
-    } on BackupFormatException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.restoreFailed('$e'))));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-    if (report != null && mounted) _showResultAfterBusy(report);
-  }
-
-  /// TV restore: enumerate app-readable backup files and show a D-pad list.
-  /// Returns the parsed backup, or null if none exist / the user backs out.
-  Future<Map<String, dynamic>?> _pickLocalBackupTv() async {
-    final backup = BackupFile();
-    final files = await backup.listLocalBackups();
-    if (!mounted) return null;
-    if (files.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.noBackupFilesOnDevice)),
-      );
-      return null;
-    }
-    final chosen = await showDialog<File>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        backgroundColor: AppColors.surface,
-        title: Text(context.l10n.pickABackup, style: AppText.headline),
-        children: [
-          for (var i = 0; i < files.length; i++)
-            TvListFocusable(
-              autofocus: i == 0,
-              onTap: () => Navigator.pop(ctx, files[i]),
-              semanticLabel: _backupLabel(files[i]),
-              // Row focus is an accent wash over the dark surface, not a white
-              // pill — keep the text and icon light or they disappear into it.
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 6,
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.description_outlined,
-                      color: AppColors.textSecondary,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        _backupLabel(files[i]),
-                        style: AppText.body.copyWith(
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-    if (chosen == null) return null;
-    try {
-      return await backup.readBackup(chosen);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.couldnTReadThatBackupFile)),
-        );
-      }
-      return null;
-    }
-  }
+  /// Restore from a file the user picks (Windows Open dialog + preview).
+  Future<void> _restoreFromFile() => _restoreFromFileWindows();
 
   /// Friendly label for a backup file, parsed from its
   /// `zangetsu-backup-YYYYMMDD-HHMM.json` name (falls back to the raw name).
@@ -648,45 +461,6 @@ class _BackupScreenState extends State<BackupScreen> {
     final m = RegExp(r'(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})').firstMatch(name);
     if (m == null) return name;
     return '${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}';
-  }
-
-  /// Show after the busy overlay has rebuilt away — otherwise that setState
-  /// can re-seed D-pad focus on a [SettingsTile] and the dialog never gets it.
-  void _showResultAfterBusy(RestoreReport r) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _showResult(r);
-    });
-  }
-
-  void _showResult(RestoreReport r) {
-    final names = r.restored
-        .map(
-          (b) => switch (b) {
-            BackupBundle.sources => context.l10n.sourcesAndRepos,
-            BackupBundle.library => context.l10n.libraryBundle,
-            BackupBundle.settings => context.l10n.appSettingsBundle,
-            BackupBundle.notifications => context.l10n.notificationsBundle,
-          },
-        )
-        .join(', ');
-    final l10n = context.l10n;
-    AppDialog.alert(
-      context,
-      title: l10n.restoreComplete,
-      body: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(l10n.restoredColon(names)),
-          if (r.hasFailures) ...[
-            const SizedBox(height: 8),
-            Text(l10n.couldnTReinstall(r.failures.join('\n'))),
-          ],
-          const SizedBox(height: 8),
-          Text(l10n.reopenZangetsuToSeeRestoredLibrarySources),
-        ],
-      ),
-    );
   }
 
   Widget _bundleRow(BackupBundle bundle, String label, String subtitle) {
@@ -698,18 +472,6 @@ class _BackupScreenState extends State<BackupScreen> {
         _selected.add(bundle);
       }
     });
-    // On TV, SettingsTile is already D-pad focusable (white pill). Phones keep
-    // the Material CheckboxListTile.
-    if (_isTv) {
-      return SettingsTile(
-        icon: selected
-            ? Icons.check_box_rounded
-            : Icons.check_box_outline_blank_rounded,
-        title: label,
-        subtitle: subtitle,
-        onTap: _busy ? null : toggle,
-      );
-    }
     // Windows settings workspace: a graphite row with a trailing checkbox, the
     // same pattern as Privacy's "Adult catalogue", so these rows match the
     // padding, type and hover of every other desktop settings row.
@@ -857,13 +619,8 @@ class _BackupScreenState extends State<BackupScreen> {
               Padding(
                 padding: EdgeInsets.fromLTRB(hPad, 4, hPad, 4),
                 child: Text(
-                  // Windows restores replace settings, so say so there; the
-                  // phone wording is unchanged.
-                  _isWindows
-                      ? context.l10n.backupIntroWindows
-                      : 'Save your sources, list and settings — to a file on your '
-                            'device or to your Zangetsu account. Restoring only adds '
-                            'things back; it never deletes what you already have.',
+                  // Windows restores replace settings, so say so.
+                  context.l10n.backupIntroWindows,
                   style: AppText.caption,
                 ),
               ),
@@ -899,10 +656,8 @@ class _BackupScreenState extends State<BackupScreen> {
                     autofocus: true,
                     icon: Icons.save_alt_outlined,
                     title: context.l10n.saveToAFile,
-                    // Windows asks where to save; phones save to Downloads.
-                    subtitle: _isWindows
-                        ? 'Choose where to save a backup file on this PC'
-                        : context.l10n.saveABackupFileToYourDownloadsFolder,
+                    // Windows asks where to save with the Save-as dialog.
+                    subtitle: 'Choose where to save a backup file on this PC',
                     onTap: _busy ? null : _saveToFile,
                   ),
                   SettingsTile(
@@ -950,11 +705,9 @@ class _BackupScreenState extends State<BackupScreen> {
                 ),
               // Windows: automatic backups (settings) and the backups found
               // in the backup folders, each restorable (acct-10).
-              if (_isWindows) ...[
-                const SizedBox(height: 8),
-                const AutoBackupSettingsPanel(),
-                _savedBackupsSection(hPad),
-              ],
+              const SizedBox(height: 8),
+              const AutoBackupSettingsPanel(),
+              _savedBackupsSection(hPad),
             ],
           ),
           if (_busy)

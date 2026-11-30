@@ -2,12 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/app_mode.dart';
-import '../../core/di/injector.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
-import '../../core/tv/tv_alert_dialog.dart' show TvFocusClaim;
-import '../../core/tv/tv_focusable.dart';
 import '../../core/update/update_service.dart';
 import '../../l10n/l10n.dart';
 
@@ -23,67 +19,35 @@ const String kWindowsUpdatesUrl =
 Future<bool> Function(Uri uri) updatePageLauncher = (uri) =>
     launchUrl(uri, mode: LaunchMode.externalApplication);
 
-bool get _isWindowsUi => defaultTargetPlatform == TargetPlatform.windows;
-
 /// Graphite dialog surface and edge on Windows (matches the desktop settings
 /// dialogs).
 const Color _kDesktopSurface = Color(0xFF1A1B20);
 const Color _kDesktopEdge = Color(0xFF36373E);
 
-/// Check for an update and, if one exists, show the update dialog.
+/// The "check for updates" entry point.
 ///
-/// In [manual] mode (the Settings "Check for updates" tap) it also tells the
-/// user when they're already up to date. In auto mode (app launch) it stays
-/// silent unless a newer, non-skipped release is found — so it never nags.
+/// The updater only checks Android APK releases, so on Windows a manual check
+/// (the Settings "Check for updates" tap) can't truthfully say "you're on the
+/// latest version": it opens the Windows updates page instead. The silent
+/// launch check ([manual] false) does nothing.
 Future<void> maybeShowUpdateDialog(
   BuildContext context, {
   bool manual = false,
 }) async {
-  // Windows: the updater only checks Android APK releases, so a manual check
-  // can't truthfully say "you're on the latest version". Open the Windows
-  // updates page instead; the silent launch check stays silent.
-  if (_isWindowsUi) {
-    if (manual) await _openWindowsUpdatesPage();
-    return;
-  }
-  final service = UpdateService();
-  final info = await service.checkForUpdate(respectSkip: !manual);
-  if (!context.mounted) return;
-  if (info == null) {
-    if (manual) {
-      final v = await service.currentVersion();
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            context.l10n.onLatestVersion(v.isEmpty ? '' : ' (v$v)'),
-          ),
-        ),
-      );
-    }
-    return;
-  }
-  await showUpdateDialog(context, info: info, service: service);
+  if (manual) await _openWindowsUpdatesPage();
 }
 
-bool get _isTv => sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
-
-/// Shows the update dialog for a known [info]. On TV it opens on the root
-/// navigator with a closed focus loop (like `showTvAlertDialog`), so the
-/// D-pad cannot walk the screen underneath. The phone look is unchanged.
+/// Shows the Windows update dialog for a known [info] on the root navigator.
 Future<void> showUpdateDialog(
   BuildContext context, {
   required UpdateInfo info,
   required UpdateService service,
 }) {
-  final tv = _isTv;
   return showDialog<void>(
     context: context,
     useRootNavigator: true,
-    requestFocus: tv ? true : null,
-    traversalEdgeBehavior: tv ? TraversalEdgeBehavior.closedLoop : null,
-    // Windows: darker barrier like the other desktop dialogs.
-    barrierColor: _isWindowsUi ? Colors.black.withValues(alpha: 0.6) : null,
+    // Darker barrier like the other desktop dialogs.
+    barrierColor: Colors.black.withValues(alpha: 0.6),
     builder: (_) => _UpdateDialog(info: info, service: service),
   );
 }
@@ -100,15 +64,10 @@ Future<bool> _openWindowsUpdatesPage() async {
 /// Confirmation shown when the user flips the "Beta updates" switch on, so it's
 /// never a silent opt-in. Returns true if they chose to join.
 Future<bool> confirmJoinBeta(BuildContext context) async {
-  final tv = _isTv;
   final joined = await showDialog<bool>(
     context: context,
     useRootNavigator: true,
-    requestFocus: tv ? true : null,
-    traversalEdgeBehavior: tv ? TraversalEdgeBehavior.closedLoop : null,
-    builder: (ctx) => _TvDialogFocus(
-      enabled: tv,
-      builder: (nodes) => Dialog(
+    builder: (ctx) => Dialog(
         backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
@@ -146,34 +105,23 @@ Future<bool> confirmJoinBeta(BuildContext context) async {
                   spacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    _tvButton(
-                      tv: tv,
-                      node: nodes.secondary,
-                      autofocus: true,
-                      onTap: () => Navigator.of(ctx).pop(false),
-                      child: TextButton(
-                        onPressed: () => Navigator.of(ctx).pop(false),
-                        child: Text(
-                          ctx.l10n.notNow,
-                          style: AppText.button.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
+                    TextButton(
+                      onPressed: () => Navigator.of(ctx).pop(false),
+                      child: Text(
+                        ctx.l10n.notNow,
+                        style: AppText.button.copyWith(
+                          color: AppColors.textSecondary,
                         ),
                       ),
                     ),
-                    _tvButton(
-                      tv: tv,
-                      node: nodes.primary,
-                      onTap: () => Navigator.of(ctx).pop(true),
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.accent,
-                        ),
-                        onPressed: () => Navigator.of(ctx).pop(true),
-                        child: Text(
-                          ctx.l10n.joinBeta,
-                          style: AppText.button.copyWith(color: Colors.white),
-                        ),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.accent,
+                      ),
+                      onPressed: () => Navigator.of(ctx).pop(true),
+                      child: Text(
+                        ctx.l10n.joinBeta,
+                        style: AppText.button.copyWith(color: Colors.white),
                       ),
                     ),
                   ],
@@ -183,78 +131,8 @@ Future<bool> confirmJoinBeta(BuildContext context) async {
           ),
         ),
       ),
-    ),
   );
   return joined ?? false;
-}
-
-/// On TV, wraps a dialog button in a [TvFocusable] with a white focus ring,
-/// so the D-pad can see and pick it. The Material button inside keeps its look
-/// but is kept out of focus, so each button is one D-pad stop. Phones get
-/// [child] unchanged.
-Widget _tvButton({
-  required bool tv,
-  required FocusNode node,
-  required VoidCallback onTap,
-  required Widget child,
-  bool autofocus = false,
-}) {
-  if (!tv) return child;
-  return TvFocusable(
-    focusNode: node,
-    autofocus: autofocus,
-    scale: 1.0,
-    borderRadius: 20,
-    onTap: onTap,
-    child: ExcludeFocus(child: child),
-  );
-}
-
-/// Focus nodes a TV dialog hands to its buttons. [secondary] is the default
-/// (the decline), [primary] the confirm, [tertiary] an extra decline.
-class _DialogNodes {
-  final FocusNode secondary = FocusNode(debugLabel: 'dialog-secondary');
-  final FocusNode primary = FocusNode(debugLabel: 'dialog-primary');
-  final FocusNode tertiary = FocusNode(debugLabel: 'dialog-tertiary');
-
-  void dispose() {
-    secondary.dispose();
-    primary.dispose();
-    tertiary.dispose();
-  }
-}
-
-/// Owns a dialog's button nodes and, on TV, keeps D-pad focus on them with
-/// [TvFocusClaim] (the default decline first; Skip / Later hide while a
-/// download runs, so the claim falls through to Update).
-class _TvDialogFocus extends StatefulWidget {
-  const _TvDialogFocus({required this.enabled, required this.builder});
-
-  final bool enabled;
-  final Widget Function(_DialogNodes nodes) builder;
-
-  @override
-  State<_TvDialogFocus> createState() => _TvDialogFocusState();
-}
-
-class _TvDialogFocusState extends State<_TvDialogFocus> {
-  final _DialogNodes _nodes = _DialogNodes();
-
-  @override
-  void dispose() {
-    _nodes.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final child = widget.builder(_nodes);
-    if (!widget.enabled) return child;
-    return TvFocusClaim(
-      targets: [_nodes.secondary, _nodes.primary, _nodes.tertiary],
-      child: child,
-    );
-  }
 }
 
 class _UpdateDialog extends StatefulWidget {
@@ -268,16 +146,7 @@ class _UpdateDialog extends StatefulWidget {
 }
 
 class _UpdateDialogState extends State<_UpdateDialog> {
-  double? _progress; // null until the download starts
-  bool _busy = false; // downloading or installing
   String? _error;
-
-  Future<void> _skip() async {
-    await widget.service.skipVersion(widget.info.version);
-    if (mounted) Navigator.of(context).pop();
-  }
-
-  void _later() => Navigator.of(context).pop();
 
   /// Windows: never download/install an APK; open the Windows updates page in
   /// the browser and close the dialog once it opened.
@@ -288,43 +157,6 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       Navigator.of(context).pop();
     } else {
       setState(() => _error = "Couldn't open the browser.");
-    }
-  }
-
-  Future<void> _startUpdate() async {
-    if (_isWindowsUi) return _openUpdatesPage();
-    setState(() {
-      _busy = true;
-      _progress = 0;
-      _error = null;
-    });
-    try {
-      final file = await widget.service.downloadApk(
-        widget.info.apkUrl,
-        expectedSize: widget.info.apkSize,
-        onProgress: (p) {
-          if (mounted) setState(() => _progress = p);
-        },
-      );
-      if (!mounted) return;
-      setState(() => _progress = 1);
-      final ok = await widget.service.installApk(file);
-      if (!mounted) return;
-      if (ok) {
-        Navigator.of(context).pop(); // installer launched — close the dialog
-      } else {
-        setState(() {
-          _busy = false;
-          _error = context.l10n.couldnTOpenInstaller;
-        });
-      }
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _progress = null;
-        _error = context.l10n.downloadFailedCheckConnection;
-      });
     }
   }
 
@@ -496,154 +328,8 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    if (_isWindowsUi) return _desktopDialog(context);
-    final tv = _isTv;
-    return _TvDialogFocus(
-      enabled: tv,
-      builder: (nodes) => _buildDialog(context, tv, nodes),
-    );
-  }
-
-  Widget _buildDialog(BuildContext context, bool tv, _DialogNodes nodes) {
-    final notes = widget.info.notes;
-    return Dialog(
-      backgroundColor: AppColors.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.system_update_rounded,
-                  color: AppColors.accent,
-                  size: 26,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    widget.info.isPrerelease
-                        ? context.l10n.betaUpdateAvailable
-                        : context.l10n.updateAvailable,
-                    style: AppText.title,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Version ${widget.info.version}',
-              style: AppText.caption.copyWith(color: AppColors.accent),
-            ),
-            const SizedBox(height: 14),
-            if (notes.isNotEmpty) ...[
-              Text(context.l10n.whatSNew, style: AppText.caption),
-              const SizedBox(height: 6),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 220),
-                child: SingleChildScrollView(child: _ReleaseNotes(notes)),
-              ),
-              const SizedBox(height: 14),
-            ],
-            if (_progress != null) ...[
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: _progress,
-                  minHeight: 6,
-                  backgroundColor: AppColors.surface2,
-                  color: AppColors.accent,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                _progress! >= 1
-                    ? context.l10n.startingInstaller
-                    : context.l10n.downloadingPercent(
-                        (_progress! * 100).round(),
-                      ),
-                style: AppText.caption,
-              ),
-              const SizedBox(height: 8),
-            ],
-            if (_error != null) ...[
-              Text(
-                _error!,
-                style: AppText.caption.copyWith(color: AppColors.accent),
-              ),
-              const SizedBox(height: 8),
-            ],
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: Wrap(
-                spacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (!_busy)
-                    _tvButton(
-                      tv: tv,
-                      node: nodes.tertiary,
-                      onTap: _skip,
-                      child: TextButton(
-                        onPressed: _skip,
-                        child: Text(
-                          context.l10n.skip,
-                          style: AppText.button.copyWith(
-                            color: AppColors.textTertiary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (!_busy)
-                    _tvButton(
-                      tv: tv,
-                      node: nodes.secondary,
-                      // Later is the safe default: OK on open never installs
-                      // and never skips a version for good.
-                      autofocus: true,
-                      onTap: _later,
-                      child: TextButton(
-                        onPressed: _later,
-                        child: Text(
-                          context.l10n.later,
-                          style: AppText.button.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  _tvButton(
-                    tv: tv,
-                    node: nodes.primary,
-                    onTap: () {
-                      if (!_busy) _startUpdate();
-                    },
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.accent,
-                      ),
-                      onPressed: _busy ? null : _startUpdate,
-                      child: Text(
-                        _error != null
-                            ? context.l10n.retry
-                            : context.l10n.update,
-                        style: AppText.button.copyWith(color: Colors.white),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  @override
+  Widget build(BuildContext context) => _desktopDialog(context);
 }
 
 /// Renders GitHub release notes (markdown) as clean styled text — no markdown

@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../../core/desktop/desktop_window.dart';
@@ -54,7 +52,7 @@ class _ProfileLaunchGateState extends State<ProfileLaunchGate> {
   int _checkGeneration = 0;
 
   // Windows (acct-11): Ctrl+L, idle time and Windows locking relock the
-  // active profile. start() is a no-op on phone and TV.
+  // active profile.
   late final DesktopProfileRelock _relock = DesktopProfileRelock(
     onLockRequested: _relockActiveProfile,
   );
@@ -175,13 +173,8 @@ class _ProfileLaunchGateState extends State<ProfileLaunchGate> {
     // profile still reaches the picker below, so its lock is enforced. Only
     // trust the count once this account's profiles have loaded: right after
     // a first sign-in the list can still be the phone's single local one.
-    // Phone/TV skip the picker for a single profile; Windows honours "Ask on
-    // launch" whatever the profile count.
-    final onlyOne =
-        defaultTargetPlatform != TargetPlatform.windows &&
-        store.isLoadedForCurrentUser &&
-        store.profiles.length == 1;
-    if (checkLaunchPreference && store.askOnLaunch && !onlyOne) {
+    // Windows honours "Ask on launch" whatever the profile count.
+    if (checkLaunchPreference && store.askOnLaunch) {
       _pickerShown = true;
       if (mounted) _showPicker();
       return;
@@ -232,8 +225,7 @@ class _ProfileLaunchGateState extends State<ProfileLaunchGate> {
     }
   }
 
-  /// Shows the launch picker. Windows uses a plain page route with a 300ms
-  /// close; phone/TV use the fade [ProfilePickerRoute].
+  /// Shows the launch picker in a plain page route with a 300ms close.
   Future<void> _showPicker() async {
     Widget picker(BuildContext pickerContext) => PopScope(
       canPop: false,
@@ -243,13 +235,7 @@ class _ProfileLaunchGateState extends State<ProfileLaunchGate> {
         onSelected: () => _popPicker(pickerContext),
       ),
     );
-    final ModalRoute<void> route =
-        defaultTargetPlatform == TargetPlatform.windows
-        ? _WindowsProfilePickerRoute(builder: picker)
-        : ProfilePickerRoute(
-            reduceMotion: MediaQuery.disableAnimationsOf(context),
-            builder: picker,
-          );
+    final ModalRoute<void> route = _WindowsProfilePickerRoute(builder: picker);
     await Navigator.of(context).push<void>(route);
     await route.completed;
     if (!mounted) return;

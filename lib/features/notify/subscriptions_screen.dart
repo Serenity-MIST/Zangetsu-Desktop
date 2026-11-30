@@ -1,19 +1,16 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../core/ui/app_dialog.dart';
 import '../../core/ui/settings_widgets.dart';
 
 import '../../core/announce/announcement.dart';
-import '../../core/app_mode.dart';
 import '../../core/di/injector.dart';
 import '../../core/mode/content_mode.dart';
 import '../../core/notify/cs_notify.dart';
 import '../../core/notify/new_episode_inbox.dart';
 import '../../core/notify/notification_router.dart';
-import '../../core/repository/catalogue_repository.dart';
 import '../../core/notify/subscription_checker.dart';
 import '../../core/notify/subscription_store.dart';
 import '../../core/theme/app_colors.dart';
@@ -21,9 +18,6 @@ import '../../core/theme/app_text.dart';
 import '../../core/ui/states.dart';
 import '../announce/announcement_sheet.dart';
 import '../detail/detail_screen.dart';
-import '../sources/providers_hub_screen.dart';
-import '../sources/sources_desktop_kit.dart' show DesktopProviderScope;
-import 'subscriptions_screen_tv.dart';
 import '../../l10n/l10n.dart';
 
 /// The Notifications screen: developer announcements (history) on top, then the
@@ -40,10 +34,6 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
   SubscriptionStore get _store => sl<SubscriptionStore>();
   AnnouncementStore get _announcements => sl<AnnouncementStore>();
 
-  /// Windows shows the in-app "New episodes" inbox on this page (track-1);
-  /// phone keeps today's page.
-  bool get _showInbox => defaultTargetPlatform == TargetPlatform.windows;
-
   /// Ids hidden from the list right now. A swiped Dismissible has to leave the
   /// tree on the very next frame, but the store write below is async, so the row
   /// is hidden here first.
@@ -55,7 +45,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     // Viewing the list clears the "new announcement" badge.
     _announcements.markAllSeen();
     // The checker can add entries while this page is open (timer, focus).
-    if (_showInbox) NewEpisodeInbox.changes.addListener(_onInboxChanged);
+    NewEpisodeInbox.changes.addListener(_onInboxChanged);
   }
 
   /// shell-9: whether this page was on screen at the last dependency check.
@@ -83,7 +73,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
   /// the page, which clears the bell badge. Marking on leave (not on open)
   /// keeps the unread dots visible while the list is being read.
   void _markViewedInboxRead() {
-    if (_showInbox) unawaited(NewEpisodeInbox.markAllRead());
+    unawaited(NewEpisodeInbox.markAllRead());
   }
 
   @override
@@ -100,7 +90,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
 
   Future<void> _openDetail(Subscription s) async {
     // Opening the show means its new episodes were seen.
-    if (_showInbox) await markInboxShowRead(s.sourceId, s.url);
+    await markInboxShowRead(s.sourceId, s.url);
     if (!mounted) return;
     await Navigator.of(context).push(
       // Typed by the subscription's real mode: a manga opens as a manga
@@ -197,7 +187,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     setState(() {});
     // Windows has no CS worker, so the sweep above is the whole answer:
     // say so when nothing new turned up instead of going quiet.
-    if (_showInbox && found == 0) {
+    if (found == 0) {
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(
         SnackBar(content: Text(context.l10n.noNewEpisodes)),
@@ -214,47 +204,16 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
   String _sourceIdLabel(String sourceId) =>
       sourceId.startsWith('cs:') ? sourceId.substring(3) : sourceId;
 
-  /// True when the source this show belongs to isn't installed on this phone
-  /// (a show restored from the account onto a fresh install, say). Its alerts
-  /// can't run until the source is added.
-  ///
-  /// Not on Windows: its CloudStream / Aniyomi / Mihon registries fill in
-  /// lazily, so a valid source could look missing; a tap there keeps opening
-  /// the show.
-  bool _sourceMissing(Subscription s) =>
-      defaultTargetPlatform != TargetPlatform.windows &&
-      sl.isRegistered<CatalogueRepository>() &&
-      !sl<CatalogueRepository>().hasSource(s.sourceId);
-
-  String _installHint(Subscription s) => s.sourceName != null
-      ? context.l10n.installSourceForAlerts(s.sourceName!)
-      : context.l10n.installShowSourceForAlerts;
-
-  /// Without its source the show can't be opened, so a tap goes to where
-  /// sources are added; coming back re-checks.
-  Future<void> _openSources() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        // Keeps the Windows settings look; passes straight through elsewhere.
-        builder: (_) => const DesktopProviderScope(child: ProvidersHubScreen()),
-      ),
-    );
-    if (mounted) setState(() {});
-  }
-
   @override
   Widget build(BuildContext context) {
-    if (sl<AppMode>().isTv) return const SubscriptionsScreenTv();
     final subs = _store.all();
     // Rows being deleted are hidden at once (see [_hidden]).
     final announcements = [
       for (final a in _announcements.all())
         if (!_hidden.contains(a.id)) a,
     ];
-    // Windows inbox of new episodes/chapters, newest first (empty elsewhere).
-    final inbox = _showInbox
-        ? NewEpisodeInbox.entries
-        : const <NewEpisodeEntry>[];
+    // Windows inbox of new episodes/chapters, newest first.
+    final inbox = NewEpisodeInbox.entries;
     final hasUnread = inbox.any((e) => !e.read);
     final empty = subs.isEmpty && announcements.isEmpty && inbox.isEmpty;
     return Scaffold(
@@ -494,9 +453,10 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
   );
 
   Widget _subscriptionTile(Subscription s) {
-    final missing = _sourceMissing(s);
+    // The "source missing" hint never applied on Windows (sources register
+    // lazily there), so a tap always opens the show.
     return ListTile(
-      onTap: missing ? _openSources : () => _openDetail(s),
+      onTap: () => _openDetail(s),
       leading: ClipRRect(
         borderRadius: BorderRadius.circular(6),
         child: SizedBox(
@@ -525,14 +485,6 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(_sourceLabel(s), style: AppText.caption),
-          if (missing)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(
-                _installHint(s),
-                style: AppText.caption.copyWith(color: AppColors.accent),
-              ),
-            ),
         ],
       ),
       trailing: IconButton(

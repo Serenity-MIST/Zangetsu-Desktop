@@ -60,14 +60,12 @@ String searchMediaQuery(MediaKind kind, {bool novelFormat = false}) {
 /// byte-identical to the pre-manga text apart from the totals/airing fields.
 String mediaListCollectionQuery(MediaKind kind) {
   final formatField = kind == MediaKind.manga ? ' format' : '';
-  // Windows: airingAt + endDate (with the `status` every read selects) date
-  // the latest release, so the desktop "New from your list" row can tell a
-  // fresh episode from an old one. Phone and TV keep upstream's query.
+  // airingAt + endDate (with the `status` every read selects) date the latest
+  // release, so the desktop "New from your list" row can tell a fresh episode
+  // from an old one.
   final airingField = kind == MediaKind.manga
       ? ''
-      : defaultTargetPlatform == TargetPlatform.windows
-      ? ' nextAiringEpisode{episode airingAt} endDate{year month day}'
-      : ' nextAiringEpisode{episode}';
+      : ' nextAiringEpisode{episode airingAt} endDate{year month day}';
   return 'query(\$u:String){ MediaListCollection(userName:\$u, type:${_anilistType(kind)}){ '
       'lists { status entries { status progress score(format:POINT_10) '
       'updatedAt private customLists(asArray:true) '

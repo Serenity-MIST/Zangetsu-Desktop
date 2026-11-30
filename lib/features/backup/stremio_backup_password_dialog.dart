@@ -1,8 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../core/app_mode.dart';
-import '../../core/di/injector.dart';
-import '../../core/tv/tv_text_field.dart';
 import '../../core/ui/app_dialog.dart';
 import '../../l10n/l10n.dart';
 
@@ -39,16 +36,7 @@ class _StremioBackupPasswordDialogState
       labelText: label,
       errorText: controller == _password ? _error : null,
     );
-    if (sl.isRegistered<AppMode>() && sl<AppMode>().isTv) {
-      return TvTextField(
-        controller: controller,
-        decoration: decoration,
-        obscureText: true,
-        autocorrect: false,
-        enableSuggestions: false,
-        onSubmitted: (_) => _submit(),
-      );
-    }
+    // Windows is never in TV mode, so the plain TextField is always used.
     return TextField(
       controller: controller,
       decoration: decoration,

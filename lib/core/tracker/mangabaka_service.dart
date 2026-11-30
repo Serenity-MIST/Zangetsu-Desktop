@@ -16,7 +16,6 @@ import '../logging/app_logger.dart';
 import '../models/media_item.dart';
 import '../models/provider_info.dart';
 import '../models/watch_status.dart';
-import '../platform/apple_tv.dart';
 import 'tracker.dart';
 // track-2: reports write results to the tracker sync outbox.
 import 'tracker_sync_queue.dart' show TrackerWriteScope;
@@ -48,8 +47,6 @@ class MangaBakaService extends ChangeNotifier implements Tracker {
     this.authorizationLauncher,
     this.externalBrowserLauncher,
   }) {
-    // app_links has no tvOS impl; TV connects trackers via phone QR pairing.
-    if (isAppleTv) return;
     _linkSub = _appLinks.uriLinkStream.listen(_onLink, onError: (_) {});
     _appLinks
         .getInitialLink()

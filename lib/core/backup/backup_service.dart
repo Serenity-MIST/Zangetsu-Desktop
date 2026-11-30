@@ -77,11 +77,9 @@ class BackupService {
     return wrapPayload(
       out,
       createdAtIso: _now().toUtc().toIso8601String(),
-      // Windows records the device type so a restore can tell a PC backup
-      // from a phone one; phone and TV backups keep their upstream shape.
-      device: defaultTargetPlatform == TargetPlatform.windows
-          ? kBackupDeviceWindows
-          : null,
+      // Records the device type so a restore can tell a PC backup from a
+      // phone one. This app only runs on Windows, so it is always set.
+      device: kBackupDeviceWindows,
     );
   }
 

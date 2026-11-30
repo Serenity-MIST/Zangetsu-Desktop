@@ -198,9 +198,7 @@ void rememberKlipyLargeAvatarUrl(String avatarUrl, String largeUrl) {
     _klipyLargeAvatarUrls.remove(_klipyLargeAvatarUrls.keys.first);
   }
   _klipyLargeAvatarUrls[avatarUrl] = largeUrl;
-  if (defaultTargetPlatform == TargetPlatform.windows) {
-    unawaited(_saveKlipyLargeAvatarUrl(avatarUrl, largeUrl));
-  }
+  unawaited(_saveKlipyLargeAvatarUrl(avatarUrl, largeUrl));
 }
 
 /// Clears the URLs remembered by [rememberKlipyLargeAvatarUrl] (tests only).
@@ -221,10 +219,9 @@ final ValueNotifier<int> klipyAvatarSizesRevision = ValueNotifier<int>(0);
 Future<void>? _klipyAvatarSizesOpening;
 
 /// Windows: opens [klipyAvatarSizesBoxName] once (later calls share the
-/// first attempt). Does nothing on phone/TV. A failure (no Hive set up, a
-/// locked file) leaves the in-memory lookups working as before.
+/// first attempt). A failure (no Hive set up, a locked file) leaves the
+/// in-memory lookups working as before.
 Future<void> ensureKlipyAvatarSizesLoaded() {
-  if (defaultTargetPlatform != TargetPlatform.windows) return Future.value();
   // The desktop prefs box is open once Hive is set up at start-up. Before
   // that (and in tests without Hive) opening a box would only fail, so try
   // again on a later call instead.
@@ -292,11 +289,10 @@ final RegExp _klipySmallSizeToken = RegExp(r'([/_.-])sm(?=[/_.-])');
 /// KLIPY response seen this session (a search, or a saved slug resolved
 /// through the KLIPY API), then from such a response seen on an earlier run
 /// (the local [klipyAvatarSizesBoxName] box), then by swapping the 'sm' size
-/// token in the URL when the layout carries one. Returns [url] itself on
-/// phone/TV, for non-KLIPY URLs, or when no larger rendition can be found;
-/// callers fall back to [url] if the larger file fails to load.
+/// token in the URL when the layout carries one. Returns [url] itself for
+/// non-KLIPY URLs, or when no larger rendition can be found; callers fall
+/// back to [url] if the larger file fails to load.
 String klipyAvatarDisplayUrl(String url) {
-  if (defaultTargetPlatform != TargetPlatform.windows) return url;
   if (!isKlipyAvatarMediaUrl(url)) return url;
   final known = _klipyLargeAvatarUrls[url] ?? _savedKlipyLargeAvatarUrl(url);
   if (known != null) return known;

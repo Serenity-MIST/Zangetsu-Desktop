@@ -1,130 +1,52 @@
 import 'dart:async';
-import 'dart:io';
-
-import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../desktop/desktop_native.dart';
 import '../desktop/desktop_prefs.dart';
 import 'notification_router.dart';
 import '../../l10n/l10n.dart';
 
-/// Thin wrapper over flutter_local_notifications.
+/// Windows notifications for the app.
 ///
-/// Two different jobs, with two different platform stories:
-///
-///   • "New episode" alerts stay ANDROID-ONLY. They depend on the app waking
-///     itself to check what aired, and iOS background refresh is a suggestion
-///     the system is free to ignore — an alert that fires whenever iOS feels
-///     like it is worse than none. Windows is the other exception: the app
-///     checks while it is open and raises its own notification through
-///     DesktopNative (the runner's tray balloon, shown as a toast).
-///   • Push broadcasts ([showMessage]) work on iOS too: APNs does the waking,
-///     so none of the above applies.
+/// "New episode" alerts: the app checks while it is open and raises its own
+/// notification through DesktopNative (the runner's tray balloon, shown as a
+/// toast). Clicking one restores the window and opens the announced title.
+/// Source-update and push-broadcast notifications were phone-only and are
+/// no-ops on Windows; their methods stay so callers need no changes.
 class NotificationService {
   NotificationService._();
   static final NotificationService instance = NotificationService._();
 
-  final FlutterLocalNotificationsPlugin _plugin =
-      FlutterLocalNotificationsPlugin();
-  final Dio _dio = Dio();
-  // Native (CS worker) notification taps come over this channel.
-  static const MethodChannel _notifChannel = MethodChannel(
-    'zangetsu/notifications',
-  );
   bool _inited = false;
 
-  /// Windows: clicks on our notifications (from DesktopNative). Kept so the
-  /// listener is installed once.
+  /// Clicks on our notifications (from DesktopNative). Kept so the listener is
+  /// installed once.
   StreamSubscription<String?>? _desktopClicks;
 
-  /// Windows desktop UI (alerts go through DesktopNative and the inbox).
-  static bool get _windows => defaultTargetPlatform == TargetPlatform.windows;
+  /// Windows always shows new-episode alerts itself: the in-app inbox always,
+  /// plus a Windows notification when the setting is on.
+  Future<bool> get canShowAlerts async => true;
 
-  Future<bool> get canShowAlerts async {
-    // Windows shows new-episode alerts itself (track-1): the in-app inbox
-    // always, plus a Windows notification when the setting is on.
-    // Gated on the target platform, not the host OS, so tests that pretend
-    // to be a phone on a Windows host keep the phone behaviour.
-    if (_windows) return true;
-    if (!Platform.isAndroid) return false;
-    return await _plugin
-            .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin
-            >()
-            ?.areNotificationsEnabled() ??
-        false;
-  }
-
+  /// Install the DesktopNative click listener (once).
   Future<void> init() async {
     if (_inited) return;
-    if (Platform.isWindows) {
-      // Windows notifications come from the native runner (DesktopNative);
-      // a click restores the window and opens the title it announced.
-      _desktopClicks ??= DesktopNative.notificationClicks.listen(
-        (payload) => openShowFromNotification(payload),
-      );
-      _inited = true;
-      return;
-    }
-    if (!(Platform.isAndroid || Platform.isIOS)) return;
-    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
-    // PushService owns the runtime permission request, so local notifications
-    // do not request the same Android permission a second time.
-    const darwin = DarwinInitializationSettings(
-      requestAlertPermission: false,
-      requestBadgePermission: false,
-      requestSoundPermission: false,
-    );
-    const settings = InitializationSettings(android: android, iOS: darwin);
-    await _plugin.initialize(
-      settings,
-      onDidReceiveNotificationResponse: (r) =>
-          openShowFromNotification(r.payload),
+    // Windows notifications come from the native runner (DesktopNative);
+    // a click restores the window and opens the title it announced.
+    _desktopClicks ??= DesktopNative.notificationClicks.listen(
+      (payload) => openShowFromNotification(payload),
     );
     _inited = true;
   }
 
-  /// Wire notification taps and open the show if the app was launched by one.
-  /// Call once the navigator is ready. Handles both notification kinds:
-  ///   • Flutter-plugin (JS): init callback for live taps, launch-details here.
-  ///   • Native worker (CS): the zangetsu/notifications channel — openShow for
-  ///     live taps (onNewIntent), getInitialNotification for cold/back launch.
+  /// Wire notification clicks. Call once the navigator is ready. Windows only
+  /// needs its click listener, which [init] installs.
   Future<void> handleLaunch() async {
-    // The native half below is the Android CloudStream worker's channel; there
-    // is no iOS equivalent, so iOS has nothing to handle here yet.
-    // Windows only needs its click listener, which init installs.
-    if (Platform.isWindows) {
-      await init();
-      return;
-    }
-    if (!Platform.isAndroid) return;
-    if (!_inited) await init();
-    _notifChannel.setMethodCallHandler((call) async {
-      if (call.method == 'openShow') {
-        await openShowFromNotification(call.arguments as String?);
-      }
-    });
-    final d = await _plugin.getNotificationAppLaunchDetails();
-    if (d?.didNotificationLaunchApp ?? false) {
-      await openShowFromNotification(d!.notificationResponse?.payload);
-    }
-    try {
-      final native = await _notifChannel.invokeMethod<String>(
-        'getInitialNotification',
-      );
-      await openShowFromNotification(native);
-    } catch (_) {}
+    await init();
   }
 
-  /// Notify that [title] has a new episode ([episode]). [id] should be stable
-  /// per-show so repeated alerts replace rather than stack. [payload] carries
-  /// "sourceId|url" for tap handling.
-  /// [reading] picks the wording and the channel: manga and novels get their
-  /// own so they can be muted without silencing episode alerts, and so the text
-  /// doesn't call a chapter an episode.
+  /// Notify that [title] has a new episode ([episode]). [id] is kept for API
+  /// compatibility. [payload] carries "sourceId|url" for click handling.
+  /// [reading] picks the wording, so the text doesn't call a chapter an
+  /// episode.
   ///
   /// Returns true when an alert was actually raised, so the checker only
   /// records the new count when someone was told (track-6).
@@ -135,132 +57,29 @@ class NotificationService {
     String? payload,
     bool reading = false,
   }) async {
-    if (_windows) {
-      // Off in Settings > Window & system: the in-app inbox still gets it.
-      if (!DesktopPrefs.newEpisodeAlerts) return false;
-      if (!_inited) await init();
-      await DesktopNative.showNotification(
-        title: title,
-        body: reading
-            ? appL10n.chapterIsOut('$episode')
-            : appL10n.episodeIsOut('$episode'),
-        payload: payload,
-      );
-      return true;
-    }
-    if (!Platform.isAndroid) return false;
+    // Off in Settings > Window & system: the in-app inbox still gets it.
+    if (!DesktopPrefs.newEpisodeAlerts) return false;
     if (!_inited) await init();
-    final details = NotificationDetails(
-      android: AndroidNotificationDetails(
-        reading ? 'new_chapters' : 'new_episodes',
-        reading ? 'New chapters' : 'New episodes',
-        channelDescription: reading
-            ? 'Alerts when a subscribed manga or novel has a new chapter'
-            : 'Alerts when a subscribed show has a new episode available',
-        importance: Importance.high,
-        priority: Priority.high,
-      ),
-    );
-    await _plugin.show(
-      id,
-      title,
-      '${reading ? 'Chapter' : 'Episode'} $episode is out',
-      details,
+    await DesktopNative.showNotification(
+      title: title,
+      body: reading
+          ? appL10n.chapterIsOut('$episode')
+          : appL10n.episodeIsOut('$episode'),
       payload: payload,
     );
     return true;
   }
 
-  /// Stable id for the "source updates available" notification, so a later check
-  /// REPLACES the previous one instead of stacking.
-  static const int _sourceUpdatesNotifId = 90001;
+  /// Source-update notifications were Android-only; a no-op on Windows (the
+  /// badges/Update buttons live on the Sources screen).
+  Future<void> showSourceUpdates({required int count}) async {}
 
-  /// Notify that [count] installed sources have updates available. A no-op when
-  /// [count] is 0. No payload — tapping just opens the app (the badges/Update
-  /// buttons live on the Sources screen).
-  Future<void> showSourceUpdates({required int count}) async {
-    if (!Platform.isAndroid || count <= 0) return;
-    if (!_inited) await init();
-    const details = NotificationDetails(
-      android: AndroidNotificationDetails(
-        'source_updates',
-        'Source updates',
-        channelDescription:
-            'Alerts when installed sources have updates available',
-        importance: Importance.defaultImportance,
-        priority: Priority.defaultPriority,
-      ),
-    );
-    await _plugin.show(
-      _sourceUpdatesNotifId,
-      'Source updates available',
-      count == 1 ? '1 source has an update' : '$count sources have updates',
-      details,
-    );
-  }
-
-  /// Show a general announcement / push message. Used for FCM foreground
-  /// messages, which Android does not display on its own (backgrounded ones the
-  /// system draws itself, image included). [imageUrl], when set and reachable,
-  /// renders as a big-picture notification; [payload] is optional tap data.
+  /// Push broadcast notifications were Android-only; a no-op on Windows.
   Future<void> showMessage({
     required int id,
     required String title,
     required String body,
     String? imageUrl,
     String? payload,
-  }) async {
-    // iOS draws foreground pushes itself once
-    // setForegroundNotificationPresentationOptions is set (see PushService),
-    // so redrawing here would show every broadcast twice.
-    if (!Platform.isAndroid) return;
-    if (!_inited) await init();
-    StyleInformation? style;
-    if (imageUrl != null && imageUrl.isNotEmpty) {
-      final picture = await _downloadBitmap(imageUrl);
-      if (picture != null) {
-        style = BigPictureStyleInformation(
-          picture,
-          contentTitle: title,
-          summaryText: body,
-          hideExpandedLargeIcon: true,
-        );
-      }
-    }
-    final details = NotificationDetails(
-      android: AndroidNotificationDetails(
-        'announcements',
-        'Announcements',
-        channelDescription: 'News and updates from Zangetsu',
-        importance: Importance.high,
-        priority: Priority.high,
-        styleInformation: style,
-      ),
-    );
-    await _plugin.show(id, title, body, details, payload: payload);
-  }
-
-  /// Download a remote image into a temp file for a big-picture notification.
-  /// Returns null on any failure so the notification still shows as text.
-  Future<FilePathAndroidBitmap?> _downloadBitmap(String url) async {
-    try {
-      final res = await _dio.get<List<int>>(
-        url,
-        options: Options(
-          responseType: ResponseType.bytes,
-          receiveTimeout: const Duration(seconds: 10),
-          sendTimeout: const Duration(seconds: 10),
-        ),
-      );
-      final bytes = res.data;
-      if (bytes == null || bytes.isEmpty) return null;
-      final file = File(
-        '${Directory.systemTemp.path}/notif_${url.hashCode}.img',
-      );
-      await file.writeAsBytes(bytes);
-      return FilePathAndroidBitmap(file.path);
-    } catch (_) {
-      return null;
-    }
-  }
+  }) async {}
 }

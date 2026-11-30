@@ -1,17 +1,12 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:watch_app/core/hive/safe_box.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_config.dart';
-import '../../core/app_mode.dart';
-import '../../core/di/injector.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
-import '../../core/tv/tv_alert_dialog.dart' show TvFocusClaim;
 import '../../core/ui/desktop_settings_surface.dart' show GraphiteSettingsColors;
-import '../../core/tv/tv_list_focusable.dart';
 
 const _telegramUrl = 'https://t.me/ZangetsuStream';
 const _discordUrl = kDiscordInviteUrl;
@@ -40,25 +35,13 @@ Future<void> maybeShowCommunitySheet(BuildContext context) async {
 
 /// Show the community sheet directly (bypasses the seen-flag) — e.g. a future
 /// "Community" entry in Settings could reuse this.
+///
+/// Windows: a centred graphite dialog (Esc / click outside / X close it).
 Future<void> showCommunitySheet(BuildContext context) {
-  // Windows: a centred graphite dialog (Esc / click outside / X close it)
-  // instead of a phone bottom sheet. Same content and links.
-  if (defaultTargetPlatform == TargetPlatform.windows) {
-    return showDialog<void>(
-      context: context,
-      useRootNavigator: true,
-      barrierColor: Colors.black.withValues(alpha: 0.6),
-      builder: (_) => const _CommunitySheet(desktop: true),
-    );
-  }
-  return showModalBottomSheet<void>(
+  return showDialog<void>(
     context: context,
-    backgroundColor: AppColors.surface,
-    isScrollControlled: true,
     useRootNavigator: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
+    barrierColor: Colors.black.withValues(alpha: 0.6),
     builder: (_) => const _CommunitySheet(),
   );
 }
@@ -69,28 +52,10 @@ Future<void> showCommunitySheet(BuildContext context) {
 Color get _kDesktopSurface => GraphiteSettingsColors.dialog;
 Color get _kDesktopEdge => GraphiteSettingsColors.dialogEdge;
 
-class _CommunitySheet extends StatefulWidget {
-  const _CommunitySheet({this.desktop = false});
-
-  /// Windows dialog presentation: no grab handle, a close button and
-  /// desktop-sized buttons.
-  final bool desktop;
-
-  @override
-  State<_CommunitySheet> createState() => _CommunitySheetState();
-}
-
-class _CommunitySheetState extends State<_CommunitySheet> {
-  final FocusNode _firstNode = FocusNode(debugLabel: 'community-telegram');
-
-  /// Windows dialog presentation; see [_CommunitySheet.desktop].
-  bool get desktop => widget.desktop;
-
-  @override
-  void dispose() {
-    _firstNode.dispose();
-    super.dispose();
-  }
+/// Windows dialog presentation: no grab handle, a close button and
+/// desktop-sized buttons.
+class _CommunitySheet extends StatelessWidget {
+  const _CommunitySheet();
 
   Future<void> _open(String url) async {
     final uri = Uri.tryParse(url);
@@ -102,99 +67,9 @@ class _CommunitySheetState extends State<_CommunitySheet> {
     }
   }
 
+  /// Bounded centred card with a header close button.
   @override
   Widget build(BuildContext context) {
-    if (desktop) return _desktopDialog(context);
-    final isTv = sl<AppMode>().isTv;
-    final sheet = SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 18),
-                decoration: BoxDecoration(
-                  color: AppColors.hairline,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(9),
-                  decoration: BoxDecoration(
-                    color: AppColors.accent.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    Icons.groups_rounded,
-                    color: AppColors.accent,
-                    size: 24,
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Text(
-                    'Join the Zangetsu community',
-                    style: AppText.headline.copyWith(
-                      color: AppColors.textPrimary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Updates, requests, and help — come say hi.',
-              style: AppText.body.copyWith(
-                color: AppColors.textSecondary,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 22),
-            _linkButton(
-              context,
-              icon: Icons.send_rounded,
-              label: 'Telegram  ·  @ZangetsuStream',
-              color: const Color(0xFF229ED9),
-              url: _telegramUrl,
-              autofocus: isTv, // first button gets D-pad focus on TV
-              isTv: isTv,
-            ),
-            const SizedBox(height: 12),
-            _linkButton(
-              context,
-              icon: Icons.forum_rounded,
-              label: 'Discord',
-              color: const Color(0xFF5865F2),
-              url: _discordUrl,
-              autofocus: false,
-              isTv: isTv,
-            ),
-            const SizedBox(height: 6),
-            Center(child: _laterButton(context, isTv: isTv)),
-          ],
-        ),
-      ),
-    );
-    if (!isTv) return sheet;
-    // Home behind the sheet can mount autofocused rows late; keep the D-pad
-    // here so "Maybe later" stays reachable.
-    return TvFocusClaim(targets: [_firstNode], child: sheet);
-  }
-
-  /// Windows: bounded centred card with a header close button. The links and
-  /// "Maybe later" behave exactly as on phone.
-  Widget _desktopDialog(BuildContext context) {
     return Dialog(
       backgroundColor: _kDesktopSurface,
       surfaceTintColor: Colors.transparent,
@@ -271,9 +146,6 @@ class _CommunitySheetState extends State<_CommunitySheet> {
                       label: 'Telegram  ·  @ZangetsuStream',
                       color: const Color(0xFF229ED9),
                       url: _telegramUrl,
-                      autofocus: false,
-                      isTv: false,
-                      desktop: true,
                     ),
                     const SizedBox(height: 10),
                     _linkButton(
@@ -282,14 +154,11 @@ class _CommunitySheetState extends State<_CommunitySheet> {
                       label: 'Discord',
                       color: const Color(0xFF5865F2),
                       url: _discordUrl,
-                      autofocus: false,
-                      isTv: false,
-                      desktop: true,
                     ),
                     const SizedBox(height: 12),
                     Align(
                       alignment: AlignmentDirectional.centerEnd,
-                      child: _laterButton(context, isTv: false),
+                      child: _laterButton(context),
                     ),
                   ],
                 ),
@@ -301,57 +170,39 @@ class _CommunitySheetState extends State<_CommunitySheet> {
     );
   }
 
+  /// Desktop-height link button with the settings corner radius.
   Widget _linkButton(
     BuildContext context, {
     required IconData icon,
     required String label,
     required Color color,
     required String url,
-    required bool autofocus,
-    required bool isTv,
-    bool desktop = false,
   }) {
-    void go() {
-      Navigator.of(context).pop();
-      _open(url);
-    }
-
-    final button = FilledButton.icon(
+    return FilledButton.icon(
       style: FilledButton.styleFrom(
         backgroundColor: color,
         foregroundColor: Colors.white,
-        // Windows: desktop-height button with the settings corner radius.
-        minimumSize: Size.fromHeight(desktop ? 44 : 50),
+        minimumSize: const Size.fromHeight(44),
         alignment: AlignmentDirectional.centerStart,
-        shape: desktop
-            ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))
-            : null,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
-      onPressed: go,
+      onPressed: () {
+        Navigator.of(context).pop();
+        _open(url);
+      },
       icon: Icon(icon),
       label: Text(label),
     );
-    if (!isTv) return button;
-    // On TV the D-pad drives focus; TvFocusable handles OK-key activation.
-    // ExcludeFocus: one D-pad stop per button, always the one with the ring.
-    return TvListFocusable(
-      autofocus: autofocus,
-      focusNode: autofocus ? _firstNode : null,
-      onTap: go,
-      child: ExcludeFocus(child: button),
-    );
   }
 
-  Widget _laterButton(BuildContext context, {required bool isTv}) {
-    void dismiss() => Navigator.of(context).pop();
-    final button = TextButton(
-      onPressed: dismiss,
+  /// "Maybe later" just closes the dialog.
+  Widget _laterButton(BuildContext context) {
+    return TextButton(
+      onPressed: () => Navigator.of(context).pop(),
       child: Text(
         'Maybe later',
         style: AppText.body.copyWith(color: AppColors.textTertiary),
       ),
     );
-    if (!isTv) return button;
-    return TvListFocusable(onTap: dismiss, child: ExcludeFocus(child: button));
   }
 }

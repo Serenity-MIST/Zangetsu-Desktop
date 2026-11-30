@@ -13,7 +13,6 @@ import '../models/media_item.dart';
 import '../models/provider_info.dart';
 import '../models/watch_status.dart';
 import '../zmode/simkl_catalogue.dart';
-import '../platform/apple_tv.dart';
 import 'tracker.dart';
 import 'simkl_playback_session.dart';
 import 'tracker_sync_queue.dart' show TrackerWriteScope;
@@ -24,8 +23,6 @@ import 'tracker_sync_queue.dart' show TrackerWriteScope;
 /// goes to `/sync/add-to-list`, watched episodes to `/sync/history`.
 class SimklService extends ChangeNotifier implements Tracker {
   SimklService(this._dio) {
-    // app_links has no tvOS impl; TV connects trackers via phone QR pairing.
-    if (isAppleTv) return;
     _linkSub = _appLinks.uriLinkStream.listen(_onLink, onError: (_) {});
     _appLinks
         .getInitialLink()

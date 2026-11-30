@@ -1,8 +1,6 @@
 // lib/features/watch_together/ui/host_choosing_screen.dart
 import 'package:flutter/material.dart';
-import '../../../core/app_mode.dart';
 import '../../../core/di/injector.dart';
-import '../../../core/tv/tv_focusable.dart';
 import '../watch_together_controller.dart';
 import 'room_panel.dart';
 import '../../../l10n/l10n.dart';
@@ -149,7 +147,6 @@ class _HostChoosingScreenState extends State<HostChoosingScreen> {
                           icon: Icons.chat_bubble_outline_rounded,
                           label: context.l10n.chat,
                           active: _chatOpen,
-                          autofocus: true,
                           onTap: () => setState(() => _chatOpen = !_chatOpen),
                         ),
                       ),
@@ -214,7 +211,6 @@ class _ActionButton extends StatelessWidget {
     required this.onTap,
     this.active = false,
     this.destructive = false,
-    this.autofocus = false,
   });
 
   final IconData icon;
@@ -222,7 +218,6 @@ class _ActionButton extends StatelessWidget {
   final VoidCallback onTap;
   final bool active;
   final bool destructive;
-  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -265,17 +260,7 @@ class _ActionButton extends StatelessWidget {
       ),
     );
 
-    // On TV a bare GestureDetector can't take D-pad focus, so these buttons were
-    // unreachable — you couldn't navigate to them or even Leave. Wrap in
-    // TvFocusable for the remote; phones keep the plain touch handler.
-    if (sl<AppMode>().isTv) {
-      return TvFocusable(
-        onTap: onTap,
-        autofocus: autofocus,
-        scale: 1.0,
-        child: visual,
-      );
-    }
+    // Desktop uses the plain mouse handler (the TV-only D-pad wrapper is gone).
     return GestureDetector(onTap: onTap, child: visual);
   }
 }

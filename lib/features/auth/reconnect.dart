@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/boot_network.dart';
@@ -31,11 +30,9 @@ Future<bool> ensureLiveSession(BuildContext context) async {
   if (await cubit.ensureFreshSession()) return true;
   if (!context.mounted) return false;
   // Windows: no connection is not a dead session. Asking for a password would
-  // not help and would blame the account for a network problem. (The flag is
-  // only ever set on Windows; phone and TV go straight to the dialog.)
+  // not help and would blame the account for a network problem.
   if (cubit.lastRefreshWasNetworkError ||
-      (defaultTargetPlatform == TargetPlatform.windows &&
-          BootConnectivity.instance.offline.value)) {
+      BootConnectivity.instance.offline.value) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       const SnackBar(
         content: Text("You're offline. Try again once you're connected."),
@@ -403,25 +400,8 @@ Future<void> syncLibraryNow(BuildContext context) async {
   messenger
     ..clearSnackBars()
     ..showSnackBar(SnackBar(content: Text(l10n.syncingLibraryToCloud)));
-  if (defaultTargetPlatform == TargetPlatform.windows) {
-    await _syncLibraryWindows(context, messenger, userId);
-    return;
-  }
-  final result = await _pushLibrary();
-  if (!context.mounted || auth.state.user?.id != userId) return;
-  messenger
-    ..clearSnackBars()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(
-          result.failed > 0
-              ? 'Library sync incomplete. Please try again.'
-              : result.history == 0 && result.list == 0
-              ? l10n.syncLibraryAlreadySynced
-              : l10n.syncLibraryPushed(result.history, result.list),
-        ),
-      ),
-    );
+  // Windows-only app: always the Windows sync path.
+  await _syncLibraryWindows(context, messenger, userId);
 }
 
 /// Windows "Sync library": uploads watch and reading progress (manga and

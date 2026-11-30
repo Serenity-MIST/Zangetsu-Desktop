@@ -1,7 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -19,11 +17,9 @@ import '../../core/profiles/viewer_profile.dart';
 import '../../core/profiles/viewer_profile_avatar.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
-import '../../core/ui/desktop_docked_panel.dart' show desktopPanelsEnabled;
 import '../auth/auth_cubit.dart';
 import '../auth/auth_screens.dart' show ProfileAccountSection;
 import '../history/history_screen.dart';
-import '../companion/companion_settings_screen.dart';
 import '../settings/settings_screen.dart';
 import '../settings/donate_screen.dart';
 import 'desktop_profile_relock.dart';
@@ -53,10 +49,8 @@ class ViewerProfileHomeScreen extends StatelessWidget {
   void _openSettings(BuildContext context) {
     // shell-1: on Windows, let the shell open Settings (a full page over the
     // rail, one copy at a time, same as Ctrl+,). Falls back to pushing the
-    // route here when the shell has not installed its handler (and always
-    // on phones).
-    if (defaultTargetPlatform == TargetPlatform.windows &&
-        DesktopSettingsOpener.open()) {
+    // route here when the shell has not installed its handler.
+    if (DesktopSettingsOpener.open()) {
       return;
     }
     Navigator.of(context).push<void>(
@@ -70,8 +64,7 @@ class ViewerProfileHomeScreen extends StatelessWidget {
   /// the shell's in-frame History page; falls back to the pushed screen when
   /// the shell has not installed its handler.
   void _openHistory(BuildContext context) {
-    if (defaultTargetPlatform == TargetPlatform.windows &&
-        DesktopHistoryOpener.open()) {
+    if (DesktopHistoryOpener.open()) {
       return;
     }
     Navigator.of(context).push<void>(
@@ -79,34 +72,14 @@ class ViewerProfileHomeScreen extends StatelessWidget {
     );
   }
 
-  /// Opens the profile picker. Windows pushes a plain page that pops itself
-  /// after a switch, so the user stays on the Profile tab; phone/TV use the
-  /// fade [ProfilePickerRoute] and report the switch to the shell.
+  /// Opens the profile picker as a plain page that pops itself after a
+  /// switch, so the user stays on the Profile tab.
   Future<void> _openChooser(BuildContext context) async {
-    if (defaultTargetPlatform == TargetPlatform.windows) {
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) => const ViewerProfilesScreen(selectionOnly: true),
-        ),
-      );
-      return;
-    }
-    final route = ProfilePickerRoute(
-      reduceMotion: MediaQuery.disableAnimationsOf(context),
-      builder: (pickerContext) => ViewerProfilesScreen(
-        selectionOnly: true,
-        onProfilePrepared: onProfileSelected,
-        onSelected: onProfileSelected == null
-            ? null
-            : () async {
-                await WidgetsBinding.instance.endOfFrame;
-                if (pickerContext.mounted) Navigator.of(pickerContext).pop();
-              },
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => const ViewerProfilesScreen(selectionOnly: true),
       ),
     );
-    await Navigator.of(context).push<void>(route);
-    await route.completed;
-    onPickerClosed?.call();
   }
 
   /// Windows (acct-6): the signed-out Profile page's '...' menu, a compact
@@ -173,107 +146,13 @@ class ViewerProfileHomeScreen extends StatelessWidget {
                           statuses.statusOf(item) == WatchStatus.completed,
                     )
                     .length;
-          // Windows gets a layout that fills the window and never scrolls; the
-          // narrow scrolling column below is the phone layout.
-          if (defaultTargetPlatform == TargetPlatform.windows) {
-            return _desktopLayout(
-              context,
-              profile,
-              saved.length,
-              inProgress,
-              completed,
-            );
-          }
-          return Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
-              child: ListView(
-                padding: EdgeInsets.zero,
-                children: [
-                  _cover(context, profile),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 124),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 260),
-                          switchInCurve: Curves.easeOutCubic,
-                          transitionBuilder: (child, animation) =>
-                              FadeTransition(
-                                opacity: animation,
-                                child: SlideTransition(
-                                  position: Tween<Offset>(
-                                    begin: const Offset(0, 0.08),
-                                    end: Offset.zero,
-                                  ).animate(animation),
-                                  child: child,
-                                ),
-                              ),
-                          child: Column(
-                            key: ValueKey(profile.id),
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      profile.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppText.title,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  IconButton(
-                                    tooltip: 'Edit profile',
-                                    onPressed: () => openViewerProfileEditor(
-                                      context,
-                                      _profiles,
-                                      profile: profile,
-                                    ),
-                                    icon: const Icon(
-                                      Icons.edit_outlined,
-                                      size: 20,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              if (profile.isKids)
-                                Text('Kids profile', style: AppText.caption),
-                              GestureDetector(
-                                onTap: () => openViewerProfileEditor(
-                                  context,
-                                  _profiles,
-                                  profile: profile,
-                                ),
-                                child: Text(
-                                  profile.bio.isEmpty
-                                      ? 'Add a bio'
-                                      : profile.bio,
-                                  style: AppText.body.copyWith(
-                                    fontSize: 14,
-                                    color: profile.bio.isEmpty
-                                        ? AppColors.textTertiary
-                                        : AppColors.textSecondary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 26),
-                        _stats(saved.length, inProgress, completed),
-                        const SizedBox(height: 30),
-                        Divider(height: 1, color: AppColors.hairline),
-                        const SizedBox(height: 22),
-                        _featureGrid(context),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          // The Windows layout fills the window and never scrolls.
+          return _desktopLayout(
+            context,
+            profile,
+            saved.length,
+            inProgress,
+            completed,
           );
         },
       ),
@@ -289,33 +168,21 @@ class ViewerProfileHomeScreen extends StatelessWidget {
             children: [
               Text('Profile', style: AppText.title),
               const Spacer(),
-              if (desktopPanelsEnabled)
-                // Builder gives the button its own context so the Windows
-                // menu can open right below it.
-                Builder(
-                  builder: (buttonContext) => IconButton(
-                    tooltip: 'Profile menu',
-                    onPressed: () =>
-                        _openDesktopMenu(context, anchor: buttonContext),
-                    style: IconButton.styleFrom(
-                      foregroundColor: AppColors.textPrimary,
-                      backgroundColor: AppColors.surface,
-                      shape: const CircleBorder(),
-                    ),
-                    icon: const Icon(Icons.more_horiz_rounded),
-                  ),
-                )
-              else
-                IconButton(
-                  tooltip: 'Settings',
-                  onPressed: () => _openSettings(context),
+              // Builder gives the button its own context so the Windows
+              // menu can open right below it.
+              Builder(
+                builder: (buttonContext) => IconButton(
+                  tooltip: 'Profile menu',
+                  onPressed: () =>
+                      _openDesktopMenu(context, anchor: buttonContext),
                   style: IconButton.styleFrom(
                     foregroundColor: AppColors.textPrimary,
                     backgroundColor: AppColors.surface,
                     shape: const CircleBorder(),
                   ),
-                  icon: const Icon(Icons.settings_outlined),
+                  icon: const Icon(Icons.more_horiz_rounded),
                 ),
+              ),
             ],
           ),
         ),
@@ -370,7 +237,7 @@ class ViewerProfileHomeScreen extends StatelessWidget {
       return Column(
         key: const ValueKey('profile-home-desktop'),
         children: [
-          _cover(context, profile, height: coverHeight, desktop: true),
+          _cover(context, profile, height: coverHeight),
           Padding(
             padding: const EdgeInsets.fromLTRB(
               _desktopGutter,
@@ -555,8 +422,7 @@ class ViewerProfileHomeScreen extends StatelessWidget {
   Widget _cover(
     BuildContext context,
     ViewerProfile profile, {
-    double? height,
-    bool desktop = false,
+    required double height,
   }) {
     final photo = profilePhotoForFace(
       profile: profile,
@@ -567,10 +433,10 @@ class ViewerProfileHomeScreen extends StatelessWidget {
         (MediaQuery.sizeOf(context).width *
                 MediaQuery.devicePixelRatioOf(context))
             .round()
-            .clamp(1, desktop ? 2560 : 1600);
-    final gutter = desktop ? _desktopGutter : 20.0;
+            .clamp(1, 2560);
+    const gutter = _desktopGutter;
     return SizedBox(
-      height: height ?? topInset + 190,
+      height: height,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -594,9 +460,7 @@ class ViewerProfileHomeScreen extends StatelessWidget {
                     fit: BoxFit.cover,
                     // A wide, short desktop banner crops the picture; aim it a
                     // little above centre so faces stay in view.
-                    alignment: desktop
-                        ? const Alignment(0, -0.3)
-                        : Alignment.center,
+                    alignment: const Alignment(0, -0.3),
                     memCacheWidth: imageWidth,
                     fadeInDuration: const Duration(milliseconds: 240),
                     errorWidget: (_, _, _) => const SizedBox.shrink(),
@@ -661,7 +525,7 @@ class ViewerProfileHomeScreen extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
-                if (desktop) ...[
+                ...[
                   // Windows "Lock profile now" (acct-11): same as Ctrl+L;
                   // the launch gate asks the PIN again (or says to set one).
                   _coverAction(
@@ -697,22 +561,12 @@ class ViewerProfileHomeScreen extends StatelessWidget {
                     icon: Icons.favorite_outline_rounded,
                     onPressed: () => _openDonate(context),
                   ),
-                ] else
-                  IconButton(
-                    tooltip: 'Settings',
-                    onPressed: () => _openSettings(context),
-                    style: IconButton.styleFrom(
-                      foregroundColor: AppColors.textPrimary,
-                      backgroundColor: Colors.black.withValues(alpha: 0.5),
-                      shape: const CircleBorder(),
-                    ),
-                    icon: const Icon(Icons.settings_outlined),
-                  ),
+                ],
               ],
             ),
           ),
           Positioned(
-            bottom: desktop ? -_desktopAvatarOverhang : -18,
+            bottom: -_desktopAvatarOverhang,
             left: gutter,
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 260),
@@ -721,9 +575,9 @@ class ViewerProfileHomeScreen extends StatelessWidget {
                 key: ValueKey(profile.id),
                 label: '${profile.name} avatar',
                 child: Container(
-                  width: desktop ? _desktopAvatarSize : 90,
-                  height: desktop ? _desktopAvatarSize : 90,
-                  padding: EdgeInsets.all(desktop ? 4 : 3),
+                  width: _desktopAvatarSize,
+                  height: _desktopAvatarSize,
+                  padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: AppColors.bg,
@@ -733,8 +587,8 @@ class ViewerProfileHomeScreen extends StatelessWidget {
                     child: ProfileAvatarFace(
                       profile: profile,
                       photoUrl: photo,
-                      iconSize: desktop ? 48 : 38,
-                      photoDiameter: desktop ? _desktopAvatarSize - 8 : 84,
+                      iconSize: 48,
+                      photoDiameter: _desktopAvatarSize - 8,
                     ),
                   ),
                 ),
@@ -764,17 +618,9 @@ class ViewerProfileHomeScreen extends StatelessWidget {
     icon: Icon(icon),
   );
 
-  Widget _stats(int saved, int inProgress, int completed) => Row(
-    children: [
-      _stat('$saved', 'My List'),
-      _stat('$inProgress', 'In progress'),
-      _stat('$completed', 'Completed'),
-    ],
-  );
-
   /// The mascot block shown while the page has no further sections. [size] is
-  /// the picture's width and height (148 on phones, larger on desktop).
-  Widget _comingSoonCard({double size = 148}) => Center(
+  /// the picture's width and height.
+  Widget _comingSoonCard({required double size}) => Center(
     key: const ValueKey('zoro-coming-soon-section'),
     child: Column(
       mainAxisSize: MainAxisSize.min,
@@ -800,158 +646,4 @@ class ViewerProfileHomeScreen extends StatelessWidget {
       ],
     ),
   );
-
-  /// Opens the phone remote (moved here from the dock) as a pushed page with
-  /// a back button, so it polls the TV only while it is on screen.
-  void _openRemote(BuildContext context) => Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(
-      builder: (_) => const CompanionSettingsScreen(showBack: true),
-    ),
-  );
-
-  /// The profile's feature tiles, in grid order. Add a feature by adding an
-  /// entry here; the grid lays it out.
-  List<_ProfileFeature> _features(BuildContext context) => [
-    _ProfileFeature(
-      key: const ValueKey('profile-remote-entry'),
-      icon: Icons.settings_remote_rounded,
-      label: 'Remote',
-      hint: 'Control your TV with this phone',
-      onTap: () => _openRemote(context),
-    ),
-  ];
-
-  /// Spacing between feature tiles, both across and between rows.
-  static const double _featureGap = 12;
-
-  /// Narrowest a tile may get before the grid drops a column.
-  static const double _featureMinTile = 84;
-
-  /// 3 columns on phones, 4 on tablets, 5 on wide layouts, 6 on very wide.
-  static int _featureColumns(double width) {
-    if (width < 600) return 3;
-    if (width < 900) return 4;
-    return width < 1280 ? 5 : 6;
-  }
-
-  /// A non-scrolling grid inside the page's ListView. Tiles are equal width
-  /// and at least square; they grow taller (never overflow) at large text.
-  Widget _featureGrid(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final features = _features(context);
-      // Never squeeze tiles below _featureMinTile (split screen, or a
-      // window narrower than the screen).
-      final fit =
-          ((constraints.maxWidth + _featureGap) /
-                  (_featureMinTile + _featureGap))
-              .floor()
-              .clamp(1, 99);
-      final byScreen = _featureColumns(MediaQuery.sizeOf(context).width);
-      final columns = byScreen < fit ? byScreen : fit;
-      final tileWidth =
-          ((constraints.maxWidth - _featureGap * (columns - 1)) / columns)
-              .floorToDouble();
-      return Wrap(
-        spacing: _featureGap,
-        runSpacing: _featureGap,
-        children: [
-          for (final feature in features)
-            SizedBox(width: tileWidth, child: _featureTile(feature, tileWidth)),
-        ],
-      );
-    },
-  );
-
-  /// One rounded tile: icon badge over a one-line label, read by screen
-  /// readers as a single button. [size] is the tile width and minimum height.
-  Widget _featureTile(_ProfileFeature feature, double size) => Semantics(
-    container: true,
-    button: true,
-    label: feature.label,
-    hint: feature.hint,
-    child: Material(
-      color: AppColors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: AppColors.hairline),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        key: feature.key,
-        onTap: feature.onTap,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: size),
-          child: ExcludeSemantics(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      color: AppColors.accentSoft,
-                    ),
-                    child: Icon(
-                      feature.icon,
-                      size: 26,
-                      color: AppColors.accent,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  // Large text shrinks to fit the tile instead of clipping
-                  // the word.
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      feature.label,
-                      maxLines: 1,
-                      textAlign: TextAlign.center,
-                      style: AppText.button.copyWith(fontSize: 14),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-
-  Widget _stat(String value, String label) => Expanded(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(value, style: AppText.title),
-        const SizedBox(height: 3),
-        Text(label, style: AppText.caption),
-      ],
-    ),
-  );
-}
-
-/// One tile in the profile feature grid: what it shows and what tapping does.
-class _ProfileFeature {
-  const _ProfileFeature({
-    required this.key,
-    required this.icon,
-    required this.label,
-    required this.hint,
-    required this.onTap,
-  });
-
-  /// Key on the tile's InkWell, used by widget tests to find and tap it.
-  final Key key;
-  final IconData icon;
-
-  /// Short title under the icon, also the semantics label.
-  final String label;
-
-  /// Screen-reader hint describing what the feature does.
-  final String hint;
-  final VoidCallback onTap;
 }

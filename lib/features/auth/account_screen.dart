@@ -1,9 +1,6 @@
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../core/app_mode.dart';
 import '../../core/cache/app_image_cache.dart';
 import '../../core/di/injector.dart';
 import '../../core/profiles/viewer_profile.dart';
@@ -14,11 +11,9 @@ import '../../l10n/l10n.dart';
 import '../backup/backup_screen.dart';
 import 'auth_cubit.dart';
 import 'auth_screens.dart' show LoginScreen;
-import 'auth_screens_tv.dart' show LoginScreenTv;
-import 'pair_tv_screen.dart';
 import 'reconnect.dart';
 
-/// Sign-in, cloud backup and TV pairing for the Zangetsu account.
+/// Sign-in and cloud backup for the Zangetsu account.
 class AccountScreen extends StatelessWidget {
   const AccountScreen({super.key});
 
@@ -26,8 +21,6 @@ class AccountScreen extends StatelessWidget {
 
   static String statusLabel(BuildContext context, AuthState auth) =>
       auth.needsReconnect ? context.l10n.reconnectToSyncLibrary : 'Signed in';
-
-  static bool get _isTv => sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
 
   @override
   Widget build(BuildContext context) {
@@ -57,11 +50,9 @@ class AccountScreen extends StatelessWidget {
               iconAccent: true,
               title: context.l10n.signIn,
               subtitle: context.l10n.signInSubtitle,
-              autofocus: _isTv,
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) =>
-                      _isTv ? const LoginScreenTv() : const LoginScreen(),
+                  builder: (_) => const LoginScreen(),
                 ),
               ),
             ),
@@ -71,7 +62,6 @@ class AccountScreen extends StatelessWidget {
               title: context.l10n.syncLibraryToCloud,
               subtitle: context.l10n.syncLibraryToCloudSubtitle,
               subtitleMaxLines: 2,
-              autofocus: _isTv,
               trailing: const SizedBox.shrink(),
               onTap: () => syncLibraryNow(context),
             ),
@@ -84,16 +74,6 @@ class AccountScreen extends StatelessWidget {
               MaterialPageRoute<void>(builder: (_) => const BackupScreen()),
             ),
           ),
-          // Windows signs in directly, so it never offers TV pairing.
-          if (signedIn &&
-              !_isTv &&
-              defaultTargetPlatform != TargetPlatform.windows)
-            SettingsTile(
-              icon: Icons.tv_rounded,
-              title: context.l10n.pairATV,
-              subtitle: 'Sign a TV into this account with a code',
-              onTap: () => Navigator.of(context).push(PairTvScreen.route()),
-            ),
           if (signedIn)
             SettingsTile(
               icon: Icons.logout_rounded,
@@ -130,12 +110,7 @@ class _Header extends StatelessWidget {
         : defaultViewerPhoto;
     final photoUri = photoUrl == null ? null : Uri.tryParse(photoUrl);
     return Card.filled(
-      margin: EdgeInsets.fromLTRB(
-        AccountScreen._isTv ? 28 : 16,
-        0,
-        AccountScreen._isTv ? 20 : 16,
-        18,
-      ),
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 18),
       color: AppColors.surface2,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
       child: Padding(
