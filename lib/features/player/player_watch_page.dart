@@ -153,7 +153,7 @@ class PlayerWatchPage extends StatefulWidget {
 
   /// Windows only: the full player's Skip / Skip Recap button for a position,
   /// or null outside a skip interval (or with the setting off), so the
-  /// theater page honours Settings â†’ Skip intro button too.
+  /// theater page honours Settings → Skip intro button too.
   final Widget? Function(Duration position)? skipButtonFor;
 
   /// Windows only: jumps straight to the show's detail page. Null hides it.
@@ -181,7 +181,7 @@ class PlayerWatchPage extends StatefulWidget {
   final WatchPageHeader header;
   final Map<String, String>? coverHeaders;
 
-  /// A resolve is in flight (episode switch or first load). The page stays â€”
+  /// A resolve is in flight (episode switch or first load). The page stays —
   /// the spinner sits on the mini player instead of a black loader screen.
   final bool loading;
   final String? loadingStatus;
@@ -197,7 +197,7 @@ class PlayerWatchPage extends StatefulWidget {
   /// stream = still art only.
   final Stream<Uint8List?>? ambientFrameStream;
 
-  /// Off hides the glow entirely (also skips the cover-art sample below) â€”
+  /// Off hides the glow entirely (also skips the cover-art sample below) —
   /// the "Ambient player screen" setting.
   final bool ambientEnabled;
   final Stream<Duration> positionStream;
@@ -206,7 +206,7 @@ class PlayerWatchPage extends StatefulWidget {
   final bool initialPlaying;
 
   /// Last known values at handoff. The streams below don't replay, so without
-  /// these a layout switch reads 00:00 until the next tick â€” or forever when
+  /// these a layout switch reads 00:00 until the next tick — or forever when
   /// paused.
   final Duration initialPosition;
   final Duration initialDuration;

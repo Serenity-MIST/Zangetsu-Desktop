@@ -131,8 +131,8 @@ class _Choice extends StatelessWidget {
       borderRadius: BorderRadius.circular(14),
       onTap: onTap,
       child: Container(
-        // Slimmed from 9/21/4 and a 13pt caption. The layout is unchanged â€”
-        // icon over label, four across â€” it just stops eating so much of the
+        // Slimmed from 9/21/4 and a 13pt caption. The layout is unchanged —
+        // icon over label, four across — it just stops eating so much of the
         // screen while it is open.
         padding: const EdgeInsets.symmetric(vertical: 6),
         decoration: BoxDecoration(
@@ -161,7 +161,7 @@ class _Choice extends StatelessWidget {
   }
 }
 
-/// The fixed centre button. Rotates to a âœ• while the bar is open.
+/// The fixed centre button. Rotates to a ✕ while the bar is open.
 class ModeFab extends StatelessWidget {
   const ModeFab({
     super.key,
