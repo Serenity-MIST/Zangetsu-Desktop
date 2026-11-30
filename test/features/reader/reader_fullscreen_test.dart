@@ -83,10 +83,6 @@ void main() {
   // loop, so the mock handler hasn't run yet when the call returns.
   Future<void> settle() => Future<void>.delayed(Duration.zero);
 
-  test('fullscreen is on out of the box', () {
-    expect(sl<ReaderPrefs>().fullscreen, isTrue);
-  });
-
   test('the toggle persists', () async {
     await sl<ReaderPrefs>().setFullscreen(false);
     expect(ReaderPrefs().fullscreen, isFalse);

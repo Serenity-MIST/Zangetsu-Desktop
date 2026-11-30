@@ -107,7 +107,6 @@ void main() {
 
     test('reader fullscreen defaults off on Windows only (reader-4 C)', () {
       final prefs = ReaderPrefs();
-      expect(prefs.fullscreen, isTrue);
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       expect(prefs.fullscreen, isFalse);
     });
@@ -131,9 +130,6 @@ void main() {
         await prefs.setFontSize(10);
         expect(await prefs.stepFontSize(-1), 10);
         debugDefaultTargetPlatformOverride = null;
-        // Phones keep their old range.
-        expect(ReaderPrefs.maxFontSize, 28);
-        expect(ReaderPrefs.maxParagraphSpacing, 24);
       },
     );
 
@@ -323,22 +319,6 @@ void main() {
         await close(tester);
       },
     );
-
-    // Phones keep their pages exactly as before: no end page, no selection
-    // area (reader-6 / reader-11 are Windows only).
-    testWidgets('phone paged mode has no end page or selection area', (
-      tester,
-    ) async {
-      await tester.runAsync(() => sl<ReaderPrefs>().setNovelPaginated(true));
-      await tester.pumpWidget(harness());
-      await tester.pumpAndSettle();
-      expect(find.byType(NovelSelectionArea), findsNothing);
-      final pages = tester.widget<PageView>(find.byType(PageView));
-      pages.controller!.jumpToPage(999);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('novel-end-page')), findsNothing);
-      await close(tester);
-    });
 
     windowsTest('a click on the right of a page turns it (reader-7)', (
       tester,

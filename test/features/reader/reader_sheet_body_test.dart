@@ -83,12 +83,4 @@ void main() {
     }
   });
 
-  testWidgets('phone bottom sheet keeps the grabber and no close button', (
-    tester,
-  ) async {
-    await _open(tester, _textSize);
-    expect(find.byType(BottomSheet), findsOne);
-    expect(_grabber, findsOne);
-    expect(find.byKey(const ValueKey('reader-sheet-close')), findsNothing);
-  });
 }

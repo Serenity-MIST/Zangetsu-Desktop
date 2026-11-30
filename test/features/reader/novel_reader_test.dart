@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride, TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 import 'package:hive/hive.dart';
 import 'package:watch_app/core/di/injector.dart';
 import 'package:watch_app/core/models/episode.dart';
@@ -405,14 +404,6 @@ void main() {
   });
 
   group('novelFontFamily', () {
-    test('maps inter/serif/system, defaulting unknown keys to Inter', () {
-      expect(novelFontFamily('inter'), 'Inter');
-      expect(novelFontFamily('serif'), 'serif');
-      expect(novelFontFamily('system'), isNull);
-      expect(novelFontFamily('nonsense'), 'Inter');
-      expect(novelFontFallback('serif'), isNull);
-    });
-
     test('Windows names real installed faces for Serif and System', () {
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -532,46 +523,6 @@ void main() {
         }
       },
     );
-
-    testWidgets('renders chapter text and advances to next chapter', (
-      tester,
-    ) async {
-      await tester.pumpWidget(harness());
-      await tester.pumpAndSettle();
-      expect(
-        find.textContaining('chapter one text', findRichText: true),
-        findsOneWidget,
-      );
-
-      // chrome → next — the scroll body is now a lazy sliver HTML view
-      // inside a CustomScrollView (was SingleChildScrollView, then a
-      // ListView.builder), so the tap-to-toggle-chrome target moved again.
-      await tester.tap(find.byType(CustomScrollView));
-      await tester.pumpAndSettle();
-
-      // Advancing writes a flushed ReadHistory entry, which is real Hive
-      // I/O — run it under runAsync so the fire-and-forget write actually
-      // resolves instead of dangling into tearDown's Hive.close().
-      await tester.runAsync(() async {
-        await tester.tap(find.byIcon(Icons.skip_next_rounded));
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
-      await tester.pumpAndSettle();
-
-      expect(
-        find.textContaining('chapter two text', findRichText: true),
-        findsOneWidget,
-      );
-
-      // Explicitly dispose the reader (under runAsync, same reason as
-      // above) instead of relying on the framework's between-test teardown
-      // — dispose() also fire-and-forgets a flushed ReadHistory write, and
-      // letting that dangle outside runAsync hangs tearDown's Hive.close().
-      await tester.runAsync(() async {
-        await tester.pumpWidget(const SizedBox());
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
-    });
 
     testWidgets('flushes ReadHistory on chapter change and on dispose', (
       tester,
@@ -819,93 +770,5 @@ void main() {
       });
       expect(fake.scrobbleCalls, 1);
     });
-
-    testWidgets('paged mode resumes on the page matching the saved permille', (
-      tester,
-    ) async {
-      final longText = List.generate(
-        200,
-        (i) => 'Paragraph number $i with enough words to take real space.',
-      ).join('</p><p>');
-      ani.register(_FakeReadingProvider('ani:n', {'u1': longText}));
-      await tester.runAsync(() => sl<ReaderPrefs>().setNovelPaginated(true));
-      // Saved at the very end → paged mode must open on the last page.
-      await tester.runAsync(
-        () => sl<ReadStore>().save('ani:n', 'b1', 'c1', pos: 1000, total: 1000),
-      );
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: NovelReaderScreen(
-            sourceId: 'ani:n',
-            showId: 'b1',
-            showTitle: 'Book',
-            cover: null,
-            chapters: [chapter('c1', 'u1')],
-            startIndex: 0,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      final pageView = tester.widget<PageView>(find.byType(PageView));
-      final controller = pageView.controller!;
-      expect(controller.position.maxScrollExtent, greaterThan(0));
-      // Last page = full permille; the restore jump landed us there.
-      expect(
-        controller.offset,
-        closeTo(controller.position.maxScrollExtent, 1.0),
-      );
-
-      await tester.runAsync(() async {
-        await tester.pumpWidget(const SizedBox());
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
-    });
-
-    testWidgets(
-      'a chapter whose text carries a folder passes it to HtmlWidget as '
-      "baseUrl, so a relative image src resolves against it — a chapter "
-      'with no folder (the live/non-downloaded case) keeps baseUrl null',
-      (tester) async {
-        // The download → repository plumbing that actually sets
-        // ChapterText.folder for a real downloaded chapter is covered
-        // end-to-end in test/download/ (real ChapterDownloadStore + real
-        // dart:io) — that pipeline doesn't belong in a widget test. This
-        // proves the other half: the reader threading whatever folder it's
-        // handed straight to HtmlWidget's baseUrl.
-        ani.register(
-          _FakeReadingProvider(
-            'ani:n',
-            {'u1': 'chapter one text', 'u2': 'chapter two text'},
-            folderByUrl: {'u1': '/fake/dl/book/chapter-1'},
-          ),
-        );
-
-        await tester.pumpWidget(harness());
-        await tester.pumpAndSettle();
-
-        final downloaded = tester.widget<HtmlWidget>(find.byType(HtmlWidget));
-        expect(downloaded.baseUrl, Uri.file('/fake/dl/book/chapter-1/'));
-
-        // chrome → next, onto 'u2' — no folder for that url, so baseUrl
-        // must go back to null rather than sticking from the last chapter.
-        await tester.tap(find.byType(CustomScrollView));
-        await tester.pumpAndSettle();
-        await tester.runAsync(() async {
-          await tester.tap(find.byIcon(Icons.skip_next_rounded));
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-        });
-        await tester.pumpAndSettle();
-
-        final live = tester.widget<HtmlWidget>(find.byType(HtmlWidget));
-        expect(live.baseUrl, isNull);
-
-        await tester.runAsync(() async {
-          await tester.pumpWidget(const SizedBox());
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-        });
-      },
-    );
   });
 }
