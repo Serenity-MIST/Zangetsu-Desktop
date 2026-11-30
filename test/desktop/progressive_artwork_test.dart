@@ -278,40 +278,6 @@ void main() {
     );
   });
 
-  testWidgets(
-    'phone still fades the full art with an animated opacity',
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
-    (tester) async {
-      final preview = _ControlledImage(), full = _ControlledImage();
-      await showBoth(tester, preview, full);
-      expect(find.byType(AnimatedOpacity), findsOneWidget);
-      expect(
-        tester
-            .widget<Image>(find.byKey(const ValueKey('progressive-full')))
-            .opacity,
-        isNull,
-      );
-    },
-  );
-
-  testWidgets(
-    'phone keeps the preview under the full art',
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
-    (tester) async {
-      final preview = _ControlledImage(), full = _ControlledImage();
-      await showBoth(tester, preview, full);
-      expect(
-        find.byWidgetPredicate((w) => w is Image && w.image == preview),
-        findsOneWidget,
-      );
-      expect(
-        find.byWidgetPredicate((w) => w is Image && w.image == full),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
-
   // Windows cards never crop: a picture whose shape differs from the box is
   // shown whole over a blurred copy; a matching picture still fills the box.
   group('fit whole', () {

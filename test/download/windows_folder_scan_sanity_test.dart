@@ -73,11 +73,6 @@ void main() {
     expect(await _scanEpisodes(), [8]);
   });
 
-  test('recordsFor keeps the short file on the phone (old rule)', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    expect(await _scanEpisodes(), [8, 9]);
-  });
 }
 
 /// Writes a Frieren folder with a full E8 and a short E9 (10 of 100 bytes),

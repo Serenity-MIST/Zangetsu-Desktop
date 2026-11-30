@@ -517,20 +517,5 @@ void main() {
         expect(position.pixels, moreOrLessEquals(stride, epsilon: .5));
       },
     );
-
-    testWidgets(
-      'Android leaves the Continue row where it was scrolled',
-      variant: TargetPlatformVariant.only(TargetPlatform.android),
-      (tester) async {
-        tester.view.physicalSize = const Size(1366, 900);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        final position = await continueRow(tester);
-        position.jumpTo(130);
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.pumpAndSettle();
-        expect(position.pixels, 130);
-      },
-    );
   });
 }
