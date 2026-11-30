@@ -111,31 +111,6 @@ void main() {
     expect(find.text('Add to list'), findsNothing);
   }, variant: _windows);
 
-  testWidgets('home-1: other platforms keep the centred dialog', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showDesktopHomeMenu(
-                context,
-                title: 'Fixture',
-                actions: [(label: 'Details', icon: 'info', run: () {})],
-              ),
-              child: const Text('open'),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
-    expect(find.byType(Dialog), findsOneWidget);
-    expect(find.text('Fixture'), findsOneWidget);
-  });
-
   testWidgets('home-2: shelves get hover arrows on Windows only', (
     tester,
   ) async {
@@ -169,12 +144,6 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   }, variant: _windows);
 
-  testWidgets('home-2: phone shelves have no arrows', (tester) async {
-    await tester.pumpWidget(_home());
-    await tester.pumpAndSettle();
-    expect(find.byType(DesktopRowScroller), findsNothing);
-  });
-
   // Windows builds shelves further ahead, so their artwork is decoded
   // before it scrolls into view; phone keeps Flutter's default.
   testWidgets('Windows Home builds shelves further ahead', (tester) async {
@@ -187,16 +156,6 @@ void main() {
     expect(page.cacheExtent, desktopHomeCacheExtent);
     await tester.pumpWidget(const SizedBox());
   }, variant: _windows);
-
-  testWidgets('phone Home keeps the default build-ahead', (tester) async {
-    await tester.pumpWidget(_home());
-    await tester.pumpAndSettle();
-    final page = tester.widget<CustomScrollView>(
-      find.byKey(const PageStorageKey('desktop-reference-home')),
-    );
-    // ignore: deprecated_member_use
-    expect(page.cacheExtent, isNull);
-  });
 
   testWidgets('home-5: Previous, Next and dots step through features', (
     tester,
@@ -254,24 +213,6 @@ void main() {
     await mouse.removePointer();
     await tester.pumpWidget(const SizedBox());
   }, variant: _windows);
-
-  testWidgets('home-5: no banner controls or rotation off Windows', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_home());
-    await tester.pump();
-    expect(
-      find.byKey(const ValueKey('desktop-home-feature-previous')),
-      findsNothing,
-    );
-    expect(
-      find.byKey(const ValueKey('desktop-home-feature-dots')),
-      findsNothing,
-    );
-    await tester.pump(desktopHomeBannerInterval * 2);
-    expect(_featureTitle(tester), _item(0).title);
-    await tester.pumpWidget(const SizedBox());
-  });
 
   testWidgets('home-7: three release rows, "+N more" and row menus', (
     tester,

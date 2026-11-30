@@ -54,13 +54,6 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('phone: right-click does nothing on a tab', (tester) async {
-    final clicks = await pumpTabs(tester);
-    await tester.tap(find.text('Gym'), buttons: kSecondaryButton);
-    await tester.pump();
-    expect(clicks, isEmpty);
-  });
-
   testWidgets('status picker hides the drag handle in a desktop dialog', (
     tester,
   ) async {

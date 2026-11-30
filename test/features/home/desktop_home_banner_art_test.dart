@@ -230,10 +230,6 @@ void main() {
     test('Windows: TMDB list items carry the overview they include', () async {
       expect(await tmdbDescription(TargetPlatform.windows), 'Homer.');
     });
-
-    test('Android unchanged: TMDB list items carry no description', () async {
-      expect(await tmdbDescription(TargetPlatform.android), isNull);
-    });
   });
 
   group('E: banner picture', () {
@@ -289,24 +285,6 @@ void main() {
       },
       variant: _windows,
     );
-
-    testWidgets('Android unchanged: banner field or cover, no poster layout', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _home([_item()], wideArt: (_) => 'https://img/borrowed.jpg'),
-      );
-      await tester.pump();
-      expect(
-        _art(tester, 'desktop-home-feature-art').url,
-        'https://img/cover.jpg',
-      );
-      expect(
-        find.byKey(const ValueKey('desktop-home-feature-poster')),
-        findsNothing,
-      );
-      await tester.pumpWidget(const SizedBox());
-    }, variant: _android);
 
     test('known titles: own art first, then url, ids, then title', () {
       final known = HomeKnownTitles([

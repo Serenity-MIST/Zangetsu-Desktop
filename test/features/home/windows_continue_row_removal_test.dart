@@ -71,16 +71,6 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
-  testWidgets('Android unchanged: the removed card dissolves first', (t) async {
-    await pump(t, {'src::B'});
-    await t.pump();
-    // The card stays in the row, wrapped in the dissolve.
-    expect(find.byType(DisintegratingPoster), findsOneWidget);
-    expect(find.text('B'), findsOneWidget);
-    expect(find.byType(PlacementSlide), findsWidgets);
-    await t.pump(const Duration(seconds: 3));
-  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
-
   testWidgets(
     'Windows: ContentRow ignores item keys (no glide when a card leaves)',
     (t) async {

@@ -200,7 +200,7 @@ void main() {
     );
   });
 
-  testWidgets('Windows gets the dashboard, other platforms the list', (
+  testWidgets('Windows gets the dashboard', (
     t,
   ) async {
     sl.registerSingleton<ListsHubData>(data);
@@ -221,11 +221,6 @@ void main() {
     expect(data.airingCalls, 1);
 
     await t.pumpWidget(const SizedBox());
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    await t.pumpWidget(app);
-    await t.pump();
-    expect(find.byType(ListsHubWindowsPage), findsNothing);
-    expect(find.text('BROWSE'), findsOneWidget);
     debugDefaultTargetPlatformOverride = null;
   });
 

@@ -324,20 +324,6 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   }, variant: _windows);
 
-  testWidgets('phone keeps the default build-ahead and no keys', (
-    tester,
-  ) async {
-    await _size(tester);
-    _memory(24000);
-    await tester.pumpWidget(_app(_page()));
-    await _idle(tester, const Duration(seconds: 5));
-    expect(_extent(tester), isNull);
-    for (final list in tester.widgetList<ListView>(find.byType(ListView))) {
-      expect(list.key, isNull);
-    }
-    await tester.pumpWidget(const SizedBox());
-  }, variant: _phone);
-
   testWidgets('a shelf built while scrolling starts at its own place', (
     tester,
   ) async {

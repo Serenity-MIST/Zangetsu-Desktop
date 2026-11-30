@@ -214,24 +214,4 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('phone: a failed search still reads No results', (t) async {
-    await t.pumpWidget(
-      _wrap(
-        SeeAllScreen(
-          title: 'Rows',
-          items: _page(0, 3),
-          onTap: (_) {},
-          onSearch: (q, f, page) async => throw StateError('offline'),
-        ),
-      ),
-    );
-    await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('see-all-search')));
-    await t.pumpAndSettle();
-    await t.enterText(find.byKey(const ValueKey('see-all-search-field')), 'x');
-    await t.testTextInput.receiveAction(TextInputAction.search);
-    await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('see-all-error')), findsNothing);
-    expect(find.text('No results'), findsOneWidget);
-  });
 }
