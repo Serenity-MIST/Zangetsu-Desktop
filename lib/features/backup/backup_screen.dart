@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart'
-    show visibleForTesting;
 
 import '../../core/backup/auto_backup_runner.dart';
 import '../../core/backup/restore_safety.dart';
