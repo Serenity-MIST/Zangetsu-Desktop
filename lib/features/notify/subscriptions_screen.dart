@@ -8,7 +8,6 @@ import '../../core/ui/settings_widgets.dart';
 import '../../core/announce/announcement.dart';
 import '../../core/di/injector.dart';
 import '../../core/mode/content_mode.dart';
-import '../../core/notify/cs_notify.dart';
 import '../../core/notify/new_episode_inbox.dart';
 import '../../core/notify/notification_router.dart';
 import '../../core/notify/subscription_checker.dart';
@@ -112,7 +111,6 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
 
   Future<void> _remove(Subscription s) async {
     await _store.remove(s.sourceId, s.url);
-    await CsNotify.sync(_store.all()); // drop it from the native worker too
     if (mounted) setState(() {});
   }
 
@@ -182,7 +180,6 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
       SnackBar(content: Text(context.l10n.checkingForNewEpisodes)),
     );
     final found = await sl<SubscriptionChecker>().checkAll(); // JS sources
-    await CsNotify.checkNow(); // CS sources (native worker)
     if (!mounted) return;
     setState(() {});
     // Windows has no CS worker, so the sweep above is the whole answer:

@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import '../announce/announcement.dart';
 import '../mode/content_mode.dart';
-import 'cs_notify.dart';
 import 'subscription_store.dart';
 
 /// Puts every "new episode / chapter" alert into the Notifications list as well
@@ -55,15 +54,6 @@ class EpisodeAlertLog {
         when.millisecondsSinceEpoch,
       );
     } catch (_) {}
-  }
-
-  /// CloudStream shows are checked by a native background job that can run with
-  /// the app closed, so it can't write here. It queues what it found; this reads
-  /// the queue (and empties it) and records each one. Call on launch and resume.
-  Future<void> recordPendingFromNative(SubscriptionStore subs) async {
-    final raw = await CsNotify.takePendingAlerts();
-    if (raw == null || raw.isEmpty) return;
-    await recordFromJson(raw, subs);
   }
 
   /// Records the queue [raw] (`[{apiName, url, title, episode, at}]`). Anything
