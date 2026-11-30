@@ -39,7 +39,6 @@ class ListsHubScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const ListsHubWindowsPage();
 }
-}
 
 // ── Windows ──────────────────────────────────────────────────────────────
 
