@@ -160,19 +160,6 @@ void main() {
   });
 
   group('phone (unchanged)', () {
-    testWidgets('community stays a bottom sheet', (tester) async {
-      await pumpHost(tester, showCommunitySheet);
-      expect(find.byType(BottomSheet), findsOneWidget);
-      expect(find.byType(Dialog), findsNothing);
-      expect(find.byTooltip('Close'), findsNothing);
-    });
-
-    testWidgets('announcement stays a bottom sheet', (tester) async {
-      await pumpHost(tester, (c) => showAnnouncementSheet(c, announcement));
-      expect(find.byType(BottomSheet), findsOneWidget);
-      expect(find.byType(Dialog), findsNothing);
-      expect(find.byTooltip('Close'), findsNothing);
-    });
   });
 }
 

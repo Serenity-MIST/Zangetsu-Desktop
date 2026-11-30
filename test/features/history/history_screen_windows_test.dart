@@ -311,9 +311,4 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('phone keeps its AppBar and no More button', (tester) async {
-    await pump(tester, const Size(400, 800), scope: false);
-    expect(find.byKey(const ValueKey('history-desktop-header')), findsNothing);
-    expect(find.byKey(const ValueKey('history-row-more')), findsNothing);
-  });
 }

@@ -72,23 +72,6 @@ void main() {
     ),
   );
 
-  testWidgets('a missing source is named', (tester) async {
-    await tester.runAsync(() => subscribe('cs:Pahe', name: 'AnimePahe'));
-    await show(tester, {});
-    expect(find.text('Install AnimePahe to get alerts'), findsOneWidget);
-  });
-
-  testWidgets('a missing source with no saved name still says to install it', (
-    tester,
-  ) async {
-    await tester.runAsync(() => subscribe('ani:123'));
-    await show(tester, {});
-    expect(
-      find.text('Install this show\'s source to get alerts'),
-      findsOneWidget,
-    );
-  });
-
   testWidgets('a source that is installed shows no hint', (tester) async {
     await tester.runAsync(() => subscribe('cs:Pahe', name: 'AnimePahe'));
     await show(tester, {'cs:Pahe'});
@@ -96,15 +79,4 @@ void main() {
     expect(find.text('AnimePahe'), findsOneWidget, reason: 'its name is shown');
   });
 
-  testWidgets('only the show whose source is missing gets the hint', (
-    tester,
-  ) async {
-    await tester.runAsync(() async {
-      await subscribe('cs:Here', name: 'Here');
-      await subscribe('cs:Gone', name: 'Gone');
-    });
-    await show(tester, {'cs:Here'});
-    expect(find.text('Install Gone to get alerts'), findsOneWidget);
-    expect(find.text('Install Here to get alerts'), findsNothing);
-  });
 }

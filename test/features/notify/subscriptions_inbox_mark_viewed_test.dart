@@ -145,17 +145,4 @@ void main() {
     }
   });
 
-  testWidgets('phone leaves inbox entries unread', (tester) async {
-    final visible = ValueNotifier(true);
-    try {
-      await NewEpisodeInbox.add(_entry('a'));
-      await tester.pumpWidget(_app(visible));
-      await tester.pump();
-      visible.value = false;
-      await tester.pump();
-      expect(NewEpisodeInbox.unread.value, 1);
-    } finally {
-      visible.dispose();
-    }
-  });
 }

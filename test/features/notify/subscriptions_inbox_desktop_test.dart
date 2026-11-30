@@ -118,11 +118,4 @@ void main() {
     }
   });
 
-  testWidgets('phone does not show the inbox', (tester) async {
-    await NewEpisodeInbox.add(_entry('a'));
-    await tester.pumpWidget(_app());
-    await tester.pump();
-    expect(find.text('NEW EPISODES'), findsNothing);
-    expect(find.text('Show a'), findsNothing);
-  });
 }

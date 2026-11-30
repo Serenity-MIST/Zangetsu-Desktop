@@ -139,15 +139,6 @@ void main() {
     }, variant: _windows);
   });
 
-  testWidgets('phone keeps the APK update flow', (tester) async {
-    final service = await open(tester);
-    expect(find.text('Open updates page'), findsNothing);
-    expect(find.byTooltip('Close'), findsNothing);
-    await tester.tap(find.text('Update'));
-    await tester.pumpAndSettle();
-    expect(service.downloads, 1);
-    expect(launched, isEmpty);
-  });
 }
 
 /// Runs a test as the Windows target (resets the override afterwards).

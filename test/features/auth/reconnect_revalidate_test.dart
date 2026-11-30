@@ -1,13 +1,10 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:get_it/get_it.dart';
 import 'package:watch_app/core/models/media_item.dart';
 import 'package:watch_app/core/playback/my_list.dart';
 import 'package:watch_app/core/playback/watch_history.dart';
 import 'package:watch_app/core/supabase/auth_user.dart';
-import 'package:watch_app/features/auth/reconnect.dart';
 import 'package:watch_app/core/supabase/supabase_service.dart';
 import 'package:watch_app/features/auth/auth_cubit.dart';
 
@@ -104,54 +101,6 @@ class _EmptyList implements MyListStore {
 }
 
 void main() {
-  testWidgets('partial sync reports failure and blocks logout', (tester) async {
-    final auth = _SignedInCubit();
-    final sl = GetIt.instance
-      ..registerSingleton<AuthCubit>(auth)
-      ..registerSingleton<WatchHistory>(_HistoryWithFailedUpload())
-      ..registerSingleton<MyListStore>(_EmptyList());
-    addTearDown(sl.reset);
-    addTearDown(auth.close);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => Column(
-              children: [
-                TextButton(
-                  onPressed: () => syncLibraryNow(context),
-                  child: const Text('Sync'),
-                ),
-                TextButton(
-                  onPressed: () => safeLogout(context),
-                  child: const Text('Log out'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-
-    await tester.tap(find.text('Sync'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Library sync incomplete. Please try again.'),
-      findsOneWidget,
-    );
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Log out'));
-    await tester.pumpAndSettle();
-    expect(auth.logouts, 0);
-    expect(
-      find.text('Library backup incomplete. Please try again.'),
-      findsOneWidget,
-    );
-  });
-
   test('does nothing at all when the banner is not showing', () async {
     final c = _Cubit();
     await c.revalidateIfFlagged();

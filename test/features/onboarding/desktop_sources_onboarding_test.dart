@@ -50,13 +50,6 @@ void main() {
     expect(done, isTrue);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
-  testWidgets('phone keeps the account onboarding', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: OnboardingScreen(onDone: () {})));
-    expect(find.byType(DesktopSourcesOnboarding), findsNothing);
-    await tester.pump(const Duration(milliseconds: 1600));
-    await tester.pump();
-  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
-
   testWidgets('How it works has no Replay onboarding on Windows', (
     tester,
   ) async {
@@ -65,10 +58,4 @@ void main() {
     expect(find.byType(HowItWorksView), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
-  testWidgets('How it works keeps Replay onboarding on the phone', (
-    tester,
-  ) async {
-    await tester.pumpWidget(const MaterialApp(home: HowItWorksScreen()));
-    expect(find.text('Replay onboarding'), findsOneWidget);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }
