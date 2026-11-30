@@ -42,7 +42,6 @@ import '../boot_network.dart';
 import '../logging/app_logger.dart';
 import '../models/episode.dart';
 import '../models/video_source.dart';
-import '../platform/apple_tv.dart';
 import '../repository/catalogue_repository.dart';
 import '../torrent/torrent_download_service.dart';
 import '../torrent/torrent_prefs.dart';
@@ -53,7 +52,6 @@ import 'hls_downloader.dart';
 import 'hls_download_journal.dart';
 import 'download_record.dart';
 import 'download_service.dart';
-import 'external_subtitle_export.dart';
 import 'video_destination.dart';
 // Windows desktop additions: queue panel numbers, recycle-bin deletes, close
 // guard / tray registration and taskbar + notification signals.
@@ -190,7 +188,6 @@ class DownloadManager extends ChangeNotifier {
 
   /// In-memory cache of records, keyed by id (mirrors the Hive box).
   final Map<String, DownloadRecord> _records = {};
-  final Set<String> _publishingExternalSubtitles = {};
   // Live DownloadTask objects for in-session control (pause/resume/move).
   final Map<String, DownloadTask> _tasks = {};
   final Set<String> _singleConnectionIds = {};
@@ -255,12 +252,6 @@ class DownloadManager extends ChangeNotifier {
       );
       _registeredBackgroundWork = true;
       DesktopDownloadSignals.instance.attachVideos(this);
-    }
-    // background_downloader persists to Application Support, which tvOS cannot
-    // create — constructing FileDownloader there logs errors and can stall boot.
-    if (isAppleTv) {
-      _listenTorrentDownloads();
-      return;
     }
     final dl = _fileDownloader;
     dl.configureNotification(
@@ -775,18 +766,15 @@ class DownloadManager extends ChangeNotifier {
   }
 
   /// Whether [setParallel] mirrors the limit into the Android foreground
-  /// download service. Windows (desktop slots above) and tvOS have no such
+  /// download service. Windows (desktop slots above) has no such
   /// service, so the call is skipped there instead of poking a missing plugin.
   @visibleForTesting
   static bool get forwardsParallelToBackgroundService =>
-      !isAppleTv && !Platform.isWindows;
+      !Platform.isWindows;
 
   /// Apply progress/done/failed events the foreground-service isolate sends for
   /// HLS downloads (live, while the UI is alive).
   void _listenBackgroundService() {
-    // tvOS (and any host without the plugin) — touching FlutterBackgroundService
-    // throws as soon as the platform instance is read.
-    if (isAppleTv) return;
     try {
       final svc = DownloadService.instance;
       svc.on('progress').listen((d) {
@@ -848,8 +836,6 @@ class DownloadManager extends ChangeNotifier {
   /// Apply progress events from the native torrent download engine onto records
   /// (peers/speed are cached in [torrentProgress] for the UI).
   void _listenTorrentDownloads() {
-    // Android-only Method/EventChannel — tvOS has no torrent engine.
-    if (isAppleTv) return;
     _torrentSvc.events().listen((p) async {
       final rec = _records[p.id];
       if (rec == null || rec.status == DownloadStatus.canceled) return;
@@ -2996,13 +2982,6 @@ class DownloadManager extends ChangeNotifier {
         return;
       }
 
-      // Background HLS isolate needs flutter_background_service (Android/iOS only).
-      if (isAppleTv) {
-        throw UnsupportedError(
-          'Background HLS downloads are not available on Apple TV',
-        );
-      }
-
       final job = <String, dynamic>{
         'id': rec.id,
         'url': source.url,
@@ -3154,12 +3133,10 @@ class DownloadManager extends ChangeNotifier {
   Future<List<({String path, String label, bool removable})>>
   listDownloadVolumes() async => const [];
 
-  /// Finalizes an HLS download the isolate left as a local `.ts` temp: on Android
-  /// remux it into a real, seekable `.mp4` (falling back to the `.ts` if the
-  /// remux can't handle the stream); iOS keeps the `.ts` (no MediaMuxer, and mpv
-  /// plays a correctly-named `.ts` fine — the frame-skipping was purely the old
-  /// `.mp4` mislabel). Then move the result into the custom SAF folder or public
-  /// Downloads. Returns the final stored path (or the local one on move failure).
+  /// Finalizes an HLS download the isolate left as a local `.ts` temp: the `.ts`
+  /// is kept as is (mpv plays a correctly-named `.ts` fine), then moved into the
+  /// chosen folder, a detected volume or public Downloads. Returns the final
+  /// stored path (or the local one on move failure).
   Future<String?> _finalizeHls(
     String tsPath, {
     String? customUri,
@@ -3178,7 +3155,7 @@ class DownloadManager extends ChangeNotifier {
     );
     final isVolume = dest == VideoDestination.detectedVolume;
     if (isVolume) {
-      // iOS (no MediaMuxer): just move the .ts onto the chosen location.
+      // Just move the .ts onto the chosen volume.
       return await _moveToVolume(tsPath, customUri!, dir) ?? tsPath;
     }
 
@@ -3808,7 +3785,6 @@ class DownloadManager extends ChangeNotifier {
       _put(updated);
       notifyListeners();
       if (updated.status == DownloadStatus.done) {
-        await _publishExternalSubtitles(updated);
         // Subtitles can finish after the video: refresh the manifest entry.
         _syncFolder(updated);
       }
@@ -3838,198 +3814,6 @@ class DownloadManager extends ChangeNotifier {
     // Something failed after the tracks were offered: nothing was committed.
     return (offered: offered.length, saved: <OfflineSubtitle>[]);
   }
-
-  /// Publish a public copy of saved subtitles so file-browser-launched players
-  /// can discover them beside videos in Downloads. The private originals remain
-  /// the app's playback/handoff source. WebVTT is converted only for the public
-  /// copy because MX Player's local subtitle scanner expects common sidecar
-  /// formats such as SRT.
-  Future<void> _publishExternalSubtitles(DownloadRecord rec) async {
-    if (_disposed || !Platform.isAndroid || isAppleTv) return;
-    final current = _records[rec.id] ?? rec;
-    if (current.status != DownloadStatus.done ||
-        current.filePath == null ||
-        !_publishingExternalSubtitles.add(current.id)) {
-      return;
-    }
-    final processedPaths = current.subtitles.map((s) => s.path).toSet();
-
-    Directory? stagingDir;
-    try {
-      final videoPath = current.filePath!;
-      final privateStorage = await getApplicationDocumentsDirectory();
-      final destination = externalSubtitleDestination(
-        videoPath: videoPath,
-        privateStorageRoot: privateStorage.path,
-        locationUri: _downloadPrefs.locationUri,
-      );
-      if (destination == ExternalSubtitleDestination.privateStorage) {
-        return;
-      }
-      final safTreeUri =
-          externalSubtitleTreeUri(videoPath) ??
-          (_downloadPrefs.locationUri?.startsWith('content://') == true
-              ? _downloadPrefs.locationUri
-              : null);
-      if (destination == ExternalSubtitleDestination.safTree &&
-          safTreeUri == null) {
-        return;
-      }
-      final directory = '$_sharedDir/${_safe(current.showTitle)}';
-      final temp = await getTemporaryDirectory();
-      stagingDir = Directory(
-        '${temp.path}/external_subtitles/${_safe(current.id)}',
-      );
-      await stagingDir.create(recursive: true);
-
-      final duplicateLangs = <String, int>{};
-      for (final subtitle in current.subtitles) {
-        final safeLang = subtitle.lang.trim().replaceAll(
-          RegExp(r'[^A-Za-z0-9_-]'),
-          '_',
-        );
-        duplicateLangs[safeLang] = (duplicateLangs[safeLang] ?? 0) + 1;
-      }
-      final seenLangs = <String, int>{};
-
-      for (final subtitle in current.subtitles) {
-        if (subtitle.publicPath != null &&
-            await _publicSubtitleExists(subtitle.publicPath!)) {
-          continue;
-        }
-        final source = File(subtitle.path);
-        if (!await source.exists()) continue;
-
-        final safeLang = subtitle.lang.trim().replaceAll(
-          RegExp(r'[^A-Za-z0-9_-]'),
-          '_',
-        );
-        final index = (seenLangs[safeLang] ?? 0) + 1;
-        seenLangs[safeLang] = index;
-        final ext = publicSubtitleExtension(subtitle.path);
-        var filename = externalSubtitleFileName(
-          videoPath: videoPath,
-          language: subtitle.lang,
-          extension: ext,
-        );
-        if ((duplicateLangs[safeLang] ?? 0) > 1) {
-          final dot = filename.lastIndexOf('.');
-          filename =
-              '${filename.substring(0, dot)}_$index${filename.substring(dot)}';
-        }
-
-        final staged = File('${stagingDir.path}/$filename');
-        final sourceBytes = await source.readAsBytes();
-        if (subtitle.path.toLowerCase().endsWith('.vtt')) {
-          final converted = webVttToSrt(
-            utf8.decode(sourceBytes, allowMalformed: true),
-          );
-          if (converted.isEmpty) continue;
-          await staged.writeAsString(converted, flush: true);
-        } else {
-          await staged.writeAsBytes(sourceBytes, flush: true);
-        }
-
-        String? publicPath;
-        if (destination == ExternalSubtitleDestination.besideVideo) {
-          final target = File('${File(videoPath).parent.path}/$filename');
-          try {
-            if (await target.exists()) await target.delete();
-            publicPath = (await staged.copy(target.path)).path;
-          } catch (_) {}
-        } else if (destination == ExternalSubtitleDestination.safTree) {
-          publicPath = await _moveIntoTree(
-            staged.path,
-            safTreeUri!,
-            filename,
-            mimeType: _subtitleMimeType(ext),
-          );
-        } else {
-          // Android assigns an indexed name when a MediaStore item with the
-          // same name already exists. Remove it first so re-downloads keep one
-          // predictable filename next to the episode.
-          String? existing;
-          try {
-            existing = await _fileDownloader.pathInSharedStorage(
-              staged.path,
-              SharedStorage.downloads,
-              directory: directory,
-            );
-          } catch (_) {}
-          if (existing != null) {
-            try {
-              await _fileDownloader.uri.deleteFile(Uri.parse(existing));
-            } catch (_) {}
-          }
-
-          publicPath = await _fileDownloader.moveFileToSharedStorage(
-            staged.path,
-            SharedStorage.downloads,
-            directory: directory,
-            mimeType: _subtitleMimeType(ext),
-          );
-        }
-        if (publicPath == null) continue;
-
-        // The record could have been deleted while MediaStore was writing.
-        final latest = _records[current.id];
-        if (latest == null || latest.status == DownloadStatus.canceled) {
-          await _deleteMediaFile(publicPath);
-          return;
-        }
-        final subtitles = latest.subtitles
-            .map(
-              (item) => item.path == subtitle.path
-                  ? item.copyWith(publicPath: publicPath)
-                  : item,
-            )
-            .toList();
-        if (_disposed) return;
-        _put(latest.copyWith(subtitles: subtitles));
-        notifyListeners();
-      }
-    } catch (e) {
-      AppLogger.instance.log(
-        '[download] could not publish subtitle sidecar: $e',
-        level: 'W',
-      );
-    } finally {
-      if (stagingDir != null) {
-        try {
-          if (await stagingDir.exists()) {
-            await stagingDir.delete(recursive: true);
-          }
-        } catch (_) {}
-      }
-      _publishingExternalSubtitles.remove(rec.id);
-    }
-
-    // A subtitle fetch can finish while this publisher is waiting on storage.
-    // It will see the in-flight guard and return, so pick up tracks added after
-    // the snapshot without retrying a failed publication forever.
-    final latest = _records[rec.id];
-    if (latest != null &&
-        latest.status == DownloadStatus.done &&
-        latest.subtitles.any((s) => !processedPaths.contains(s.path))) {
-      await _publishExternalSubtitles(latest);
-    }
-  }
-
-  Future<bool> _publicSubtitleExists(String path) async {
-    try {
-      if (isUriPath(path)) return await _documentExists(path);
-      return await File(path).exists();
-    } catch (_) {
-      return false;
-    }
-  }
-
-  String _subtitleMimeType(String extension) => switch (extension) {
-    '.srt' => 'application/x-subrip',
-    '.vtt' => 'text/vtt',
-    '.ass' || '.ssa' => 'text/x-ssa',
-    _ => 'application/octet-stream',
-  };
 
   // ── Controls ───────────────────────────────────────────────────────────────
 
@@ -4438,16 +4222,14 @@ class DownloadManager extends ChangeNotifier {
         rec.id,
       ); // direct-file task (if enqueued/running)
     } catch (_) {}
-    if (!isAppleTv) {
-      try {
-        await (await DownloadService.jobJournal()).remove(rec.id);
-      } catch (_) {}
-      try {
-        DownloadService.instance.invoke('cancel', {
-          'id': rec.id,
-        }); // HLS job (if any)
-      } catch (_) {}
-    }
+    try {
+      await (await DownloadService.jobJournal()).remove(rec.id);
+    } catch (_) {}
+    try {
+      DownloadService.instance.invoke('cancel', {
+        'id': rec.id,
+      }); // HLS job (if any)
+    } catch (_) {}
     nativeLease?.release();
     _tasks.remove(rec.id);
     // A paused or waiting Windows HLS job has no worker to clean up after
@@ -4527,16 +4309,14 @@ class DownloadManager extends ChangeNotifier {
     try {
       await _fileDownloader.cancelTaskWithId(rec.id);
     } catch (_) {}
-    if (!isAppleTv) {
-      try {
-        await (await DownloadService.jobJournal()).remove(rec.id);
-      } catch (_) {}
-      try {
-        DownloadService.instance.invoke('cancel', {
-          'id': rec.id,
-        }); // stop HLS job
-      } catch (_) {}
-    }
+    try {
+      await (await DownloadService.jobJournal()).remove(rec.id);
+    } catch (_) {}
+    try {
+      DownloadService.instance.invoke('cancel', {
+        'id': rec.id,
+      }); // stop HLS job
+    } catch (_) {}
     nativeLease?.release();
     _tasks.remove(rec.id);
     // Windows HLS: the saved partial and its progress file go too.
@@ -5410,7 +5190,6 @@ class DownloadManager extends ChangeNotifier {
       await _deleteMediaFile(path);
       return;
     }
-    await _publishExternalSubtitles(done);
     _syncFolder(done);
     // Windows: an HLS attempt that moved on to another server or a direct
     // file can leave its partial behind (hundreds of MB). The episode is
