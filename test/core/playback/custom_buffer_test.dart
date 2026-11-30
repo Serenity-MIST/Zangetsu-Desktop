@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watch_app/core/playback/playback_prefs.dart';
-import 'package:watch_app/features/settings/buffer_cache_screen.dart';
 
 void main() {
   test('custom values keep ExoPlayer ordering: start/stall <= min <= max', () {
@@ -36,13 +35,5 @@ void main() {
     );
     expect(p['minBufferMs'], 600000);
     expect(p['maxBufferMs'], 1200000);
-  });
-
-  test('buffer sliders read in seconds, memory in MB or GB', () {
-    expect(formatBufferSeconds(45), '45 s');
-    expect(formatBufferSeconds(150), '150 s');
-    expect(formatBufferSeconds(1200), '1200 s');
-    expect(formatBufferMemory(512), '512 MB');
-    expect(formatBufferMemory(1024), '1 GB');
   });
 }

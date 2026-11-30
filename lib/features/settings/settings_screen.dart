@@ -1,4 +1,3 @@
-import '../../core/desktop/desktop_focus_repair.dart';
 import '../../core/ui/nav_prefs.dart';
 import '../../core/desktop/desktop_prefs.dart';
 import '../../core/ui/desktop_hover.dart';
@@ -7,22 +6,18 @@ import 'desktop_settings_navigation.dart';
 import 'desktop_settings_search.dart';
 import 'desktop_settings_profile.dart';
 import 'desktop_settings_workspace.dart';
-import 'buffer_cache_screen.dart';
 import 'dart:async';
 import '../../core/theme/theme_controller.dart';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/anilist/anilist_service.dart';
 import '../../core/app_config.dart';
-import '../../core/app_mode.dart';
 import '../../core/tracker/mal_service.dart';
 import '../../core/tracker/mangabaka_service.dart';
 import '../../core/tracker/simkl_service.dart';
@@ -42,13 +37,11 @@ import '../../core/zmode/metadata_provider_prefs.dart';
 import '../../core/cache/media_cache.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/logging/log_report_service.dart';
-import '../player/in_app_mini_player.dart';
 import '../player/player_screen.dart' show openSubtitleStyleSheet;
 import '../player/desktop_floating_player.dart'
     show closeFloatingPlayerBeforeProfileSwitch;
 import '../player/shader_presets.dart';
 import '../../core/di/injector.dart';
-import '../../core/playback/external_player.dart';
 import '../../core/playback/list_idle_runner.dart'; // R5 rows in Playback
 import '../../core/playback/list_idle_status.dart' show ListIdleRule;
 import '../../core/playback/playback_prefs.dart';
@@ -59,8 +52,6 @@ import '../../core/profiles/viewer_profile_avatar.dart';
 import '../../core/playback/search_prefs.dart';
 import '../../core/playback/subtitle_language.dart';
 import '../../core/aniyomi/aniyomi_provider.dart';
-import '../../core/provider/cloudstream_provider.dart';
-import '../../core/provider/cs_dns.dart';
 import '../../core/provider/provider_manager.dart';
 import '../downloads/downloads_screen.dart';
 import '../history/history_screen.dart';
@@ -71,7 +62,6 @@ import 'home_rows_screen.dart';
 import 'reader_settings_screen.dart';
 import 'keyboard_shortcuts_screen.dart';
 import 'window_system_settings_screen.dart';
-import '../../core/provider/provider_downloader.dart';
 import '../../core/provider/provider_registry.dart';
 import '../../core/state/active_source_cubit.dart';
 import '../../core/theme/app_colors.dart';
@@ -84,8 +74,6 @@ import '../home/cubit/home_cubit.dart';
 import '../../l10n/ui_strings.dart';
 import '../../core/ui/subtitle_language_picker.dart';
 import '../../core/theme/app_text.dart';
-import '../../core/update/update_service.dart';
-import '../update/update_dialog.dart';
 import '../../core/ui/app_dialog.dart';
 import '../../core/ui/settings_widgets.dart';
 import '../../core/ui/settings_search_target.dart';
@@ -94,11 +82,9 @@ import '../../core/ui/desktop_settings_surface.dart';
 import '../../core/desktop/desktop_chrome_colors.dart';
 import '../../core/desktop/desktop_reveal.dart';
 import 'package:path_provider/path_provider.dart';
-import '../../core/tv/tv_list_focusable.dart';
 
 import '../../core/ui/dock_visibility.dart';
 import '../../core/ui/team_section.dart';
-import '../auth/account_screen.dart';
 import 'contributors_screen.dart';
 import 'donate_screen.dart';
 import '../auth/auth_cubit.dart';
@@ -109,7 +95,6 @@ import '../profiles/profile_unlock.dart';
 import '../../core/profiles/profile_lock_store.dart';
 import '../../core/update/extension_auto_updater.dart';
 import '../onboarding/how_it_works.dart';
-import '../notify/subscriptions_screen.dart';
 // set-6: Windows storage dashboard, used by the settings_storage.dart part.
 import 'desktop_storage_dashboard.dart';
 import '../sources/source_health_screen.dart';
@@ -117,10 +102,8 @@ import '../sources/sources_screen.dart';
 import 'source_priority_screen.dart';
 import 'desktop_settings_slider.dart'; // shared Windows slider row (Playback)
 import 'player_controls_screen.dart';
-import 'connected_services_screen.dart';
 import 'settings_search_index.dart';
 import 'cubit/settings_cubit.dart';
-import '../../core/tv/tv_focusable.dart';
 
 part 'settings_playback.dart';
 part 'settings_storage.dart';
