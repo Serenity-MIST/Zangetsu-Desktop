@@ -24,7 +24,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../../core/di/injector.dart';
-import '../../core/stremio/stremio_poster_shape.dart';
 import '../../core/stremio/stremio_ref.dart';
 import '../../core/metadata/streaming_service.dart';
 import '../../core/metadata/streaming_providers.dart';
@@ -41,13 +40,11 @@ import '../../core/ui/global_messenger.dart';
 import '../../core/update/extension_auto_updater.dart';
 import '../../core/provider/cloudstream_provider.dart';
 import '../../core/provider/provider_manager.dart';
-import '../../core/mangayomi/mangayomi_cloudflare.dart';
 import '../../core/models/episode.dart';
 import '../../core/models/home_row.dart';
 import '../../core/models/home_section.dart';
 import '../../core/models/media_detail.dart';
 import '../../core/models/media_item.dart';
-import '../../core/models/video_source.dart';
 import '../../core/models/provider_info.dart';
 import '../../core/playback/my_list.dart';
 import '../../core/playback/playback_prefs.dart';
@@ -57,7 +54,6 @@ import '../../core/playback/watch_history.dart';
 import '../../core/reading/read_history.dart';
 import '../../core/repository/catalogue_repository.dart';
 import '../../core/repository/source_repository.dart';
-import '../../core/privacy/incognito_mode.dart';
 import '../../core/state/active_source_cubit.dart';
 import '../../core/tracker/tracker.dart';
 import '../../core/tracker/tracker_item_url.dart';
@@ -65,43 +61,25 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/zmode/zmode_prefs.dart';
 import '../../l10n/l10n.dart';
-import '../../core/announce/announcement.dart';
 import '../announce/announcement_sheet.dart';
 import '../community/community_sheet.dart';
 import '../downloads/downloads_screen.dart';
-import '../notify/subscriptions_screen.dart';
 import '../reader/manga_reader_screen.dart';
 import '../reader/novel_reader_screen.dart';
 import '../settings/streaming_services_screen.dart';
 import '../sources/aniyomi_repo_tab.dart' show kAniyomiReposBoxName;
-import '../sources/providers_hub_screen.dart';
 import '../sources/source_picker_row_actions.dart';
 // Wraps the Providers hub in the desktop settings look on Windows (src-3).
-import '../sources/sources_desktop_kit.dart' show DesktopProviderScope;
 import '../sources/zangetsu_sources_screen.dart';
 import '../update/update_dialog.dart';
-import 'continue_section.dart';
-import '../../core/ui/placement_slide.dart';
 import 'my_list_screen.dart';
 import 'tracker_continue_section.dart';
-import '../../core/ui/content_row.dart';
-import '../../core/ui/banner_style.dart';
-import '../../core/ui/featured_banner_edge.dart';
-import '../../core/ui/featured_banner_panels.dart';
-import '../../core/ui/featured_carousel.dart';
 import '../../core/ui/featured_hero.dart';
 import '../../core/theme/theme_controller.dart';
-import '../../core/ui/poster_palette.dart';
-import 'metadata_switch_sheet.dart';
-import 'home_banner_header.dart';
 import 'home_catalogue_prefs.dart';
-import 'home_rows_slivers.dart';
 import 'source_catalogue_home_content.dart';
 import '../../core/ui/list_status_sheet.dart';
 import '../../core/ui/media_info_sheet.dart';
-import '../../core/ui/poster_card.dart';
-import '../../core/poster_source/custom_poster_prefs.dart';
-import '../../core/ui/row_skeleton.dart';
 import '../../core/ui/source_switcher.dart';
 import '../../core/ui/states.dart';
 import '../auth/auth_cubit.dart';
@@ -113,9 +91,7 @@ import '../player/player_screen.dart';
 import '../shell/dock_icons.dart';
 import '../../core/zmode/source_matcher.dart';
 import '../../core/zmode/metadata_repository.dart';
-import '../../core/zmode/playback_resolver.dart';
 import '../../core/zmode/zmode_ids.dart';
-import 'streaming_services_row.dart';
 import 'cubit/home_cubit.dart';
 import 'cubit/home_rows_composer.dart';
 import 'search_screen.dart';
@@ -312,13 +288,11 @@ class _HomeViewState extends State<_HomeView> {
   bool get _isDesktop => defaultTargetPlatform == TargetPlatform.windows;
   final _repo = sl<CatalogueRepository>();
   final _myList = sl<MyListStore>();
-  final _sourceCatalogueController = SourceCatalogueHomeController();
   StreamSubscription<ContentMode>? _sourceCatalogueModeSubscription;
   late final ValueNotifier<bool> _sourceCatalogueSelection;
   // Per-mode pick, loaded in initState (needs the cubit) and reloaded on
   // every mode switch — a single shared id is what made manga forget anime.
   String? _sourceCatalogueSourceId;
-  List<HomeSection> _sourceCatalogueSections = const [];
   bool _sourceCatalogueSelected = HomeCataloguePrefs.catalogueShown;
 
   /// Hero metadata cache: key = "sourceId:id". Futures are stored so they're
@@ -421,8 +395,6 @@ class _HomeViewState extends State<_HomeView> {
     return twin == null ? null : homeWideArtOf(twin);
   }
 
-  bool _heroPrewarmed = false;
-  bool _resumePrewarmed = false;
   bool _openingSourceCatalogueItem = false;
 
   /// Poster-tinted background colour for the hero-driven adaptive wash
@@ -432,20 +404,6 @@ class _HomeViewState extends State<_HomeView> {
   // Auto update-check runs at most once per app process (not on every rebuild
   // or tab revisit). Static so it survives this widget being recreated.
   static bool _updateChecked = false;
-
-  /// Continue cards mid-dissolve (key → ghost entry), retained in the row
-  /// until the ash finishes and [_commitContinueExit] removes them for real —
-  /// same exiting-retention as My List's poster grid.
-  final _exitingWatch = <String, HistoryEntry>{};
-  final _exitingReading = <String, ReadEntry>{};
-
-  /// Committed-but-unconfirmed continue removals (w:/r: prefixed ghost keys).
-  /// The row hides these the instant the commit starts so the slot closes and
-  /// neighbours glide right away — instead of waiting out the store write
-  /// plus the cloud round-trip, which is the seconds-long gap. Same shape as
-  /// My List's `_gone`.
-  final _goneContinue = <String>{};
-  final _pendingContinue = <String, Future<void> Function()>{};
 
   @override
   void initState() {
@@ -466,7 +424,6 @@ class _HomeViewState extends State<_HomeView> {
         // would persist a fallback over this mode's real pick.
         setState(() {
           _sourceCatalogueSourceId = HomeCataloguePrefs.sourceIdFor(mode);
-          _sourceCatalogueSections = const [];
         });
       }
     });
@@ -503,51 +460,6 @@ class _HomeViewState extends State<_HomeView> {
       if (mounted) await maybeShowAnnouncement(context);
     });
     _checkSourceUpdates();
-  }
-
-  Future<void> _commitContinueExit(String key) async {
-    final watch = _exitingWatch.remove(key);
-    final reading = _exitingReading.remove(key);
-    final goneKey = watch != null
-        ? 'w::$key'
-        : reading != null
-        ? 'r::$key'
-        : null;
-    Future<void> commit() async {
-      if (watch != null) {
-        await sl<WatchHistory>().remove(watch.sourceId, watch.showId);
-      } else if (reading != null) {
-        await sl<ReadHistory>().remove(reading.sourceId, reading.showId);
-      }
-    }
-
-    if (goneKey == null) return;
-    if (_pendingContinue.containsKey(goneKey)) {
-      await _pendingContinue[goneKey]!();
-      return;
-    }
-    // Hide the slot NOW and glide shut while the store (and the cloud
-    // round-trip inside the commit) catch up — never after. The rebuild is
-    // deferred a frame: committing from an unmount-phase dispose (screen
-    // popped as the ash ended) must not setState synchronously.
-    _pendingContinue[goneKey] = commit;
-    _goneContinue.add(goneKey);
-    safeRebuild(this);
-    try {
-      await commit();
-    } catch (_) {
-      _goneContinue.remove(goneKey);
-      _pendingContinue.remove(goneKey);
-      if (!mounted) return;
-      safeRebuild(this);
-      showGlobalSnack(
-        reading != null
-            ? "Couldn't remove from Continue Reading"
-            : "Couldn't remove from Continue Watching",
-      );
-      return;
-    }
-    _pendingContinue.remove(goneKey);
   }
 
   @override
@@ -602,56 +514,20 @@ class _HomeViewState extends State<_HomeView> {
     setState(() {
       _sourceCatalogueSelected = selected;
       _sourceCatalogueSourceId = sourceId;
-      _sourceCatalogueSections = const [];
       if (selected && sourceId == null) {
         _sourceCatalogueSourceId = sl<ActiveSourceCubit>().state;
       }
     });
   }
 
-  Future<void> _openHomeCataloguePicker() async {
-    final selection = await showMetadataSwitchSheet(
-      context,
-      sourceCatalogueSelected: HomeCataloguePrefs.sourceSelected,
-      stremioCatalogueSelected: HomeCataloguePrefs.stremioSelected,
-    );
-    if (!mounted || selection == null) return;
-    final mode = sl<ContentModeCubit>().state;
-    final kind = switch (selection) {
-      HomeCatalogueSelection.metadata => HomeCatalogueKind.metadata,
-      HomeCatalogueSelection.source => HomeCatalogueKind.source,
-      HomeCatalogueSelection.stremio => HomeCatalogueKind.stremio,
-    };
-    if (kind == HomeCataloguePrefs.catalogueKind) return;
-    await HomeCataloguePrefs.setCatalogue(mode, kind);
-  }
-
   void _selectHomeCatalogueSource(String sourceId) {
     if (sourceId == _sourceCatalogueSourceId) return;
     setState(() {
       _sourceCatalogueSourceId = sourceId;
-      _sourceCatalogueSections = const [];
     });
     unawaited(
       HomeCataloguePrefs.setSourceIdFor(sl<ContentModeCubit>().state, sourceId),
     );
-  }
-
-  void _setSourceCatalogueSections(List<HomeSection> sections) {
-    if (!mounted || !_sourceCatalogueSelected) return;
-    setState(() => _sourceCatalogueSections = sections);
-  }
-
-  List<MediaItem> get _sourceCatalogueHeroItems {
-    final sections = _sourceCatalogueSections;
-    if (sections.isEmpty) return const [];
-    if (_sourceCatalogueSourceId == 'stremio') {
-      return stremioHeroItems(sections);
-    }
-    for (final section in sections) {
-      if (section.title.startsWith('Trending')) return section.items;
-    }
-    return sections.first.items;
   }
 
   /// Best-effort, non-blocking check for CloudStream source updates on launch.
@@ -759,55 +635,6 @@ class _HomeViewState extends State<_HomeView> {
         );
       });
 
-  /// Warm ONLY the first hero's metadata (the slide shown first). The rest load
-  /// lazily, one at a time, as the carousel rotates — each via the hero's own
-  /// `FutureBuilder` on [_heroMeta] (cached). Firing ALL of them up front fired
-  /// one `detail()` per hero AT ONCE; for a heavy CloudStream source (e.g.
-  /// MovieBox) those N concurrent `load()`s saturated the read pool and froze
-  /// the UI thread → ANR. One-at-a-time on rotation is fine even for MovieBox.
-  /// Resolve the stream for the top Continue Watching row before it is tapped.
-  ///
-  /// It is the most-tapped thing on Home, and the caches that make a resolve
-  /// instant live in memory only — so the first play after opening the app
-  /// always paid full price (7.3s median across 139 plays on 2.2.0, 20s at
-  /// p90). The episode url is already on the history row, so this costs one
-  /// resolve and no source search.
-  ///
-  /// Only the first row: warming the whole rail would fire a resolve per show
-  /// for shows nobody asked for. Fire-and-forget, after the frame, so it never
-  /// competes with Home rendering — and a failure just means Play does the
-  /// work itself, as before.
-  void _prewarmResume() {
-    if (_resumePrewarmed) return;
-    _resumePrewarmed = true;
-    final rows = sl<WatchHistory>().all();
-    if (rows.isEmpty) return;
-    final e = rows.first;
-    if (e.episodeUrl.isEmpty) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      ProviderManager.inBackground(() {
-        // Z Mode's source id is only a catalogue pseudo-id. Use the actual
-        // source remembered for this title and stop there: a speculative
-        // startup warm must never turn into an Auto Resolve sweep.
-        if (e.sourceId == ZmodeIds.sourceId) {
-          if (!sl.isRegistered<PlaybackResolver>()) {
-            return Future.value(<VideoSource>[]);
-          }
-          return sl<PlaybackResolver>().prewarmRememberedSource(e.episodeUrl);
-        }
-        return _repo.sources(e.episodeUrl, sourceId: e.sourceId, fast: true);
-      }).catchError((_) => <VideoSource>[]);
-    });
-  }
-
-  void _prewarmHeroMeta(List<MediaItem> items) {
-    if (_heroPrewarmed || items.isEmpty) return;
-    _heroPrewarmed = true;
-    _prewarmResume();
-    _heroMeta(items.first);
-  }
-
   void _openDetail(MediaItem item) {
     // Only rebuild Home if this visit actually changed My List — Continue
     // Watching/Reading rows already listen to their Hive boxes, so a blanket
@@ -885,99 +712,6 @@ class _HomeViewState extends State<_HomeView> {
           },
         );
         return _myList.contains(item);
-      },
-    );
-  }
-
-  /// Long-press info card for a Continue Watching item — adds Resume + Remove.
-  void _showContinueInfo(HistoryEntry e) {
-    final stub = MediaItem(
-      id: e.showId,
-      title: e.showTitle,
-      cover: e.cover,
-      coverHeaders: e.coverHeaders,
-      url: e.showUrl,
-      type: ProviderType.anime,
-      sourceId: e.sourceId,
-    );
-    final pct = (e.progress * 100).round();
-    showMediaInfoSheet(
-      context,
-      title: e.showTitle,
-      cover: e.cover,
-      headers: e.coverHeaders,
-      detail: _detailOf(e.showUrl, e.sourceId),
-      inMyList: _myList.contains(stub),
-      playLabel: 'Resume',
-      progress: e.progress,
-      progressLabel: e.episodeNumber != null
-          ? 'Episode ${e.episodeNumber!.toInt()} · $pct% watched'
-          : '$pct% watched',
-      onPlay: () => _resume(e),
-      onOpenDetail: () => _openDetail(stub),
-      onToggleMyList: () async {
-        await showListStatusSheet(
-          context,
-          item: stub,
-          onChanged: () {
-            if (mounted) setState(() {});
-          },
-        );
-        return _myList.contains(stub);
-      },
-      onRemoveFromContinue: () {
-        // The sheet already popped: hold the card as a ghost so the ash
-        // plays in place, then commit the removal when it finishes.
-        final key = watchGhostKey(e);
-        if (_exitingWatch.containsKey(key)) return;
-        _exitingWatch[key] = e;
-        if (mounted) setState(() {});
-      },
-    );
-  }
-
-  /// Long-press info card for a Continue Reading item — the manga/novel twin of
-  /// [_showContinueInfo]: Read + Remove + My List, backed by [ReadHistory].
-  void _showContinueReadingInfo(ReadEntry e) {
-    final showUrl = e.detailUrl;
-    final stub = MediaItem(
-      id: e.showId,
-      title: e.title,
-      cover: e.cover,
-      url: showUrl,
-      type: e.type,
-      sourceId: e.sourceId,
-    );
-    final pct = e.total > 0 ? ((e.pos / e.total) * 100).round() : 0;
-    final progress = e.total > 0 ? (e.pos / e.total).clamp(0.0, 1.0) : 0.0;
-    showMediaInfoSheet(
-      context,
-      title: e.title,
-      cover: e.cover,
-      detail: _detailOf(showUrl, e.sourceId),
-      inMyList: _myList.contains(stub),
-      playLabel: 'Read',
-      progress: progress,
-      progressLabel: e.chapterNumber != null
-          ? 'Chapter ${e.chapterNumber!.toInt()} · $pct% read'
-          : '$pct% read',
-      onPlay: () => _resumeReading(e),
-      onOpenDetail: () => _openDetail(stub),
-      onToggleMyList: () async {
-        await showListStatusSheet(
-          context,
-          item: stub,
-          onChanged: () {
-            if (mounted) setState(() {});
-          },
-        );
-        return _myList.contains(stub);
-      },
-      onRemoveFromContinue: () {
-        final key = readGhostKey(e);
-        if (_exitingReading.containsKey(key)) return;
-        _exitingReading[key] = e;
-        if (mounted) setState(() {});
       },
     );
   }
@@ -1123,381 +857,6 @@ class _HomeViewState extends State<_HomeView> {
     if (mounted) setState(() {});
   }
 
-  /// Row entrance is now handled per-item by [RevealItem] (the cascade
-  /// cascade). This wrapper used to fade the whole row in, which MASKED that
-  /// cascade — so it's now a passthrough, kept only so its call sites are
-  /// untouched. Returns [child] unchanged.
-  Widget _animated(Widget child) => child;
-
-  /// Floating brand header — always positioned on top of the hero or bg.
-  Widget _buildHeader({bool edgeBanner = false}) {
-    Widget sourceSwitcher() {
-      if (HomeCataloguePrefs.stremioSelected) return const SizedBox.shrink();
-      if (!_sourceCatalogueSelected) return const HomeSourceSwitcherSlot();
-      final sourceId = _sourceCatalogueSourceId;
-      if (sourceId == null) return const SizedBox.shrink();
-      return SourceSwitcher(
-        currentId: sourceId,
-        onChanged: _selectHomeCatalogueSource,
-        trailingBuilder: (id) => SourcePickerRowActions(
-          sourceId: id,
-          onCloudflareSolved: (solvedId) async {
-            if (!mounted || solvedId != _sourceCatalogueSourceId) return;
-            await _sourceCatalogueController.refresh();
-          },
-        ),
-      );
-    }
-
-    return SafeArea(
-      bottom: false,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // Below ~520dp the wordmark, three 48dp actions and a 150dp source
-          // capsule cannot share one row. Edge already stacked; the other
-          // banner styles now stack too instead of overflowing. A narrow
-          // desktop window stacked before too, so Windows is unchanged.
-          final splitHeader = constraints.maxWidth < 520;
-          final brand = edgeBanner
-              ? IconButton(
-                  tooltip: 'Zangetsu',
-                  onPressed: () => _openHomeCataloguePicker(),
-                  icon: Image.asset(
-                    'assets/icon/logo_mark.png',
-                    width: 36,
-                    height: 36,
-                    fit: BoxFit.contain,
-                  ),
-                )
-              : GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _openHomeCataloguePicker(),
-                  child: Padding(
-                    // Only the padding is new: 22px of artwork is under the
-                    // 48px minimum tap target, and vertical padding alone
-                    // cannot shift a left-aligned image.
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: _isDesktop
-                        ? const Text(
-                            'Discover',
-                            style: TextStyle(
-                              fontSize: 26,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          )
-                        : Image.asset(
-                            'assets/icon/wordmark.png',
-                            height: 22,
-                            fit: BoxFit.contain,
-                          ),
-                  ),
-                );
-          final actions = [
-            HomeDownloadsAction(edgeBanner: edgeBanner),
-            _notificationBell(context, edgeBanner: edgeBanner),
-            HomeSearchAction(
-              edgeBanner: edgeBanner,
-              fixedSourceId: _sourceCatalogueSelected
-                  ? _sourceCatalogueSourceId
-                  : null,
-            ),
-          ];
-
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: splitHeader
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Windows bounds the wider "Discover" title so it
-                      // never pushes the actions; phone keeps the Spacer row.
-                      if (_isDesktop)
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Align(
-                                alignment: AlignmentDirectional.centerStart,
-                                child: brand,
-                              ),
-                            ),
-                            ...actions,
-                          ],
-                        )
-                      else
-                        Row(children: [brand, const Spacer(), ...actions]),
-                      ValueListenableBuilder<int>(
-                        valueListenable: ZModePrefs.revision,
-                        builder: (context, _, _) {
-                          final showSource =
-                              !HomeCataloguePrefs.stremioSelected &&
-                              (_sourceCatalogueSelected || !ZModePrefs.enabled);
-                          return ValueListenableBuilder<bool>(
-                            valueListenable: IncognitoMode.notifier,
-                            builder: (context, incognito, _) {
-                              if (!showSource && !incognito) {
-                                return const SizedBox.shrink();
-                              }
-                              return Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Wrap(
-                                  alignment: WrapAlignment.end,
-                                  spacing: 4,
-                                  runSpacing: 4,
-                                  children: [
-                                    if (incognito) const _IncognitoChip(),
-                                    if (showSource) sourceSwitcher(),
-                                  ],
-                                ),
-                              );
-                            },
-                          );
-                        },
-                      ),
-                    ],
-                  )
-                : Row(
-                    children: [
-                      Expanded(
-                        child: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: brand,
-                        ),
-                      ),
-                      const _IncognitoChip(),
-                      ...actions,
-                      sourceSwitcher(),
-                    ],
-                  ),
-          );
-        },
-      ),
-    );
-  }
-
-  /// Clears the adaptive tint after the current frame — [bannerBuilder] runs
-  /// during build, so the notifier must not be written synchronously there.
-  void _clearHeroTintSoon() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _heroTint.value = null;
-    });
-  }
-
-  /// The banner for [bannerId], with the same items and the same callbacks
-  /// whichever one is showing.
-  Widget _featuredBanner(
-    String bannerId,
-    List<MediaItem> heroItems,
-    bool isActive,
-  ) {
-    final reading = sl<ContentModeCubit>().state.isReading;
-    void toggleList(MediaItem m) {
-      Future<void> showSheet(MediaItem target) => showListStatusSheet(
-        context,
-        item: target,
-        onChanged: () {
-          if (mounted) setState(() {});
-        },
-      );
-      if (_sourceCatalogueSelected) {
-        unawaited(_withSourceCatalogueItem(m, showSheet));
-      } else {
-        unawaited(showSheet(m));
-      }
-    }
-
-    void onInfo(MediaItem m) => _sourceCatalogueSelected
-        ? _openSourceCatalogueDetail(m)
-        : _openDetail(m);
-    void onPlay(MediaItem m) {
-      if (_sourceCatalogueSelected) {
-        unawaited(_withSourceCatalogueItem(m, _playFeatured));
-      } else {
-        unawaited(_playFeatured(m));
-      }
-    }
-
-    switch (bannerId) {
-      case BannerStyle.panelsId:
-        _clearHeroTintSoon();
-        return FeaturedBannerPanels(
-          items: heroItems,
-          reading: reading,
-          inList: (m) => _myList.contains(m),
-          onPlay: onPlay,
-          onInfo: onInfo,
-          onToggleList: toggleList,
-          meta: _heroMeta,
-        );
-      case BannerStyle.edgeId:
-        return FeaturedBannerEdge(
-          items: heroItems,
-          reading: reading,
-          isActive: isActive,
-          onInfo: onInfo,
-          meta: _heroMeta,
-          onArtColor: ThemeController.adaptiveColour
-              ? (c) => _heroTint.value = c == null
-                    ? null
-                    : tintFromDominant(c, blend: adaptiveColourBlend)
-              : null,
-          backgroundTint: ThemeController.adaptiveColour ? _heroTint : null,
-        );
-      default:
-        // Auto-rotating carousel (up to 6 trending items)
-        return FeaturedCarousel(
-          items: heroItems,
-          reading: reading,
-          inList: (m) => _myList.contains(m),
-          onPlay: onPlay,
-          onInfo: onInfo,
-          onToggleList: toggleList,
-          meta: _heroMeta,
-          style: HeroTransition.cinematic,
-          onArtColor: ThemeController.adaptiveColour
-              ? (c) => _heroTint.value = c == null
-                    ? null
-                    : tintFromDominant(c, blend: adaptiveColourBlend)
-              : null,
-          backgroundTint: ThemeController.adaptiveColour ? _heroTint : null,
-          isActive: isActive,
-        );
-    }
-  }
-
-  /// Flat bell → Notifications screen. The accent dot shows while any
-  /// announcement is unseen and clears itself reactively (the screen calls
-  /// markAllSeen, the Hive box updates, the listenable rebuilds).
-  Widget _notificationBell(BuildContext context, {bool edgeBanner = false}) {
-    void openNotifications() => Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const SubscriptionsScreen()),
-    );
-
-    Widget icon() => Stack(
-      clipBehavior: Clip.none,
-      children: [
-        DockIcon(
-          DockGlyph.bell,
-          color: edgeBanner ? Colors.white : AppColors.textSecondary,
-          size: 22,
-        ),
-        if (Hive.isBoxOpen(AnnouncementStore.boxName) &&
-            AnnouncementStore().unseenCount() > 0)
-          Positioned(
-            top: 1,
-            right: 2,
-            child: Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.accent,
-                border: Border.all(color: AppColors.bg, width: 1.5),
-              ),
-            ),
-          ),
-      ],
-    );
-
-    // Build the same action fresh inside the listenable's builder so its badge
-    // updates when an announcement is seen.
-    Widget bell() => edgeBanner
-        ? IconButton(
-            tooltip: context.l10n.notifications,
-            style: _edgeHeaderButtonStyle(),
-            onPressed: openNotifications,
-            icon: icon(),
-          )
-        : GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: openNotifications,
-            child: Padding(padding: const EdgeInsets.all(4), child: icon()),
-          );
-    // Rebuild the dot when the announcements box changes (e.g. markAllSeen).
-    if (!Hive.isBoxOpen(AnnouncementStore.boxName)) return bell();
-    return ValueListenableBuilder(
-      valueListenable: Hive.box(AnnouncementStore.boxName).listenable(),
-      builder: (context, _, child) => bell(),
-    );
-  }
-
-  /// Builds one provider-defined browse row (poster cards). The section is
-  /// already guaranteed non-empty by [SourceRepository.home].
-  Widget _sectionRow(HomeSection section, {bool sourceCatalogue = false}) {
-    final items = section.items;
-    final aspects = items
-        .map(
-          (item) => stremioPosterAspect(
-            item,
-            landscape: posterLayout(context) == PosterCardLayout.wide,
-          ),
-        )
-        .toList();
-    final widths = [
-      for (final aspect in aspects)
-        aspect == null
-            ? posterRowWidth(context)
-            : (aspect > 1
-                      ? 184
-                      : aspect == 1
-                      ? 144
-                      : 116) *
-                  posterCardScale(context),
-    ];
-    final heights = [
-      for (var i = 0; i < items.length; i++)
-        aspects[i] == null
-            ? posterRowHeight(context)
-            : posterCellHeight(
-                widths[i],
-                artAspectRatio: aspects[i],
-                textScaler: MediaQuery.textScalerOf(context),
-                titleInside: posterTitleInside(
-                  context,
-                  wide: aspects[i]! > 1,
-                  item: items[i],
-                ),
-              ),
-    ];
-    return _animated(
-      ContentRow(
-        title: section.title,
-        itemWidth: posterRowWidth(context),
-        itemWidthForIndex: (i) => widths[i],
-        itemHeight: heights.fold<double>(0, (a, b) => a > b ? a : b),
-        itemCount: items.length,
-        onSeeAll: () => _openSeeAll(section, sourceCatalogue: sourceCatalogue),
-        itemBuilder: (c, i) => Align(
-          alignment: Alignment.topLeft,
-          child: SizedBox(
-            height: heights[i],
-            child: PosterCard(
-              title: items[i].title,
-              logoItem: items[i],
-              surface: CustomPosterSurface.home,
-              imageUrl: items[i].cover,
-              headers: items[i].coverHeaders,
-              cellWidth: widths[i],
-              wideOverride: aspects[i] == null ? null : aspects[i]! > 1,
-              wideImageUrl: items[i].banner,
-              genres: items[i].genres,
-              isAdult: items[i].isAdult,
-              qualityBadge: items[i].quality,
-              scoreBadge: items[i].score,
-              dubBadge: items[i].dubBadge,
-              onTap: () => sourceCatalogue
-                  ? _openSourceCatalogueDetail(items[i])
-                  : _openDetail(items[i]),
-              onLongPress: () => sourceCatalogue
-                  ? _showSourceCatalogueInfo(items[i])
-                  : _showInfo(items[i]),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   /// Open one streaming service's catalogue from the rail.
   ///
   /// Goes straight to the paginated grid rather than via the services screen —
@@ -1532,111 +891,6 @@ class _HomeViewState extends State<_HomeView> {
             page: page,
           ),
         ),
-      ),
-    );
-  }
-
-  /// One row of the merged home arrangement, as a sliver. Every [HomeRow]
-  /// type maps to the widget that already renders that shape — the sealed
-  /// switch makes a future row type a compile error here instead of a silent
-  /// gap, and the local row reuses [ContinueSection] itself so its reactive
-  /// Hive/mode behaviour is identical wherever the user drags it.
-  Widget _homeRowSliver(HomeRow row) => row is LocalContinueHomeRow
-      ? ContinueSection(
-          onResume: _resume,
-          onLongPress: _showContinueInfo,
-          onSeeAll: _openHistory,
-          onResumeReading: _resumeReading,
-          onLongPressReading: _showContinueReadingInfo,
-          exitingIds: {..._exitingWatch.keys, ..._exitingReading.keys},
-          ghostWatch: _exitingWatch.values.toList(),
-          ghostReading: _exitingReading.values.toList(),
-          hiddenIds: _goneContinue,
-          pendingIds: _pendingContinue.keys.toSet(),
-          onExited: _commitContinueExit,
-        )
-      : SliverToBoxAdapter(child: _homeRowContent(row));
-
-  Widget _homeRowContent(HomeRow row) => switch (row) {
-    LocalContinueHomeRow() => throw StateError(
-      'Continue is rendered as a sliver',
-    ),
-    StreamingServicesHomeRow() => StreamingServicesRow(
-      onOpen: _openStreamingService,
-      onSeeAll: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => const StreamingServicesScreen(),
-        ),
-      ),
-    ),
-    ProviderHomeRow(:final section) => _sectionRow(section),
-    TrackerContinueHomeRow(:final items, :final trackerName) =>
-      TrackerContinueSection(
-        items: items,
-        trackerName: trackerName,
-        onOpen: _openTrackerEntry,
-        onSeeAll: () => _openTrackerList(trackerName, WatchStatus.watching),
-        onLongPress: _showTrackerInfo,
-      ),
-    NewEpisodesHomeRow(:final items, :final trackerName) => NewEpisodesSection(
-      items: items,
-      trackerName: trackerName,
-      onOpen: _openTrackerEntry,
-      onSeeAll: () => _openNewEpisodes(items),
-      onLongPress: _showTrackerInfo,
-    ),
-    TrackerListHomeRow(:final status, :final items, :final trackerName) =>
-      TrackerListSection(
-        status: status,
-        items: items,
-        trackerName: trackerName,
-        onOpen: _openTrackerEntry,
-        onSeeAll: () => _openTrackerList(trackerName, status),
-        onLongPress: _showTrackerInfo,
-      ),
-  };
-
-  List<Widget> _sourceCatalogueHomeSlivers(List<HomeRow> rows) {
-    final slivers = <Widget>[];
-    var insertedCatalogue = false;
-    void insertCatalogue() {
-      if (insertedCatalogue) return;
-      insertedCatalogue = true;
-      slivers.add(_sourceCatalogueHomeSliver());
-    }
-
-    for (final row in rows) {
-      // Only the selected source contributes catalogue rows. Keep the local
-      // Continue row, but do not mix AniList/MAL tracker rows into this view.
-      if (row is ProviderHomeRow || row is StreamingServicesHomeRow) {
-        insertCatalogue();
-      } else if (row is LocalContinueHomeRow) {
-        slivers.add(_homeRowSliver(row));
-      }
-    }
-    if (!insertedCatalogue) insertCatalogue();
-    return slivers;
-  }
-
-  Widget _sourceCatalogueHomeSliver() {
-    return BlocBuilder<ContentModeCubit, ContentMode>(
-      bloc: sl<ContentModeCubit>(),
-      builder: (context, mode) => SourceCatalogueHomeContent(
-        sliver: true,
-        controller: _sourceCatalogueController,
-        // Fresh prefs read, not the field: the cubit emits before our stream
-        // listener refreshes the field, and handing the content a stale
-        // (other-mode) id here is exactly what persisted fallbacks over picks.
-        initialSourceId: HomeCataloguePrefs.sourceIdFor(mode),
-        onSourceSelected: (sourceId) {
-          _sourceCatalogueSourceId = sourceId;
-          unawaited(HomeCataloguePrefs.setSourceIdFor(mode, sourceId));
-        },
-        onSectionsChanged: _setSourceCatalogueSections,
-        sectionBuilder: (section) =>
-            _sectionRow(section, sourceCatalogue: true),
-        showSourcePicker: false,
-        mode: mode,
       ),
     );
   }
@@ -1696,12 +950,6 @@ class _HomeViewState extends State<_HomeView> {
   /// its own title — the same open path My List uses.
   void _openTrackerEntry(TrackerListItem entry) => _openTrackerItem(entry.item);
 
-  /// The info sheet for a tracker row, the same one every other poster on Home
-  /// opens on a long-press. Re-keyed first so the sheet can look the title up
-  /// in the catalogue — a raw stub carries no resolvable url.
-  void _showTrackerInfo(TrackerListItem entry) =>
-      _showInfo(playableTrackerItem(entry.item) ?? entry.item);
-
   /// The same open, from a bare item — the See All grid hands back MediaItems.
   void _openTrackerItem(MediaItem item) {
     final playable = playableTrackerItem(item);
@@ -1760,55 +1008,6 @@ class _HomeViewState extends State<_HomeView> {
     ).then((_) {
       if (mounted) setState(() {});
     });
-  }
-
-  /// Shown at the top of Home when the session lapsed — cloud sync is silently
-  /// off until the user reconnects. Tapping re-authenticates in place (no logout
-  /// / no wipe) and then refreshes Home to surface the freshly-synced rows.
-  Widget _reconnectBanner() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Material(
-        color: AppColors.accentSoft,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: () async {
-            final ok = await showReconnectDialog(context) ?? false;
-            if (ok && mounted) context.read<HomeCubit>().load();
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.sync_problem_rounded,
-                  color: AppColors.accent,
-                  size: 20,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(context.l10n.reconnectToSync, style: AppText.body),
-                      Text(
-                        'Your session expired — tap to sign in and sync your library.',
-                        style: AppText.caption,
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  color: AppColors.textSecondary,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 
   /// Explicit desktop catalogue selection preserves the chosen metadata
@@ -2802,10 +2001,8 @@ class _HomeViewState extends State<_HomeView> {
   Widget build(BuildContext context) {
     // Local Continue Watching/Reading stays visible signed out; cloud sync
     // still needs an account.
-    final authState = context.watch<AuthCubit>().state;
-    final loggedIn = authState.isLoggedIn;
-    // Session lapsed (logged-in from cache only) → cloud sync is silently off.
-    final needsReconnect = loggedIn && authState.needsReconnect;
+    // Rebuild Home when the sign-in state changes.
+    context.watch<AuthCubit>();
 
     return BlocListener<ActiveSourceCubit, String>(
       listenWhen: (prev, curr) => prev != curr,
@@ -2813,7 +2010,6 @@ class _HomeViewState extends State<_HomeView> {
         if (!mounted) return;
         _metaCache.clear();
         _bannerMeta.clear();
-        _heroPrewarmed = false;
         // reset:true clears the old source's rows so the switch is visible
         // immediately (skeletons), even if the new source's home is slow.
         context.read<HomeCubit>().load(reset: true);
@@ -3309,75 +2505,5 @@ Widget readerFor(ReadEntry e, Episode chapter) {
     chapters: [chapter],
     startIndex: 0,
     resolveChapters: true,
-  );
-}
-
-/// The "nothing is being recorded" badge, shown only while incognito is on.
-///
-/// Accent-tinted, not grey. It marks an ACTIVE mode, and in this app's colour
-/// language grey-on-grey is what a disabled control looks like — the opposite
-/// of what this means. It also has to hold its own beside the wordmark and
-/// four actions, which a low-contrast pill wedged against the logo did not.
-///
-/// Tap anywhere on it to leave incognito.
-class _IncognitoChip extends StatelessWidget {
-  const _IncognitoChip();
-
-  @override
-  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
-    valueListenable: IncognitoMode.notifier,
-    builder: (context, on, _) {
-      if (!on) return const SizedBox.shrink();
-      final l10n = context.l10n;
-      return Padding(
-        // Its own breathing room. The old chip carried a right margin only, so
-        // it sat flush against the wordmark.
-        padding: const EdgeInsetsDirectional.only(start: 10, end: 6),
-        child: Tooltip(
-          message: l10n.incognitoMode,
-          child: GestureDetector(
-            onTap: () => IncognitoMode.set(false),
-            behavior: HitTestBehavior.opaque,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: AppColors.accentSoft,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: AppColors.accent.withValues(alpha: 0.35),
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.visibility_off_rounded,
-                      size: 14,
-                      color: AppColors.accent,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      l10n.incognito,
-                      style: TextStyle(
-                        fontFamily: AppText.fontFamily,
-                        fontFamilyFallback: AppText.fontFamilyFallback,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.2,
-                        color: AppColors.accent,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    },
   );
 }
