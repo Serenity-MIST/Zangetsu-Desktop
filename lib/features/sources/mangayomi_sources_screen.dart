@@ -1,7 +1,6 @@
 import 'locked_sources_banner.dart';
 import 'package:flutter/material.dart';
 
-import '../../core/app_mode.dart';
 import '../../core/desktop/desktop_dialogs.dart';
 import '../../core/di/injector.dart';
 import '../../core/i18n/source_languages.dart';
@@ -100,15 +99,12 @@ class _MangayomiSourcesScreenState extends State<MangayomiSourcesScreen>
     return sourceLangVisible(source.language, enabled, offered: offered);
   }
 
-  void _pickLanguages(bool isTv) {
+  /// Opens the source-language picker (the TV variant was removed: TV mode
+  /// never runs in the Windows-only app).
+  void _pickLanguages() {
     final prefs = _langPrefs;
     if (prefs == null) return;
-    final present = _presentLangs();
-    if (isTv) {
-      showSourceLanguageSheetTv(context, prefs, present: present);
-    } else {
-      showSourceLanguageSheet(context, prefs, present: present);
-    }
+    showSourceLanguageSheet(context, prefs, present: _presentLangs());
   }
 
   Future<void> _refreshRepositories({Uri? repository}) async {
@@ -381,7 +377,7 @@ class _MangayomiSourcesScreenState extends State<MangayomiSourcesScreen>
                   if (_langPrefs != null)
                     IconButton(
                       tooltip: 'Languages',
-                      onPressed: () => _pickLanguages(false),
+                      onPressed: () => _pickLanguages(),
                       icon: const Icon(Icons.language_rounded),
                     ),
                   IconButton(
@@ -460,7 +456,6 @@ class _MangayomiSourcesScreenState extends State<MangayomiSourcesScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isTv = sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
     final offeredLangs = _presentLangs();
     // Windows: desktop settings look whatever opened it (src-3 A).
     if (desktopPanelsEnabled) {
@@ -476,14 +471,8 @@ class _MangayomiSourcesScreenState extends State<MangayomiSourcesScreen>
           if (_langPrefs != null)
             IconButton(
               tooltip: 'Languages',
-              onPressed: () => _pickLanguages(isTv),
+              onPressed: () => _pickLanguages(),
               icon: const Icon(Icons.language_rounded),
-            ),
-          if (isTv)
-            IconButton(
-              tooltip: 'Add repository',
-              onPressed: _addRepository,
-              icon: const Icon(Icons.add_rounded),
             ),
         ],
         bottom: sourcesTabBar(const [
@@ -492,9 +481,7 @@ class _MangayomiSourcesScreenState extends State<MangayomiSourcesScreen>
           'Updates',
         ], controller: _tabs),
       ),
-      floatingActionButton: isTv
-          ? null
-          : sourcesFab(onPressed: _addRepository, label: 'Add repository'),
+      floatingActionButton: sourcesFab(onPressed: _addRepository, label: 'Add repository'),
       body: Column(
         children: [
           Padding(

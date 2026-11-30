@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -12,7 +11,6 @@ import 'sources_desktop_kit.dart' show DesktopProviderScope;
 import '../../core/ui/settings_widgets.dart';
 import '../../core/ui/desktop_settings_surface.dart';
 
-import '../../core/app_mode.dart';
 import '../../core/di/injector.dart';
 import '../../core/playback/search_source_prefs.dart';
 import '../../core/models/media_item.dart';
@@ -21,8 +19,6 @@ import '../../core/repository/source_repository.dart';
 import '../search/bloc/search_bloc.dart' show SearchBloc;
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
-import '../../core/tv/tv_list_focusable.dart';
-import '../../core/tv/tv_focusable.dart';
 import '../../l10n/l10n.dart';
 
 /// "Test sources" — probes every enabled source concurrently and shows, per
@@ -114,13 +110,12 @@ class _SourceHealthScreenState extends State<SourceHealthScreen> {
 
   /// Deep-check pool size for this run (src-1). On Windows, JS providers now
   /// run in [JsEngine]'s own isolate, so a deep check no longer blocks the UI
-  /// and the full [_maxConcurrent] pool is safe. Phone keeps the cap of 2 so
-  /// its behaviour is unchanged. LNReader plugins (`lnr:` ids) still run on
+  /// and the full [_maxConcurrent] pool is safe (the app is Windows-only, so
+  /// no platform check is needed). LNReader plugins (`lnr:` ids) still run on
   /// the UI isolate everywhere, so [_runTests] keeps their deep checks at
   /// [_maxConcurrentDeep] in flight even inside the bigger pool.
   static int get _deepPoolSize =>
-      defaultTargetPlatform == TargetPlatform.windows &&
-          JsEngine.runsOffUiIsolate
+      JsEngine.runsOffUiIsolate
       ? _maxConcurrent
       : _maxConcurrentDeep;
 
@@ -442,7 +437,6 @@ class _SourceHealthScreenState extends State<SourceHealthScreen> {
                               color: AppColors.hairline,
                             ),
                           _HealthRow(
-                            autofocus: i == 0,
                             result: _results[i],
                             present: _present,
                             onDisable: _results[i].isCloudStream
@@ -647,7 +641,6 @@ class _HealthRow extends StatelessWidget {
     this.playbackFails = 0,
     this.onManage,
     this.onVerify,
-    this.autofocus = false,
   });
 
   final _ProbeResult result;
@@ -668,21 +661,6 @@ class _HealthRow extends StatelessWidget {
   /// Opens the Sources screen that owns this source, where uninstalling lives.
   /// Null when the source has no such screen (Z-Mode).
   final VoidCallback? onManage;
-  final bool autofocus;
-
-  Widget _focusForTv(Widget child) {
-    if (!sl.isRegistered<AppMode>() || !sl<AppMode>().isTv) return child;
-    // Every result needs a remote target, including rows without actions.
-    return TvFocusable(
-      autofocus: autofocus,
-      scale: 1,
-      variant: TvFocusVariant.row,
-      semanticLabel: result.name,
-      isButton: false,
-      onTap: () {},
-      child: child,
-    );
-  }
 
   bool get _playbackDead => playbackFails >= SourceHealthStore.deadAfterTitles;
 
@@ -823,8 +801,7 @@ class _HealthRow extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: _focusForTv(
-              Column(
+            child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
@@ -873,7 +850,6 @@ class _HealthRow extends StatelessWidget {
                   ],
                 ],
               ),
-            ),
           ),
           if (result.running)
             SizedBox(
@@ -885,22 +861,7 @@ class _HealthRow extends StatelessWidget {
               ),
             )
           else if (_isDead && onDisable != null && searchIncluded)
-            (sl.isRegistered<AppMode>() && sl<AppMode>().isTv)
-                ? TvListFocusable(
-                    semanticLabel: 'Remove ${result.name}',
-                    onTap: onDisable!,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      child: Text(
-                        context.l10n.removeDownloadTooltip,
-                        style: AppText.body.copyWith(color: AppColors.accent),
-                      ),
-                    ),
-                  )
-                : TextButton(
+            TextButton(
                     onPressed: onDisable,
                     style: TextButton.styleFrom(
                       foregroundColor: AppColors.accent,
@@ -916,22 +877,7 @@ class _HealthRow extends StatelessWidget {
           // Routes to the source's own screen rather than deleting here: there
           // is one uninstall path in the app and it stays that way.
           else if ((_isDead || _playbackDead) && onManage != null)
-            (sl.isRegistered<AppMode>() && sl<AppMode>().isTv)
-                ? TvListFocusable(
-                    semanticLabel: 'Manage ${result.name}',
-                    onTap: onManage!,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      child: Text(
-                        context.l10n.uninstall,
-                        style: AppText.body.copyWith(color: AppColors.accent),
-                      ),
-                    ),
-                  )
-                : TextButton(
+            TextButton(
                     onPressed: onManage,
                     style: TextButton.styleFrom(
                       foregroundColor: AppColors.accent,

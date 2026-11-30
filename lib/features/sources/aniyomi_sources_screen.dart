@@ -1,7 +1,6 @@
 import 'locked_sources_banner.dart';
 import '../../core/profiles/profile_sources.dart';
 import '../../core/ui/global_messenger.dart';
-import 'dart:io';
 import 'package:watch_app/core/hive/safe_box.dart';
 
 import 'package:flutter/material.dart';
@@ -14,7 +13,6 @@ import '../../core/ui/source_icon_tile.dart';
 import '../../core/aniyomi/aniyomi_provider.dart';
 import '../../core/aniyomi/aniyomi_repo.dart';
 import '../../core/aniyomi/aniyomi_update.dart';
-import '../../core/app_mode.dart';
 import '../../core/di/injector.dart';
 import '../../core/i18n/source_languages.dart';
 import '../../core/prefs/source_lang_prefs.dart';
@@ -24,10 +22,6 @@ import '../../core/repository/source_actions.dart' as source_actions;
 import '../../core/state/active_source_cubit.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
-import '../../core/tv/tv_back_button.dart';
-import '../../core/tv/tv_focusable.dart';
-import '../../core/tv/tv_list_focusable.dart';
-import '../../core/tv/tv_text_field.dart';
 import '../../core/ui/states.dart';
 import 'aniyomi_repo_tab.dart'
     show kAniyomiReposBoxName, AniyomiAddRepoDialog, AniyomiRepoTab;
@@ -38,21 +32,15 @@ import '../../core/ui/app_dialog.dart';
 import '../../l10n/l10n.dart';
 
 part 'aniyomi_sources_screen_phone.dart';
-part 'aniyomi_sources_screen_tv.dart';
 
 /// Dedicated Aniyomi ecosystem screen — Installed + Repositories in one
 /// scroll. Stateful because it owns the Aniyomi-repos Hive-box state
 /// (relocated from the old `_SourcesViewState`/`_TvSourcesViewState`).
 ///
-/// Phone and TV share this file (`if (sl<AppMode>().isTv)`); every lifted
-/// widget below is copied byte-identical from `sources_screen.dart` /
-/// `sources_screen_tv.dart` / `aniyomi_repo_tab.dart` — only the host screen
+/// Every lifted widget in the view part is copied byte-identical from
+/// `sources_screen.dart` / `aniyomi_repo_tab.dart` — only the host screen
 /// around them is new. Aniyomi sources have NO enable/disable switch — a tap
-/// sets the source active, matching the original screens exactly. Aniyomi
-/// itself is Android-only: the TV view returns an early "not available"
-/// screen off Android (mirroring the old TV screen's `Platform.isAndroid`
-/// guard around this whole section); the phone view has no such guard,
-/// matching the original phone tab.
+/// sets the source active, matching the original screens exactly.
 class AniyomiSourcesScreen extends StatefulWidget {
   const AniyomiSourcesScreen({super.key});
 
@@ -152,28 +140,12 @@ class _AniyomiSourcesScreenState extends State<AniyomiSourcesScreen> {
     await _addAniyomiRepo(url);
   }
 
-  Future<void> _showAddAniyomiRepoDialogTv() async {
-    final url = await showDialog<String>(
-      context: context,
-      builder: (_) => const _AniScreenTvAddRepoDialog(),
-    );
-    if (url == null || url.isEmpty) return;
-    if (!mounted) return;
-    await _addAniyomiRepo(url);
-  }
-
   @override
   Widget build(BuildContext context) {
-    return sl<AppMode>().isTv
-        ? _AniScreenTvView(
-            repoUrls: _aniyomiRepoUrls,
-            onAddRepo: _showAddAniyomiRepoDialogTv,
-            onRemoveRepo: _removeAniyomiRepo,
-          )
-        : _AniScreenPhoneView(
-            repoUrls: _aniyomiRepoUrls,
-            onAddRepo: () => _showAddAniyomiRepoDialog(context),
-            onRemoveRepo: _removeAniyomiRepo,
-          );
+    return _AniScreenPhoneView(
+      repoUrls: _aniyomiRepoUrls,
+      onAddRepo: () => _showAddAniyomiRepoDialog(context),
+      onRemoveRepo: _removeAniyomiRepo,
+    );
   }
 }

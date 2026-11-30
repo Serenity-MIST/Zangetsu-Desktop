@@ -84,7 +84,7 @@ class MihonExtensionService {
     if (Hive.isBoxOpen(installedBoxName)) {
       final box = Hive.box<dynamic>(installedBoxName);
       apkPath = box.get(pkg) as String?;
-      if (Platform.isWindows && apkPath != null) {
+      if (apkPath != null) {
         apkPath = DesktopStorage.relocatedAppPath(apkPath);
       }
       await box.delete(pkg);
@@ -237,10 +237,11 @@ class MihonExtensionService {
     }
   }
 
-  /// Opens the native visible WebView (SourceWebViewActivity) so the user can
-  /// complete a Cloudflare challenge for [url]. The `cf_clearance` cookie it
-  /// captures is shared with the Mihon OkHttp client, so the source loads
-  /// afterwards. Best-effort — a missing channel (non-Android) is a silent no-op.
+  /// Opens the visible verification browser so the user can complete a
+  /// Cloudflare challenge for [url]. The `cf_clearance` cookie it captures is
+  /// shared with the extension runtime, so the source loads afterwards.
+  /// Best-effort: a failure is logged and shown to the user (see
+  /// [onDesktopSolveFailure]).
   ///
   /// Also drops [url]'s host from [CfSolveNeeded] on the way out. Without that
   /// the latch set when the challenge was first seen never lifts, and the
@@ -257,25 +258,22 @@ class MihonExtensionService {
       await verifyCloudflare(url);
     } on PlatformException catch (e) {
       debugPrint('[mihon] solveCloudflare failed: $e');
-      // Windows: callers of this best-effort entry point (home, reader,
+      // Callers of this best-effort entry point (home, reader,
       // picker) used to fail in silence and simply reload into the same
       // Cloudflare error. Say why the verification window did not work.
       // Closing the window (CANCELLED) is the user's choice, not a failure.
-      if (defaultTargetPlatform == TargetPlatform.windows &&
-          e.code != 'CANCELLED') {
+      if (e.code != 'CANCELLED') {
         onDesktopSolveFailure?.call(e.message ?? e.code);
       }
     } catch (e) {
       // Not a channel error (e.g. the window could not be shown yet). Same
-      // best-effort contract: log it, and tell the Windows user.
+      // best-effort contract: log it, and tell the user.
       debugPrint('[mihon] solveCloudflare failed: $e');
-      if (defaultTargetPlatform == TargetPlatform.windows) {
-        onDesktopSolveFailure?.call('$e');
-      }
+      onDesktopSolveFailure?.call('$e');
     }
   }
 
-  /// Windows only: shows why a best-effort [solveCloudflare] failed. Defaults
+  /// Shows why a best-effort [solveCloudflare] failed. Defaults
   /// to the app-wide snack bar (a no-op before the app is on screen); tests
   /// can replace it to observe the message.
   static void Function(String message)? onDesktopSolveFailure =
@@ -330,14 +328,13 @@ class MihonExtensionService {
       });
     } on PlatformException catch (e) {
       debugPrint('[mihon] openSourceWebView failed: $e');
-      // Windows: say why the site browser did not open (closing it is not
-      // an error worth a message).
-      if (defaultTargetPlatform == TargetPlatform.windows &&
-          e.code != 'CANCELLED') {
+      // Say why the site browser did not open (closing it is not an error
+      // worth a message).
+      if (e.code != 'CANCELLED') {
         onDesktopSolveFailure?.call(e.message ?? e.code);
       }
     } on MissingPluginException {
-      // Non-Android host — no native WebView.
+      // No runtime handler for the site browser: nothing to open.
     }
   }
 

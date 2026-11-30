@@ -5,7 +5,6 @@
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/desktop/desktop_context_menu.dart';
@@ -119,12 +118,10 @@ class _DesktopSourceDetailPaneState extends State<DesktopSourceDetailPane> {
   /// runtime, which a hidden page must not do).
   Future<bool>? _hasSettings;
 
-  /// Windows: the wheel glides through the pane instead of jumping. Null
-  /// elsewhere, so other platforms keep the plain scroll view.
-  final ScrollController? _wheel =
-      defaultTargetPlatform == TargetPlatform.windows
-      ? DesktopSmoothScrollController()
-      : null;
+  /// The wheel glides through the pane instead of jumping. (Was gated on
+  /// Windows; this app only runs there, so it is always set. Kept nullable
+  /// so the existing `_wheel?` uses stay unchanged.)
+  final ScrollController? _wheel = DesktopSmoothScrollController();
 
   @override
   void dispose() {

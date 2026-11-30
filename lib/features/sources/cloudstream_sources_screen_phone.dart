@@ -1,4 +1,4 @@
-// CloudStream sources — phone UI.
+// CloudStream sources — Windows desktop UI.
 part of 'cloudstream_sources_screen.dart';
 
 // ---------------------------------------------------------------------------
@@ -72,86 +72,11 @@ class _CsPhoneViewState extends State<_CsPhoneView> {
     ),
   );
 
+  /// Always the Windows desktop layout: desktop panels are always on in
+  /// this Windows-only app (the phone/TV tab layout was removed).
   @override
-  Widget build(BuildContext context) {
-    if (desktopPanelsEnabled) {
-      return DesktopProviderScope(child: Builder(builder: _desktop));
-    }
-    return DefaultTabController(
-      // Phone/TV: Installed, Repositories and the Updates tab.
-      length: 3,
-      initialIndex: Platform.isWindows && sl<CloudStreamManager>().all.isEmpty
-          ? 1
-          : 0,
-      child: Scaffold(
-        backgroundColor: AppColors.bg,
-        appBar: AppBar(
-          title: Text(context.l10n.cloudStream, style: AppText.barTitle),
-          bottom: sourcesTabBar([
-            context.l10n.installed,
-            context.l10n.repositories,
-            'Updates',
-          ]),
-        ),
-        floatingActionButton: sourcesFab(
-          onPressed: () => _showAddCsRepoDialog(context),
-          label: context.l10n.addCloudStreamRepo,
-        ),
-        // NOT const: a const TabBarView is canonicalized, so the outer
-        // ListenableBuilder's rebuild would hand Flutter the identical subtree
-        // and skip it — the install/enable state would never refresh. A fresh
-        // instance lets the manager's notifyListeners() reach the tabs.
-        body: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: SourcesSearchField(
-                controller: _searchCtrl,
-                onChanged: (q) => setState(() => _query = q),
-              ),
-            ),
-            const LockedSourcesBanner(),
-            Expanded(
-              child: TabBarView(
-                children: [
-                  _CsInstalledTab(query: _query),
-                  _CsReposTab(query: _query),
-                  const _CsUpdatesTab(),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Updates tab: every installed plugin with a newer version in its repo.
-class _CsUpdatesTab extends StatelessWidget {
-  const _CsUpdatesTab();
-
-  @override
-  Widget build(BuildContext context) {
-    final manager = sl<CloudStreamManager>();
-    return ListenableBuilder(
-      listenable: manager,
-      builder: (context, _) => SourceUpdatesTab(
-        items: [
-          for (final g in manager.repoGroups)
-            if (g.url.isNotEmpty)
-              for (final u in manager.updatesFor(g.url))
-                SourceUpdateItem(
-                  id: '${g.url}|${u.internalName}',
-                  name: u.name,
-                  detail: 'v${u.installedVersion} → v${u.onlineVersion}',
-                  group: g.name.isNotEmpty ? g.name : null,
-                  apply: () => manager.updatePlugin(u, repoUrl: g.url),
-                ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      DesktopProviderScope(child: Builder(builder: _desktop));
 }
 
 /// Installed tab body — CS sources grouped by origin repo.
@@ -180,9 +105,7 @@ class _CsInstalledTab extends StatelessWidget {
     ];
     return ListView(
       // Windows has no floating button to leave room for (src-3 B).
-      padding: desktopPanelsEnabled
-          ? kDesktopSourcesListPadding
-          : const EdgeInsets.fromLTRB(16, 12, 16, 96),
+      padding: kDesktopSourcesListPadding,
       children: [
         if (installedGroups.isEmpty)
           EmptyState(
@@ -236,9 +159,7 @@ class _CsReposTab extends StatelessWidget {
           ];
     return ListView(
       // Windows has no floating button to leave room for (src-3 B).
-      padding: desktopPanelsEnabled
-          ? kDesktopSourcesListPadding
-          : const EdgeInsets.fromLTRB(16, 12, 16, 96),
+      padding: kDesktopSourcesListPadding,
       children: [
         if (groups.isEmpty)
           EmptyState(
@@ -797,8 +718,8 @@ class _CsScreenRepoSectionState extends State<_CsScreenRepoSection> {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: AppColors.surface,
-        // Windows keeps its 14px card; phone/TV take the refreshed 20px.
-        borderRadius: BorderRadius.circular(desktopPanelsEnabled ? 14 : 20),
+        // Windows 14px card.
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -960,7 +881,7 @@ class _CsScreenRepoSectionState extends State<_CsScreenRepoSection> {
                         )
                       // Windows keeps its eager list (one page scroll, no
                       // inner viewport), exactly as before.
-                      else if (desktopPanelsEnabled)
+                      else
                         for (final plugin in catalog) ...[
                           const Divider(
                             height: 0.5,
@@ -982,51 +903,6 @@ class _CsScreenRepoSectionState extends State<_CsScreenRepoSection> {
                                   ),
                           ),
                         ]
-                      else
-                        // Phone/TV — lazy rows: a repo can hold hundreds of plugins and an
-                        // eager list built them all in one frame (scroll lag).
-                        // The capped height gives the list a real viewport so
-                        // only visible rows are built.
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxHeight: MediaQuery.sizeOf(context).height * 0.7,
-                          ),
-                          child: ListView.builder(
-                            padding: EdgeInsets.zero,
-                            shrinkWrap: true,
-                            itemCount: catalog.length,
-                            itemBuilder: (context, i) {
-                              final plugin = catalog[i];
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  const Divider(
-                                    height: 0.5,
-                                    thickness: 0.5,
-                                    color: AppColors.hairline,
-                                  ),
-                                  _CsScreenPluginRow(
-                                    key: ValueKey(
-                                      '${group.url}|${plugin.internalName}',
-                                    ),
-                                    plugin: plugin,
-                                    repoUrl: group.url,
-                                    installed: manager.isPluginInstalled(
-                                      plugin.internalName,
-                                      repoUrl: group.url,
-                                    ),
-                                    update: isOther
-                                        ? null
-                                        : manager.updateFor(
-                                            plugin.internalName,
-                                            group.url,
-                                          ),
-                                  ),
-                                ],
-                              );
-                            },
-                          ),
-                        ),
                     ],
                   ),
           ),
@@ -1042,7 +918,6 @@ class _CsScreenRepoSectionState extends State<_CsScreenRepoSection> {
 
 class _CsScreenPluginRow extends StatefulWidget {
   const _CsScreenPluginRow({
-    super.key,
     required this.plugin,
     required this.installed,
     this.repoUrl = '',
@@ -1126,22 +1001,17 @@ class _CsScreenPluginRowState extends State<_CsScreenPluginRow> {
     }
   }
 
-  /// Uninstalls this plugin after the confirm dialog. On Windows the
-  /// spinner shows only after the user confirms; elsewhere it shows while
-  /// the dialog is open.
+  /// Uninstalls this plugin after the confirm dialog. The spinner shows
+  /// only after the user confirms.
   Future<void> _uninstall() async {
-    final desktop = desktopPanelsEnabled;
-    if (!desktop) setState(() => _busy = true);
     try {
       await _uninstallCsPlugin(
         context,
         widget.plugin,
         widget.repoUrl,
-        onConfirmed: desktop
-            ? () {
-                if (mounted) setState(() => _busy = true);
-              }
-            : null,
+        onConfirmed: () {
+          if (mounted) setState(() => _busy = true);
+        },
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -1157,7 +1027,6 @@ class _CsScreenPluginRowState extends State<_CsScreenPluginRow> {
       widget.plugin.internalName,
       repoUrl: widget.repoUrl,
     );
-    final desktop = desktopPanelsEnabled;
     // Windows actions: one list for the '...' menu and right-click
     // (src-6 B / src-13 B).
     List<DesktopMenuItem<Object?>> menuItems() => desktopSourceMenuItems(
@@ -1226,7 +1095,7 @@ class _CsScreenPluginRowState extends State<_CsScreenPluginRow> {
                   ),
                 ),
               )
-            else if (installed && desktop)
+            else if (installed)
               // A status, not a button: clicking 'Installed' no longer
               // uninstalls; Update / Uninstall live in the '...' menu, with a
               // dot when an update waits (src-6 B).
@@ -1234,61 +1103,19 @@ class _CsScreenPluginRowState extends State<_CsScreenPluginRow> {
                 items: menuItems,
                 updateAvailable: widget.update != null,
               )
-            else if (installed && widget.update != null)
-              // Phone/TV only (Windows uses the menu above): refreshed pill.
+            else
               FilledButton(
-                onPressed: _update,
+                onPressed: _install,
+                // Windows: solid accent 8px button.
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.accent,
                   foregroundColor: Colors.white,
                   elevation: 0,
                   minimumSize: const Size(96, 36),
-                  shape: const StadiumBorder(),
-                ),
-                child: Text(
-                  context.l10n.updateArrowVersion(
-                    '${widget.update!.onlineVersion}',
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
                   ),
                 ),
-              )
-            else if (installed)
-              // Phone/TV only (Windows uses the menu above): refreshed pill.
-              OutlinedButton(
-                onPressed: _uninstall,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.textSecondary,
-                  side: BorderSide(
-                    color: AppColors.textSecondary.withValues(alpha: 0.4),
-                  ),
-                  minimumSize: const Size(96, 36),
-                  shape: const StadiumBorder(),
-                ),
-                child: Text(context.l10n.installed),
-              )
-            else
-              FilledButton(
-                onPressed: _install,
-                // Windows keeps its solid accent 8px button; phone/TV take the
-                // refreshed tonal pill.
-                style: desktop
-                    ? FilledButton.styleFrom(
-                        backgroundColor: AppColors.accent,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        minimumSize: const Size(96, 36),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      )
-                    : FilledButton.styleFrom(
-                        backgroundColor: AppColors.accent.withValues(
-                          alpha: 0.16,
-                        ),
-                        foregroundColor: AppColors.accent,
-                        elevation: 0,
-                        minimumSize: const Size(96, 36),
-                        shape: const StadiumBorder(),
-                      ),
                 child: Text(context.l10n.install),
               ),
           ],
@@ -1341,7 +1168,7 @@ class _CsScreenAddRepoDialogState extends State<_CsScreenAddRepoDialog> {
               TextField(
                 controller: _urlCtrl,
                 // Windows: focus the field so Enter adds a pre-filled link.
-                autofocus: desktopPanelsEnabled,
+                autofocus: true,
                 keyboardType: TextInputType.url,
                 cursorColor: AppColors.accent,
                 style: AppText.body.copyWith(color: AppColors.textPrimary),

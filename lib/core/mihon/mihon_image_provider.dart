@@ -55,11 +55,11 @@ class MihonImage extends ImageProvider<MihonImage> {
       'getImage',
       {'sourceId': key.sourceId, 'url': key.url},
     );
-    // Windows: the desktop extension runtime can stall, so a page gives up
-    // after 40 s instead of spinning forever. Phone and TV wait as upstream.
-    final Uint8List? bytes = defaultTargetPlatform == TargetPlatform.windows
-        ? await request.timeout(const Duration(seconds: 40))
-        : await request;
+    // The desktop extension runtime can stall, so a page gives up after
+    // 40 s instead of spinning forever.
+    final Uint8List? bytes = await request.timeout(
+      const Duration(seconds: 40),
+    );
     if (bytes == null || bytes.isEmpty) {
       throw Exception(
         'MihonImage: native getImage returned empty bytes for ${key.url}',

@@ -11,7 +11,6 @@ import 'package:path/path.dart' as p;
 import '../../core/ui/settings_widgets.dart';
 import '../../core/ui/desktop_settings_surface.dart';
 
-import '../../core/app_mode.dart';
 import '../../core/di/injector.dart';
 import '../../core/lnreader/lnreader_manager.dart';
 import '../../core/mangayomi/mangayomi_manager.dart';
@@ -26,8 +25,6 @@ import '../../core/provider/provider_repo_registry.dart';
 import '../../core/state/active_source_cubit.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
-import '../../core/tv/tv_back_button.dart';
-import '../../core/tv/tv_list_focusable.dart';
 import '../../core/ui/source_switcher.dart';
 import 'aniyomi_sources_screen.dart';
 import 'bloc/sources_state.dart';
@@ -43,7 +40,7 @@ import 'zangetsu_sources_screen.dart';
 import '../../l10n/l10n.dart';
 
 /// Windows-only hub behaviour (src-10/13/15/16) is gated on this, so phone
-/// keeps its exact layout and numbers. TV has its own view below.
+/// keeps its exact layout and numbers.
 bool get _windowsHub => defaultTargetPlatform == TargetPlatform.windows;
 
 /// The folder the app runs from: where the extension engine belongs.
@@ -59,13 +56,9 @@ const Widget _kChevron = Icon(
   size: 22,
 );
 
-// CloudStream/Aniyomi don't have a dedicated brand color in AppColors, so we
-// keep small local tints here — same "@ ~15%" recipe as AppColors.accentSoft.
-const _csBlue = Color(0xFF4D9DFF);
-const _aniGreen = Color(0xFF4DD68C);
-
 /// Provider ecosystem navigation with live installed/update counts.
-/// Windows settings use graphite controls; phone and TV retain their layouts.
+/// Windows settings use graphite controls; the phone layout remains for
+/// unscoped pushes.
 /// Returning from a manager refreshes counts without fetching or mutating here.
 class ProvidersHubScreen extends StatefulWidget {
   const ProvidersHubScreen({super.key});
@@ -80,7 +73,7 @@ class _ProvidersHubScreenState extends State<ProvidersHubScreen> {
     super.initState();
     // src-16 (Windows): download the LNReader repo lists once so the novel
     // update count is known without opening the LNReader screen first.
-    if (_windowsHub && !sl<AppMode>().isTv) _checkNovelUpdates();
+    if (_windowsHub) _checkNovelUpdates();
   }
 
   /// Fire-and-forget LNReader update check; failures only mean no badge.
@@ -114,7 +107,6 @@ class _ProvidersHubScreenState extends State<ProvidersHubScreen> {
     if (desktopPanelsEnabled && !DesktopSettingsScope.contains(context)) {
       return DesktopProviderScope(child: Builder(builder: build));
     }
-    if (sl<AppMode>().isTv) return const _HubTvView();
     // src-13 (Windows): F5 refreshes; Esc falls through to the app's Back.
     // The hub has no search box, so Ctrl+F is left to the shell.
     return SourcesDesktopKeys(
@@ -159,19 +151,18 @@ class _HubPhoneView extends StatelessWidget {
 
   Widget _body(BuildContext context, MangayomiManager? mangayomi) {
     final zangetsuCount = sl<ProviderRegistry>().getAll().length;
-    final showCs = Platform.isAndroid || Platform.isWindows;
+    // CloudStream always shows on Windows (Windows-only app).
+    const showCs = true;
     // src-10 Option A (Windows): when the bundled engine files are missing,
     // Aniyomi and Mihon stay visible but disabled with an explanation,
     // instead of silently disappearing.
     final engineMissing = _windowsHub && DesktopExtensionRuntime.engineMissing;
     final showAniyomi =
-        Platform.isAndroid ||
         DesktopExtensionRuntime.isAvailable ||
         engineMissing;
     // Mihon (manga extensions) boot-loads the same way Aniyomi does — the
     // load step is Android-only (M7) — so the row is gated identically.
     final showMihon =
-        Platform.isAndroid ||
         DesktopExtensionRuntime.isAvailable ||
         engineMissing;
     // LNReader (novel sources) is a JS provider, same as Zangetsu — no
@@ -890,203 +881,6 @@ class _EcoRow extends StatelessWidget {
               _kChevron,
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-String _csSubtitle() {
-  final groups = sl<CloudStreamManager>().repoGroups;
-  final installed = groups.fold<int>(0, (sum, g) => sum + g.sources.length);
-  return '$installed installed · ${groups.length} repo${groups.length == 1 ? '' : 's'}';
-}
-
-String _aniyomiSubtitle() {
-  final installed = sl<AniyomiManager>().all.length;
-  return '$installed installed';
-}
-
-// ---------------------------------------------------------------------------
-// TV
-// ---------------------------------------------------------------------------
-
-class _HubTvView extends StatefulWidget {
-  const _HubTvView();
-
-  @override
-  State<_HubTvView> createState() => _HubTvViewState();
-}
-
-class _HubTvViewState extends State<_HubTvView> {
-  Future<void> _open(Widget screen) async {
-    await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
-    if (mounted) setState(() {});
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final mangayomi = sl.isRegistered<MangayomiManager>()
-        ? sl<MangayomiManager>()
-        : null;
-    // Same live-count listenables as the phone hub so install/enable on an
-    // ecosystem screen is reflected when the user returns (and while this
-    // route is still under the stack).
-    return ListenableBuilder(
-      listenable: Listenable.merge([
-        sl<CloudStreamManager>(),
-        sl<AniyomiManager>(),
-        sl<MihonManager>(),
-        if (mangayomi != null) mangayomi,
-        if (sl.isRegistered<StremioManager>()) sl<StremioManager>(),
-      ]),
-      builder: (context, _) => _body(context, mangayomi),
-    );
-  }
-
-  Widget _body(BuildContext context, MangayomiManager? mangayomi) {
-    final zangetsuCount = sl<ProviderRegistry>().getAll().length;
-    final showCs = Platform.isAndroid || Platform.isWindows;
-    final showAniyomi = Platform.isAndroid;
-    final mangayomiCount = mangayomi?.installed.length ?? 0;
-    var autofocusAssigned = false;
-
-    Widget row({
-      required IconData icon,
-      required String title,
-      required String subtitle,
-      required Color tint,
-      required VoidCallback onTap,
-    }) {
-      final autofocus = !autofocusAssigned;
-      autofocusAssigned = true;
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: TvListFocusable(
-          autofocus: autofocus,
-          semanticLabel: title,
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: tint.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(icon, color: tint, size: 22),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(title, style: AppText.headline),
-                      const SizedBox(height: 3),
-                      Text(subtitle, style: AppText.caption),
-                    ],
-                  ),
-                ),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  color: AppColors.textTertiary,
-                  size: 22,
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    // Header (Back) and list are separate traversal groups so D-pad up from
-    // the first ecosystem row lands on Back — not a stray focusable in the
-    // title row — and down from Back enters the list at the autofocused row.
-    // Mihon / LNReader stay phone-only (those screens have no TV branch).
-    return Scaffold(
-      backgroundColor: AppColors.bg,
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            FocusTraversalGroup(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 48, 16),
-                child: Row(
-                  children: [
-                    const TvBackButton(),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Text(
-                        context.l10n.providers,
-                        style: AppText.largeTitle,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Expanded(
-              child: FocusTraversalGroup(
-                child: ListView(
-                  // Focus rings scale slightly past the card; don't clip them.
-                  clipBehavior: Clip.none,
-                  padding: const EdgeInsets.fromLTRB(40, 0, 40, 48),
-                  children: [
-                    if (mangayomi != null)
-                      row(
-                        icon: Icons.extension_rounded,
-                        title: 'Mangayomi',
-                        subtitle: '$mangayomiCount installed',
-                        tint: const Color(0xFF8B9CF6),
-                        onTap: () => _open(const MangayomiSourcesScreen()),
-                      ),
-                    row(
-                      icon: Icons.dns_rounded,
-                      title: context.l10n.zangetsuProviders,
-                      subtitle: '$zangetsuCount installed',
-                      tint: AppColors.accent,
-                      onTap: () => _open(const ZangetsuSourcesScreen()),
-                    ),
-                    if (sl.isRegistered<StremioManager>())
-                      row(
-                        icon: Icons.movie_filter_outlined,
-                        title: 'Stremio',
-                        subtitle:
-                            '${sl<StremioManager>().installations.length} addons',
-                        tint: const Color(0xFFA78BFA),
-                        onTap: () => _open(const StremioSourcesScreen()),
-                      ),
-                    if (showCs)
-                      row(
-                        icon: Icons.extension_outlined,
-                        title: context.l10n.cloudStream,
-                        subtitle: _csSubtitle(),
-                        tint: _csBlue,
-                        onTap: () => _open(const CloudStreamSourcesScreen()),
-                      ),
-                    if (showAniyomi)
-                      row(
-                        icon: Icons.movie_filter_outlined,
-                        title: context.l10n.aniyomi,
-                        subtitle: _aniyomiSubtitle(),
-                        tint: _aniGreen,
-                        onTap: () => _open(const AniyomiSourcesScreen()),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );

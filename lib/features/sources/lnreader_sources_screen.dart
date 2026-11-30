@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hive/hive.dart';
 import 'package:watch_app/core/hive/safe_box.dart';
@@ -23,10 +22,6 @@ import 'sources_search_field.dart';
 import 'sources_ui.dart';
 import '../../core/update/update_service.dart';
 import '../../l10n/l10n.dart';
-
-/// Windows-only behaviour on this screen (update banner, keys, right-click
-/// menus, desktop language dialog) is gated on this; phone stays unchanged.
-bool get _windowsLnr => defaultTargetPlatform == TargetPlatform.windows;
 
 /// The shared manager when DI has it (tests may register only the service).
 LnReaderManager? get _lnrManager =>
@@ -94,10 +89,8 @@ class _LnReaderSourcesScreenState extends State<LnReaderSourcesScreen> {
   void initState() {
     super.initState();
     _langPrefs.addListener(_onLangsChanged);
-    // Windows: redraw update badges when the manager's catalog changes.
-    if (_windowsLnr) {
-      _listenedManager = _lnrManager?..addListener(_onLangsChanged);
-    }
+    // Redraw update badges when the manager's catalog changes.
+    _listenedManager = _lnrManager?..addListener(_onLangsChanged);
     _load();
   }
 
@@ -142,11 +135,9 @@ class _LnReaderSourcesScreenState extends State<LnReaderSourcesScreen> {
       );
   }
 
-  /// Ids of installed plugins with a newer repo version (Windows only; the
-  /// phone screen keeps its no-update layout).
-  Set<String> get _updateIds => _windowsLnr
-      ? {for (final m in _lnrManager?.updates ?? const []) m.id}
-      : const {};
+  /// Ids of installed plugins with a newer repo version.
+  Set<String> get _updateIds =>
+      {for (final m in _lnrManager?.updates ?? const []) m.id};
 
   /// Every plugin meta the tracked repos returned (successful repos only),
   /// flattened — feeds the language sheet and the default-language guess.
@@ -248,7 +239,7 @@ class _LnReaderSourcesScreenState extends State<LnReaderSourcesScreen> {
     });
     // src-16: the freshly downloaded lists are what update detection
     // compares installed versions against.
-    if (_windowsLnr) _lnrManager?.recordCatalog(_allCatalogEntries);
+    _lnrManager?.recordCatalog(_allCatalogEntries);
   }
 
   /// The repos the ACTIVE profile has added (the list in the box is shared).
@@ -443,9 +434,8 @@ class _LnReaderSourcesScreenState extends State<LnReaderSourcesScreen> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: _windowsLnr
-                  ? FocusScope(node: _searchScope, child: _searchField(context))
-                  : _searchField(context),
+              child:
+                  FocusScope(node: _searchScope, child: _searchField(context)),
             ),
             const LockedSourcesBanner(),
             Expanded(
@@ -603,7 +593,7 @@ class _LnReaderSourcesScreenState extends State<LnReaderSourcesScreen> {
     // of a phone bottom sheet; phone gets the identical bottom sheet.
     showAdaptiveSheet<void>(
       context,
-      title: _windowsLnr ? context.l10n.languages : null,
+      title: context.l10n.languages,
       backgroundColor: AppColors.surface,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(

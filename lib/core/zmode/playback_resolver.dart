@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -369,8 +368,7 @@ class PlaybackResolver {
   /// source (a CloudStream one, say) is asked as before, and the Aniyomi
   /// answer is still taken if it comes. So other sources are not kept
   /// waiting, and no work is added: the call keeps running in the engine
-  /// either way, the search just stops throwing its answer away. Phone and
-  /// TV never use it.
+  /// either way, the search just stops throwing its answer away.
   static const Duration downloadAniyomiBudget =
       AniyomiCallGate.defaultCallTimeout;
 
@@ -412,9 +410,9 @@ class PlaybackResolver {
     // The desktop CS3 engine collects mirrors for up to 60s. Applying the
     // in-process QuickJS 8s limit discarded valid replies and poisoned the
     // provider's health before extraction had finished.
-    if (Platform.isWindows && sourceId.startsWith('cs:')) {
+    if (sourceId.startsWith('cs:')) {
       // Windows (plan item C2): a playback ask returns on the first links,
-      // so it gets the shorter limit. Phone and TV never reach this line.
+      // so it gets the shorter limit.
       // This 30 s limit counts on the engine sending its first links early
       // (plan item C1, the shipped engine-core.jar). An older engine that
       // only answers once its full 60 s collection ends would overrun it on

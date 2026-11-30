@@ -1,20 +1,14 @@
-import 'locked_sources_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/di/injector.dart';
-import '../../core/app_mode.dart';
 import '../../core/stremio/stremio_manager.dart';
 import '../../core/stremio/stremio_sync.dart';
 import '../../core/stremio/stremio_addon_icon.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
-import '../../core/tv/tv_alert_dialog.dart';
-import '../../core/tv/tv_text_field.dart';
 import '../../l10n/l10n.dart';
 import 'sources_search_field.dart'; // also brings the Windows kit
-
-part 'stremio_sources_screen_tv.dart';
 
 /// Addon manager: install by URL, enable/disable, configure and remove.
 class StremioSourcesScreen extends StatefulWidget {
@@ -28,23 +22,15 @@ class _StremioSourcesScreenState extends State<StremioSourcesScreen> {
   final _url = TextEditingController();
   var _busy = false;
   String _filter = 'All';
-  FocusNode? _tvUrlFocus;
 
   /// Windows search over installed addons (src-3 B toolbar).
   final _searchCtrl = TextEditingController();
   String _query = '';
 
-  bool get _isTv => sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
-
-  /// Windows layout: settings app bar + shared toolbar instead of the
-  /// inline 'Add Addon' panel (src-3).
-  bool get _desktop => desktopPanelsEnabled && !_isTv;
-
   StremioManager get _manager => sl<StremioManager>();
 
   @override
   void dispose() {
-    _tvUrlFocus?.dispose();
     _url.dispose();
     _searchCtrl.dispose();
     super.dispose();
@@ -116,7 +102,6 @@ class _StremioSourcesScreenState extends State<StremioSourcesScreen> {
 
   Future<void> _run(Future<void> Function() action, String success) async {
     if (_busy) return;
-    final focus = _isTv ? FocusManager.instance.primaryFocus : null;
     setState(() => _busy = true);
     try {
       await action();
@@ -132,15 +117,6 @@ class _StremioSourcesScreenState extends State<StremioSourcesScreen> {
     } finally {
       if (mounted) {
         setState(() => _busy = false);
-        if (focus != null) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted || focus.context == null) return;
-            if (focus.canRequestFocus) {
-              focus.requestFocus();
-              Scrollable.ensureVisible(focus.context!, alignment: .5);
-            }
-          });
-        }
       }
     }
   }
@@ -156,20 +132,13 @@ class _StremioSourcesScreenState extends State<StremioSourcesScreen> {
       await _manager.install(_url.text);
       if (mounted) _url.clear();
     }, 'Addon installed');
-    if (_isTv && mounted) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _tvUrlFocus?.requestFocus();
-      });
-    }
   }
 
   Future<void> _configure(StremioInstallation installation) async {
     final controller = TextEditingController();
     final url = await showDialog<String>(
       context: context,
-      builder: (dialog) => _isTv
-          ? _stremioTvConfigureDialog(dialog, controller, installation.name)
-          : AlertDialog(
+      builder: (dialog) => AlertDialog(
               title: Text('Update ${installation.name}'),
               content: TextField(
                 controller: controller,
@@ -199,9 +168,7 @@ class _StremioSourcesScreenState extends State<StremioSourcesScreen> {
   Future<void> _remove(StremioInstallation installation) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (dialog) => _isTv
-          ? _stremioTvRemoveDialog(dialog, installation.name)
-          : AlertDialog(
+      builder: (dialog) => AlertDialog(
               title: const Text('Remove addon?'),
               content: Text(installation.name),
               actions: [
@@ -245,29 +212,21 @@ class _StremioSourcesScreenState extends State<StremioSourcesScreen> {
   Widget build(BuildContext context) {
     // Windows: desktop settings look whatever opened it (src-3 A), with
     // Ctrl+F / Esc / F5 (src-13 A; F5 re-syncs addons).
-    if (_desktop) {
-      return DesktopProviderScope(
-        child: DesktopSourcesKeys(
-          onRefresh: sl.isRegistered<StremioSync>()
-              ? () => sl<StremioSync>().refresh()
-              : null,
-          child: Builder(builder: _buildScreen),
-        ),
-      );
-    }
-    return _buildScreen(context);
+    return DesktopProviderScope(
+      child: DesktopSourcesKeys(
+        onRefresh: sl.isRegistered<StremioSync>()
+            ? () => sl<StremioSync>().refresh()
+            : null,
+        child: Builder(builder: _buildScreen),
+      ),
+    );
   }
 
   Widget _buildScreen(BuildContext context) {
-    final desktop = _desktop;
-    final screen = Scaffold(
+    // Windows layout: settings app bar + shared toolbar (src-3).
+    return Scaffold(
       backgroundColor: AppColors.bg,
-      appBar: desktop
-          ? desktopSourcesAppBar('Stremio Addons')
-          : AppBar(
-              backgroundColor: AppColors.bg,
-              title: Text('Stremio Addons', style: AppText.barTitle),
-            ),
+      appBar: desktopSourcesAppBar('Stremio Addons'),
       body: ListenableBuilder(
         listenable: _manager,
         builder: (context, _) {
@@ -282,16 +241,12 @@ class _StremioSourcesScreenState extends State<StremioSourcesScreen> {
                   _ => true,
                 },
               )
-              // Windows search box; always true on phone (empty query).
+              // Windows search box.
               .where((i) => sourceSearchMatches(_query, i.name))
               .toList();
           final list = ListView(
-            padding: desktop
-                ? kDesktopSourcesListPadding
-                : const EdgeInsets.fromLTRB(20, 12, 20, 40),
+            padding: kDesktopSourcesListPadding,
             children: [
-              // Phone/TV only; the Windows page keeps its HEAD look.
-              if (!desktop) const LockedSourcesBanner(),
               if (sl.isRegistered<StremioSync>())
                 ListenableBuilder(
                   listenable: sl<StremioSync>(),
@@ -340,68 +295,6 @@ class _StremioSourcesScreenState extends State<StremioSourcesScreen> {
               ),
               const SizedBox(height: 22),
               // Windows adds addons from the toolbar's 'Add addon' dialog.
-              if (!desktop) ...[
-                _sectionLabel('Add Addon'),
-                _panel(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (_isTv)
-                        TvTextField(
-                          controller: _url,
-                          focusNode: _tvUrlFocus ??= FocusNode(
-                            debugLabel: 'stremio-addon-url',
-                          ),
-                          autofocus: true,
-                          enabled: !_busy,
-                          keyboardType: TextInputType.url,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          onSubmitted: (_) => _busy ? null : _add(),
-                          decoration: const InputDecoration(
-                            hintText: 'Addon URL',
-                          ),
-                        )
-                      else
-                        TextField(
-                          controller: _url,
-                          enabled: !_busy,
-                          keyboardType: TextInputType.url,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          onSubmitted: (_) => _busy ? null : _add(),
-                          decoration: InputDecoration(
-                            hintText: 'Addon URL',
-                            filled: true,
-                            fillColor: AppColors.bg.withValues(alpha: .3),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(18),
-                              borderSide: BorderSide.none,
-                            ),
-                            contentPadding: const EdgeInsets.all(18),
-                          ),
-                        ),
-                      const SizedBox(height: 16),
-                      ValueListenableBuilder<TextEditingValue>(
-                        valueListenable: _url,
-                        builder: (context, value, _) => FilledButton(
-                          onPressed: _busy || value.text.trim().isEmpty
-                              ? null
-                              : _add,
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size.fromHeight(52),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(18),
-                            ),
-                          ),
-                          child: Text(_busy ? 'Please wait…' : 'Install Addon'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 22),
-              ],
               _sectionLabel('Installed Addons'),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
@@ -421,17 +314,7 @@ class _StremioSourcesScreenState extends State<StremioSourcesScreen> {
                           selected: _filter == filter,
                           showCheckmark: false,
                           shape: const StadiumBorder(),
-                          side: _isTv
-                              ? WidgetStateBorderSide.resolveWith(
-                                  (states) =>
-                                      states.contains(WidgetState.focused)
-                                      ? const BorderSide(
-                                          color: Colors.white,
-                                          width: 2,
-                                        )
-                                      : BorderSide.none,
-                                )
-                              : BorderSide.none,
+                          side: BorderSide.none,
                           backgroundColor: AppColors.surface,
                           selectedColor: AppColors.accentSoft,
                           labelStyle: AppText.caption.copyWith(
@@ -463,8 +346,7 @@ class _StremioSourcesScreenState extends State<StremioSourcesScreen> {
                 // the Windows hover highlight covers only the card itself
                 // (same spacing as before on every platform).
                 Padding(
-                  // Keyed like the card so a reorder moves the whole row
-                  // (TV keeps focus on the moved addon).
+                  // Keyed like the card so a reorder moves the whole row.
                   key: ValueKey('stremio-addon-row:${installation.id}'),
                   padding: const EdgeInsets.only(bottom: 12),
                   // Windows: hover highlight + right-click actions (src-13 B).
@@ -474,9 +356,6 @@ class _StremioSourcesScreenState extends State<StremioSourcesScreen> {
                     // follows the card's rounded shape exactly.
                     cardRadius: BorderRadius.circular(28),
                     child: Card(
-                      key: _isTv
-                          ? ValueKey('tv-stremio-addon:${installation.id}')
-                          : null,
                       margin: EdgeInsets.zero,
                       color: AppColors.surface,
                       elevation: 0,
@@ -678,7 +557,6 @@ class _StremioSourcesScreenState extends State<StremioSourcesScreen> {
               ),
             ],
           );
-          if (!desktop) return list;
           // Windows: the shared toolbar (search + Add addon) above the list.
           return Column(
             children: [
@@ -698,9 +576,6 @@ class _StremioSourcesScreenState extends State<StremioSourcesScreen> {
         },
       ),
     );
-    return _isTv
-        ? Theme(data: _stremioTvTheme(Theme.of(context)), child: screen)
-        : screen;
   }
 
   Widget _sectionLabel(String text) => Padding(

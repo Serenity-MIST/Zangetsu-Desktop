@@ -16,12 +16,10 @@
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
-import '../../core/app_mode.dart';
 import '../../core/desktop/desktop_context_menu.dart';
 import '../../core/desktop/desktop_engine_warmup.dart';
 import '../../core/desktop/extension_load_failures.dart';
@@ -54,11 +52,10 @@ import 'desktop_sources_model.dart';
 import 'sources_desktop_kit.dart' show DesktopProviderScope;
 import 'sources_screen.dart';
 
-/// Whether the Windows manager should replace the phone/TV sources pages
-/// at an entry point: Windows, and not the TV layout.
-bool get useDesktopSourcesManager =>
-    defaultTargetPlatform == TargetPlatform.windows &&
-    !(sl.isRegistered<AppMode>() && sl<AppMode>().isTv);
+/// Whether the Windows manager should replace the older sources pages at an
+/// entry point. Always true in this Windows-only app (the TV layout flag is
+/// never set on Windows), kept so existing call sites stay unchanged.
+bool get useDesktopSourcesManager => true;
 
 /// The two-pane Sources manager (Windows).
 class DesktopSourcesManager extends StatefulWidget {
@@ -529,9 +526,8 @@ class _DesktopSourcesManagerState extends State<DesktopSourcesManager> {
         ? _picked
         : (keys.isEmpty ? null : keys.first);
 
-    final engineMissing =
-        defaultTargetPlatform == TargetPlatform.windows &&
-        DesktopExtensionRuntime.engineMissing;
+    // Windows-only app: only the engine check remains.
+    final engineMissing = DesktopExtensionRuntime.engineMissing;
     final failures = ExtensionLoadFailures.failures.value.length;
 
     // Only a truly empty install (no sources at all; repositories are not

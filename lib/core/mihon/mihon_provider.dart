@@ -1,7 +1,6 @@
 import '../desktop/extension_runtime.dart';
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -25,12 +24,12 @@ const ExtensionChannel _mihonChannel = ExtensionChannel('zangetsu/mihon');
 
 /// Evicts the native OkHttp response cache that Mihon AND Aniyomi share, so a
 /// manual refresh re-hits the source instead of serving the 10-min-cached JSON.
-/// Best-effort: a missing channel (iOS) or no loaded source is a silent no-op.
+/// Best-effort: a missing runtime or no loaded source is a silent no-op.
 Future<void> clearMihonHttpCache() async {
   try {
     await _mihonChannel.invokeMethod<String>('clearHttpCache');
   } catch (_) {
-    // No channel (non-Android) or nothing loaded — nothing to clear.
+    // No runtime or nothing loaded — nothing to clear.
   }
 }
 
@@ -48,26 +47,17 @@ Future<void> clearMihonHttpCache() async {
 /// method surface deliberately diverges from the anime twin in ONE place:
 /// chapter listing is `getChapters`, not `getEpisodes` (manga domain
 /// language — the payload carries `chapter_number`/`scanlator`). Every method
-/// name and argument key below is verified against
-/// `android/app/src/main/kotlin/com/spyou/watch_app/mihon/MihonBridge.kt`'s
-/// `when` block, not inferred from the anime twin.
+/// name and argument key below matches the desktop extension runtime's
+/// `zangetsu/mihon` handler, not inferred from the anime twin.
 ///
 /// This is a reading source, not a video one: [getVideoSources] always
 /// returns `[]` and [getText] always throws — Mihon is manga-only, novels
 /// stay on the JS path.
 ///
 /// Unlike the anime twin, the channel-calling methods below do NOT guard on
-/// `Platform.isAndroid`. That guard is provably redundant: [_safeInvoke]'s
-/// catch-all already turns a missing channel (`MissingPluginException`, e.g.
-/// on iOS, where Mihon is Android-only) into the same null/empty result the
-/// guard short-circuits to — so dropping it changes no production behaviour.
-/// What it does change is testability: `Platform.isAndroid` reflects the
-/// real host OS and can't be faked in `flutter test` (verified — it reports
-/// `false` on the macOS/Linux test runner), so a guarded method is simply
-/// unreachable from a host unit test. That's exactly why no test file for
-/// `AniyomiProvider`/`CloudStreamProvider` exercises their channel calls
-/// either. This task requires real, assertable channel-argument tests, so
-/// the guard is dropped here rather than carried over unreachable.
+/// the runtime being available: [_safeInvoke]'s catch-all already turns a
+/// missing handler (`MissingPluginException`) into the same null/empty
+/// result, and leaving the guard out keeps the channel calls testable.
 class MihonProvider implements BaseProvider, ReadingProvider {
   MihonProvider({required this.info});
 
@@ -279,9 +269,8 @@ class MihonProvider implements BaseProvider, ReadingProvider {
     final raw = await _safeInvoke('getPages', {
       'sourceId': info.id,
       'url': chapterUrl,
-      // Windows surfaces the challenge so the desktop reader can offer a
-      // solve; phone and TV keep upstream's ProviderException path.
-    }, surfaceCloudflare: Platform.isWindows);
+      // Surface the challenge so the desktop reader can offer a solve.
+    }, surfaceCloudflare: true);
     // null means the CALL failed — _safeInvoke swallows network errors, source
     // errors and Cloudflare challenges alike. Returning [] for that made a
     // failure indistinguishable from a chapter that genuinely has no pages,
@@ -301,51 +290,16 @@ class MihonProvider implements BaseProvider, ReadingProvider {
       throw ProviderException('getPages returned unreadable data: $e');
     }
     if (pages.isEmpty) return pages;
-    if (Platform.isWindows) {
-      return [
-        for (final page in pages)
-          PageImage(
-            url: page.url,
-            headers: {...?page.headers, 'x-mihon-src': '${info.id}'},
-          ),
-      ];
-    }
-
-    // Attach the source's Cloudflare session (cf_clearance cookie + matching
-    // UA) to each page so Flutter's image loader can fetch pages from a
-    // Cloudflare-gated image host (e.g. static.comix.to). Empty/no-op for
-    // sources that aren't behind Cloudflare.
-    //
-    // Its own try: this is a bonus on top of pages we already have, so a
-    // failure here hands back the plain list rather than failing a chapter
-    // that was fetched perfectly well.
-    try {
-      final cookieHeaders = await _imageCookieHeaders(pages.first.url);
-      if (cookieHeaders.isEmpty) return pages;
-      return [
-        for (final p in pages)
-          PageImage(url: p.url, headers: {...?p.headers, ...cookieHeaders}),
-      ];
-    } catch (e) {
-      debugPrint('[mihon] cookie headers failed for $chapterUrl: $e');
-      return pages;
-    }
-  }
-
-  /// Cookie + User-Agent to send with page-image requests so
-  /// `cached_network_image` can clear a Cloudflare-gated image host, via the
-  /// native `imageCookie` (reads the WebView CookieManager the solve wrote to).
-  Future<Map<String, String>> _imageCookieHeaders(String url) async {
-    try {
-      final res = await _mihonChannel.invokeMethod<Map<dynamic, dynamic>>(
-        'imageCookie',
-        {'url': url},
-      );
-      if (res == null) return const {};
-      return res.map((k, v) => MapEntry(k.toString(), v.toString()));
-    } catch (_) {
-      return const {};
-    }
+    // Mark every page with its source so the reader fetches it through the
+    // extension runtime (which carries the Cloudflare session) rather than
+    // a plain HTTP client.
+    return [
+      for (final page in pages)
+        PageImage(
+          url: page.url,
+          headers: {...?page.headers, 'x-mihon-src': '${info.id}'},
+        ),
+    ];
   }
 
   /// Mihon manga sources never serve novel text — novels stay on the JS
@@ -378,8 +332,8 @@ class MihonProvider implements BaseProvider, ReadingProvider {
     } on PlatformException catch (e) {
       if (surfaceCloudflare && e.code == 'CLOUDFLARE') {
         throw CloudflareRequiredException(
-          // The Windows runtime sends the URL in details; Android's
-          // MihonBridge sends it in message.
+          // The runtime sends the URL in details; message and the source
+          // base URL are kept as fallbacks.
           e.details is String && '${e.details}'.startsWith('http')
               ? '${e.details}'
               : (e.message?.isNotEmpty ?? false)

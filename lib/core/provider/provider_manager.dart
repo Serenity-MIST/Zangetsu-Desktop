@@ -5,12 +5,10 @@ import '../profiles/profile_sources.dart';
 import '../ui/global_messenger.dart';
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/services.dart';
 
 import '../aniyomi/aniyomi_extension_service.dart';
 import '../aniyomi/aniyomi_provider.dart';
@@ -23,7 +21,6 @@ import '../models/media_item.dart';
 import '../models/page_content.dart';
 import '../models/provider_info.dart';
 import '../models/video_source.dart';
-import '../platform/apple_tv.dart';
 import 'base_provider.dart';
 import 'cf_clearance_store.dart';
 import 'cf_solve_needed.dart';
@@ -120,7 +117,7 @@ class _JsHost {
   static const Duration maxProviderCallTimeout = Duration(seconds: 25);
 
   _JsHost({required this.dio, this.clearanceSolver}) {
-    _engine = JsEngine(onChannel: _onChannel, polling: isAppleTv);
+    _engine = JsEngine(onChannel: _onChannel);
   }
 
   final Future<Map<String, dynamic>?> Function(String)? clearanceSolver;
@@ -146,7 +143,6 @@ class _JsHost {
   final Dio dio;
   late final JsEngine _engine;
   final Map<String, JsProvider> providers = {};
-  int _providerCallSeq = 0;
 
   // Serialize every provider call onto ONE queue. flutter_js/QuickJS is single-
   // threaded and non-reentrant; overlapping calls race its async FFI callback
@@ -157,14 +153,9 @@ class _JsHost {
   // event loop — i.e. this can't deadlock.
 
   // Cloudflare bridge: JS providers opt into a CF-cleared request via
-  // fetch(url, { browser: true }). We reuse the native WebView solver (the same
-  // one the CloudStream side uses) over a MethodChannel and cache the solved
-  // clearance cookie + matching User-Agent per host. Android-only; on platforms
-  // without the handler the invoke throws and we fall back to a plain request.
-  static const MethodChannel _cf = MethodChannel('zangetsu/cloudstream');
-
-  /// The novel path's OkHttp lane — see [_retryOverNative].
-  static const MethodChannel _novelHttp = MethodChannel('zangetsu/novel_http');
+  // fetch(url, { browser: true }). The Windows verification browser
+  // ([DesktopCloudflare]) solves the challenge, and the solved clearance
+  // cookie + matching User-Agent are cached per host.
   final Map<String, String> _cfCookie = {}; // host -> cf_clearance cookie(s)
   final Map<String, String> _cfUa = {}; // host -> the solving User-Agent
   // Persists solved clearances across restarts so a JS source cleared once
@@ -335,9 +326,6 @@ class _JsHost {
     _suppressCfSolve = _passiveDepth > 0 || method == 'search';
     try {
       final argsJson = jsonEncode(args);
-      if (isAppleTv) {
-        return await _runAppleTvCall(sourceId, method, argsJson, timeout);
-      }
       // __callProviderT (not __callProvider): a JS-side deadline settles the
       // promise even if the source hangs, so flutter_js's promise poller stops
       // instead of spinning QuickJS forever. The .timeout() below stays as a
@@ -384,95 +372,6 @@ class _JsHost {
     }
   }
 
-  /// Physical tvOS cannot call Dart re-entrantly through JavaScriptCore's FFI
-  /// sendMessage callback. JS queues native requests; Dart polls, services
-  /// them, and injects their results back into the runtime.
-  Future<String> _runAppleTvCall(
-    String sourceId,
-    String method,
-    String argsJson,
-    Duration timeout,
-  ) async {
-    final callId = 'p${++_providerCallSeq}';
-    final expr =
-        '''
-(function() {
-  __callProvider(
-    ${jsonEncode(sourceId)},
-    ${jsonEncode(method)},
-    ${jsonEncode(argsJson)}
-  ).then(
-    function(value) {
-      globalThis.__providerResults[${jsonEncode(callId)}] =
-        { ok: true, value: value };
-    },
-    function(error) {
-      globalThis.__providerResults[${jsonEncode(callId)}] =
-        { ok: false, error: String(error) };
-    }
-  );
-  return 'scheduled';
-})()
-''';
-    final scheduled = await _engine.eval(expr);
-    if (scheduled.isError || scheduled.value != 'scheduled') {
-      throw JsRuntimeException(
-        'Could not schedule $sourceId.$method: ${scheduled.value}',
-      );
-    }
-    return _pumpAppleTvCall(callId, method, timeout);
-  }
-
-  Future<String> _pumpAppleTvCall(
-    String callId,
-    String method,
-    Duration timeout,
-  ) async {
-    final deadline = DateTime.now().add(timeout);
-    while (DateTime.now().isBefore(deadline)) {
-      final requestsResult = await _engine.eval(
-        'JSON.stringify(globalThis.__nativeRequests.splice(0))',
-      );
-      final decoded = jsonDecode(requestsResult.value);
-      if (decoded is List) {
-        for (final raw in decoded) {
-          if (raw is! Map) continue;
-          final request = Map<String, dynamic>.from(raw);
-          final channel = request['channel'];
-          final payload = request['payload'];
-          if (channel == 'fetch') {
-            await _onFetch(payload);
-          } else if (channel == 'crypto') {
-            _onCrypto(payload);
-          } else if (channel == 'console') {
-            _onConsole(payload);
-          } else if (channel == 'timer') {
-            _onTimer(payload);
-          }
-        }
-      }
-
-      final result = await _engine.eval('''
-(function() {
-  var value = globalThis.__providerResults[${jsonEncode(callId)}];
-  if (!value) return '';
-  delete globalThis.__providerResults[${jsonEncode(callId)}];
-  return JSON.stringify(value);
-})()
-''');
-      if (result.value.isNotEmpty) {
-        final payload = jsonDecode(result.value) as Map<String, dynamic>;
-        if (payload['ok'] == true) {
-          return (payload['value'] ?? '').toString();
-        }
-        final error = (payload['error'] ?? 'unknown provider error').toString();
-        throw JsRuntimeException(error);
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-    }
-    throw JsRuntimeException('$method timed out after ${timeout.inSeconds}s');
-  }
-
   Map<String, dynamic> _coerceMap(dynamic raw) {
     if (raw is String) return jsonDecode(raw) as Map<String, dynamic>;
     if (raw is Map) return Map<String, dynamic>.from(raw);
@@ -513,7 +412,7 @@ class _JsHost {
       //
       // That opt-in used to run the native solver BEFORE the first request to
       // a cold host, and the solver waits on a real WebView — up to
-      // [solveTimeout]. JS providers run on the UI isolate, so that wait is an
+      // about 30 s. JS providers run on the UI isolate, so that wait is an
       // app nobody can touch. AnimeKai set the flag, anikai.cc wasn't actually
       // challenging, and a tester's recording showed the UI unusable for the
       // whole stretch; on a device with the clearance already cached the same
@@ -534,12 +433,10 @@ class _JsHost {
       // OWNER-DISABLED 2026-10-03 (see above): nothing is ever attached now.
       // final sentClearance = _cfCookie.containsKey(host);
       debugPrint('[fetch] $method $url${wantCf ? ' (cf)' : ''}');
-      if (Platform.isWindows) {
-        _ensureCfRestored();
-        _applyCf(host, hdr);
-      }
+      _ensureCfRestored();
+      _applyCf(host, hdr);
       var resp = await _request(url, method, hdr, body, follow, tMs);
-      if (Platform.isWindows && _looksLikeCfChallenge(resp) &&
+      if (_looksLikeCfChallenge(resp) &&
           DesktopFlareSolverr.hasVerifiedUrl(url) &&
           const ['GET', 'POST'].contains(method.toUpperCase())) {
         // A clearance can be valid in WebView2 while the site's protection
@@ -564,12 +461,11 @@ class _JsHost {
           // available; a browser failure must never be presented as content.
         }
       }
-      if (Platform.isWindows && _looksLikeCfChallenge(resp)) {
+      if (_looksLikeCfChallenge(resp)) {
         _cfCookie.remove(host);
         _cfStore.forget(host);
         CfSolveNeeded.needsSolve(host, url, sourceId: srcId);
-      } else if (Platform.isWindows &&
-          desktopShouldClearCfFlag(
+      } else if (desktopShouldClearCfFlag(
             hostFlagged: CfSolveNeeded.hostFlagged(host),
             usesJsSolver: CfSolveNeeded.usesJsSolver(host),
             challenged: false,
@@ -582,16 +478,9 @@ class _JsHost {
         // stops asking.
         CfSolveNeeded.clear(host);
       }
-      // OWNER-DISABLED 2026-10-03 (see above): no blocked-lane retry, no
-      // challenge solve + replay, no needs-solve recording. The raw response
-      // goes straight to the provider.
-      // if (Platform.isAndroid && follow && _looksLikeBlocked(resp)) {
-      //   final viaNative = await _retryOverNative(url, method, hdr, body);
-      //   if (viaNative != null && (viaNative.statusCode ?? 0) < 400) {
-      //     debugPrint('[fetch] retried over native lane -> ${viaNative.statusCode}');
-      //     resp = viaNative;
-      //   }
-      // }
+      // OWNER-DISABLED 2026-10-03 (see above): no challenge solve + replay,
+      // no needs-solve recording. The raw response goes straight to the
+      // provider.
       // if (_looksLikeCfChallenge(resp) && !_suppressCfSolve) {
       // OWNER-DISABLED 2026-10-03 (see above): whole challenge block off.
       //   A challenge despite a clearance WE sent means it's stale → forget it
@@ -744,15 +633,9 @@ class _JsHost {
     );
   }
 
-  /// Solve Cloudflare for [host] via the native WebView solver and cache the
-  /// clearance cookie + matching UA. Best-effort; silent on failure or on
-  /// platforms without the native handler (the MethodChannel invoke throws).
-  /// Solve CF for [host], deduping concurrent callers onto one in-flight solve.
-  /// Ceiling for one native Cloudflare solve. The solver itself gives the
-  /// challenge about 30s, so this only catches the case where it never comes
-  /// back at all.
-  static const Duration solveTimeout = Duration(seconds: 35);
-
+  /// Solve Cloudflare for [host] via the Windows verification browser and
+  /// cache the clearance cookie + matching UA. Best-effort; silent on failure.
+  /// Concurrent callers are deduped onto one in-flight solve.
   Future<void> _solveCf(String url, String host) {
     final existing = _cfInflight[host];
     if (existing != null) return existing; // a solve for this host is running
@@ -780,16 +663,10 @@ class _JsHost {
       // host into a screen that span forever with nothing to act on.
       final res = clearanceSolver != null
           ? await clearanceSolver!(url)
-          : Platform.isWindows
-          ? await DesktopCloudflare.solve(url)
-          : await _cf
-                .invokeMapMethod<String, dynamic>('solveCloudflare', {
-                  'url': url,
-                })
-                .timeout(solveTimeout);
+          : await DesktopCloudflare.solve(url);
       final cookie = res?['cookie'] as String?;
       final ua = res?['userAgent'] as String?;
-      final browserVerified = Platform.isWindows && res?['verified'] == true;
+      final browserVerified = res?['verified'] == true;
       if ((cookie != null && cookie.isNotEmpty) || browserVerified) {
         _cfCookie[host] = cookie ?? '';
         _cfFailedAt.remove(host); // solved → clear any negative-cache mark
@@ -803,7 +680,7 @@ class _JsHost {
         _cfFailedAt[host] = DateTime.now().millisecondsSinceEpoch;
       }
     } catch (_) {
-      // No native solver (iOS / not wired) or the invoke threw → also mark
+      // The solver threw → also mark
       // failed; we fall back to a plain request.
       _cfFailedAt[host] = DateTime.now().millisecondsSinceEpoch;
     }
@@ -859,53 +736,6 @@ class _JsHost {
   }
 
   /// True when a response is a Cloudflare interstitial rather than real content.
-  // Kept for the parked Android native retry (commented out in the request
-  // path), so the analyzer's unused warning is silenced on purpose.
-  // ignore: unused_element
-  bool _looksLikeBlocked(Response<dynamic> resp) => looksLikeCloudflareBlock(
-    resp.statusCode ?? 0,
-    resp.data?.toString() ?? '',
-  );
-
-  /// Repeat a blocked request on the native OkHttp lane, which speaks HTTP/2.
-  ///
-  /// Dio rides `dart:io HttpClient` (HTTP/1.1 only) and hosts like kwik.cx now
-  /// refuse that protocol outright. The novel path already carries an OkHttp
-  /// client for the same class of problem, so this borrows it rather than
-  /// standing up a second stack. Android-only; null on any failure, and the
-  /// caller then keeps the original response.
-  // Parked with the commented-out Android retry above; silenced on purpose.
-  // ignore: unused_element
-  Future<Response<dynamic>?> _retryOverNative(
-    String url,
-    String method,
-    Map<String, String> headers,
-    dynamic body,
-  ) async {
-    try {
-      final res = await _novelHttp.invokeMapMethod<String, dynamic>('request', {
-        'url': url,
-        'method': method,
-        'headers': headers,
-        'body': body is String ? body : (body == null ? null : '$body'),
-      });
-      if (res == null) return null;
-      final status = res['status'] as int? ?? 0;
-      final rawHeaders = (res['headers'] as Map?) ?? const {};
-      return Response<dynamic>(
-        requestOptions: RequestOptions(path: url),
-        statusCode: status,
-        data: res['body'] as String? ?? '',
-        headers: Headers.fromMap({
-          for (final e in rawHeaders.entries) '${e.key}': ['${e.value}'],
-        }),
-      );
-    } catch (_) {
-      // No handler (iOS/desktop), or the lane failed. Keep what we had.
-      return null;
-    }
-  }
-
   bool _looksLikeCfChallenge(Response<dynamic> resp) => looksLikeCfChallenge(
     status: resp.statusCode ?? 0,
     cfMitigated: resp.headers.value('cf-mitigated'),
@@ -1377,11 +1207,11 @@ class ProviderManager implements ProviderRuntimeLoader {
     _host.resetHealth(id);
   }
 
-  /// Manually solve Cloudflare for [host] (opening [url] in the native
-  /// solver) after the fetch path flagged it via `CfSolveNeeded` — the
+  /// Manually solve Cloudflare for [host] (opening [url] in the verification
+  /// browser) after the fetch path flagged it via `CfSolveNeeded` — the
   /// search-suppressed case. Distinct from [MihonExtensionService
-  /// .solveCloudflare]: JS providers run on Dio, which has no jar reading
-  /// Android's shared CookieManager, so the solved cookie has to land in
+  /// .solveCloudflare]: JS providers run on Dio, which has no jar shared
+  /// with the extension runtime, so the solved cookie has to land in
   /// THIS host's own cache, not just the system-wide one. Returns true once
   /// a clearance is obtained.
   Future<bool> solveCloudflareForHost(String host, String url) =>

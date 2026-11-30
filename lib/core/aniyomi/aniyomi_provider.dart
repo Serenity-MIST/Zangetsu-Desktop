@@ -2,7 +2,6 @@ import '../desktop/desktop_extension_unsupported.dart';
 import '../desktop/extension_runtime.dart';
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -95,8 +94,7 @@ class AniyomiProvider implements BaseProvider {
   /// the corresponding native calls.  Category is unused for Aniyomi.
   @override
   Future<List<HomeSection>?> getHome({String category = 'sub'}) async {
-    if (!Platform.isAndroid && !DesktopExtensionRuntime.isAvailable)
-      return null;
+    if (!DesktopExtensionRuntime.isAvailable) return null;
     final results = await Future.wait<List<MediaItem>>([
       popular(),
       _fetchLatest(),
@@ -128,8 +126,7 @@ class AniyomiProvider implements BaseProvider {
     int dateRange = 7,
     int page = 1,
   }) async {
-    if (!Platform.isAndroid && !DesktopExtensionRuntime.isAvailable)
-      return const [];
+    if (!DesktopExtensionRuntime.isAvailable) return const [];
     // surfaceCloudflare: this feeds the Home rows, the one screen that can
     // offer the visible solve. See [_safeInvoke].
     return _invokeAnimeList('getPopular', {
@@ -162,8 +159,7 @@ class AniyomiProvider implements BaseProvider {
     String category = '',
     String? filtersJson,
   }) async {
-    if (!Platform.isAndroid && !DesktopExtensionRuntime.isAvailable)
-      return const [];
+    if (!DesktopExtensionRuntime.isAvailable) return const [];
     final args = <String, dynamic>{
       'sourceId': info.id,
       'query': query,
@@ -172,20 +168,15 @@ class AniyomiProvider implements BaseProvider {
     if (filtersJson != null && filtersJson.isNotEmpty) {
       args['filters'] = filtersJson;
     }
-    // Windows search can offer the visible Cloudflare solve as well; other
-    // platforms surface it from the Home rows only, as upstream does.
-    return _invokeAnimeList(
-      'search',
-      args,
-      surfaceCloudflare: Platform.isWindows,
-    );
+    // Windows search offers the visible Cloudflare solve as well, not only
+    // the Home rows.
+    return _invokeAnimeList('search', args, surfaceCloudflare: true);
   }
 
   /// Returns the typed filter schema for this source, or an empty list when
-  /// the source has no filters or the platform is not Android.
+  /// the source has no filters or the extension runtime is unavailable.
   Future<List<AniyomiFilter>> getFilters() async {
-    if (!Platform.isAndroid && !DesktopExtensionRuntime.isAvailable)
-      return const [];
+    if (!DesktopExtensionRuntime.isAvailable) return const [];
     final raw = await _safeInvoke('getFilterList', {'sourceId': info.id});
     if (raw == null || raw.isEmpty) return const [];
     return AniyomiFilters.parse(raw);
@@ -202,8 +193,7 @@ class AniyomiProvider implements BaseProvider {
       type: ProviderType.anime,
       sourceId: sourceId,
     );
-    if (!Platform.isAndroid && !DesktopExtensionRuntime.isAvailable)
-      return fallback;
+    if (!DesktopExtensionRuntime.isAvailable) return fallback;
 
     // Aniyomi separates getDetails (anime metadata) from getEpisodes (list).
     // Fetch both in parallel to keep latency tight.
@@ -237,8 +227,7 @@ class AniyomiProvider implements BaseProvider {
     String url, {
     String category = 'sub',
   }) async {
-    if (!Platform.isAndroid && !DesktopExtensionRuntime.isAvailable)
-      return const [];
+    if (!DesktopExtensionRuntime.isAvailable) return const [];
     final raw = await _safeInvoke('getEpisodes', {
       'sourceId': info.id,
       'url': url,
@@ -254,8 +243,7 @@ class AniyomiProvider implements BaseProvider {
     String episodeUrl, {
     bool fast = false,
   }) async {
-    if (!Platform.isAndroid && !DesktopExtensionRuntime.isAvailable)
-      return const [];
+    if (!DesktopExtensionRuntime.isAvailable) return const [];
     final raw = await _safeInvoke('getVideoList', {
       'sourceId': info.id,
       'url': episodeUrl,
@@ -295,8 +283,7 @@ class AniyomiProvider implements BaseProvider {
     bool fetchDetails = true,
     bool fetchEpisodes = true,
   }) async {
-    if (!Platform.isAndroid && !DesktopExtensionRuntime.isAvailable)
-      return const [];
+    if (!DesktopExtensionRuntime.isAvailable) return const [];
     final raw = await _safeInvoke('getAnimeEpisodeUpdate', {
       'sourceId': info.id,
       'url': url,
@@ -316,8 +303,7 @@ class AniyomiProvider implements BaseProvider {
     bool fetchDetails = true,
     bool fetchSeasons = true,
   }) async {
-    if (!Platform.isAndroid && !DesktopExtensionRuntime.isAvailable)
-      return const [];
+    if (!DesktopExtensionRuntime.isAvailable) return const [];
     return _invokeAnimeList('getAnimeSeasonUpdate', {
       'sourceId': info.id,
       'url': url,

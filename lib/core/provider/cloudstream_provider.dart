@@ -3,7 +3,6 @@ import '../profiles/profile_sources.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:watch_app/core/hive/safe_box.dart';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -24,11 +23,9 @@ import 'cs_repo_url.dart';
 import '../desktop/cloudstream_catalog.dart';
 import '../desktop/cloudstream_runtime.dart';
 
-/// Bridge to the CloudStream plugin host: the native MethodChannel on Android,
-/// the desktop companion on Windows. All methods are async and return
-/// JSON-shaped collections. Every call is guarded by [_csSupported] at the call
-/// site; the host itself never throws past the guards below (failures degrade
-/// to empty/safe values).
+/// Bridge to the CloudStream plugin host: the Windows desktop runtime. All
+/// methods are async and return JSON-shaped collections; callers catch
+/// failures and degrade to empty/safe values.
 final _csChannel = _CloudStreamHost();
 
 /// Replaces only the platform transport in isolated provider contract tests.
@@ -37,31 +34,19 @@ final _csChannel = _CloudStreamHost();
 Future<dynamic> Function(String method, dynamic arguments)?
 cloudStreamHostOverride;
 
-/// Platforms with an installed native or companion CloudStream host.
-bool get _csSupported => Platform.isAndroid || Platform.isWindows;
-
-/// Selects the Android method channel or Windows companion without changing
-/// the provider-facing method names or callback payloads.
+/// Routes calls to the Windows CloudStream runtime without changing the
+/// provider-facing method names or callback payloads.
 class _CloudStreamHost {
-  static const native = MethodChannel('zangetsu/cloudstream');
-
   /// Forwards an operation and preserves its expected channel result type.
   Future<T?> invokeMethod<T>(String method, [dynamic args]) async {
     final override = cloudStreamHostOverride;
     if (override != null) return (await override(method, args)) as T?;
-    if (Platform.isWindows) {
-      return (await DesktopCloudStream.instance.call(method, args)) as T?;
-    }
-    return native.invokeMethod<T>(method, args);
+    return (await DesktopCloudStream.instance.call(method, args)) as T?;
   }
 
   /// Attaches app callbacks to the active platform host's event stream.
   void setMethodCallHandler(Future<dynamic> Function(MethodCall)? handler) {
-    if (Platform.isWindows) {
-      DesktopCloudStream.instance.onEvent = handler;
-    } else {
-      native.setMethodCallHandler(handler);
-    }
+    DesktopCloudStream.instance.onEvent = handler;
   }
 }
 
@@ -99,10 +84,9 @@ String csMainPageCategoryId(String name, String data) =>
 }
 
 /// Whether the CloudStream source [apiName] exposes its OWN settings UI
-/// (the plugin's `openSettings`, e.g. AnimePahe's server picker). Android-only;
-/// any failure degrades to `false`.
+/// (the plugin's `openSettings`, e.g. AnimePahe's server picker). Any
+/// failure degrades to `false`.
 Future<bool> csPluginHasSettings(String apiName) async {
-  if (!_csSupported) return false;
   try {
     return await _csChannel.invokeMethod<bool>('hasPluginSettings', {
           'name': apiName,
@@ -114,10 +98,9 @@ Future<bool> csPluginHasSettings(String apiName) async {
 }
 
 /// Opens the CloudStream source [apiName]'s OWN settings UI in the native host
-/// activity (the plugin renders its bottom sheet / dialog). Android-only; safe
-/// no-op on failure or other platforms.
+/// activity (the plugin renders its bottom sheet / dialog). Safe no-op on
+/// failure.
 Future<void> csPluginOpenSettings(String apiName) async {
-  if (!_csSupported) return;
   try {
     await _csChannel.invokeMethod('openPluginSettings', {'name': apiName});
   } catch (_) {}
@@ -125,11 +108,9 @@ Future<void> csPluginOpenSettings(String apiName) async {
 
 /// Clears the CloudStream source [apiName]'s OWN stored state — its
 /// DataStore-backed settings and any cookies for its site — without touching
-/// any other plugin. Android-only; returns false on any failure or other
-/// platform, so a caller can tell "nothing to clear" and "couldn't clear"
-/// apart from a genuine success.
+/// any other plugin. Returns false on any failure, so a caller can tell
+/// "nothing to clear" and "couldn't clear" apart from a genuine success.
 Future<bool> csPluginResetData(String apiName) async {
-  if (!_csSupported) return false;
   try {
     return await _csChannel.invokeMethod<bool>('resetPluginData', {
           'name': apiName,
@@ -146,7 +127,7 @@ Future<bool> csPluginResetData(String apiName) async {
 /// resolves its live domain (e.g. by fetching a redirect list at runtime), so
 /// the listing-time snapshot a [CloudStreamProvider] carries can point at a
 /// domain the plugin has already moved off by the time the user acts on it.
-/// No native solver on this platform (iOS / not wired) or the plugin isn't
+/// No solver available or the plugin isn't
 /// loaded → the channel throws/answers null, same as [ProviderManager]'s own
 /// Cloudflare channel call — this degrades to null either way, and callers
 /// fall back to the cached listing value.
@@ -325,13 +306,12 @@ class CloudStreamProvider implements BaseProvider {
     int page, {
     String category = '',
   }) async {
-    if (!_csSupported) return const [];
     try {
       final raw = await _csChannel.invokeMethod<List<dynamic>>('search', {
         'name': hostKey,
         'query': query,
-        // The Windows companion pages search results; Android ignores pages.
-        if (Platform.isWindows) 'page': page,
+        // The Windows runtime pages search results.
+        'page': page,
       });
       return (raw ?? const []).map(_mediaItemFromMap).toList();
     } catch (e) {
@@ -350,7 +330,6 @@ class CloudStreamProvider implements BaseProvider {
   Future<({List<MediaItem> items, String? error})> searchWithStatus(
     String query,
   ) async {
-    if (!_csSupported) return (items: const <MediaItem>[], error: null);
     final raw = await _csChannel.invokeMethod<Map<dynamic, dynamic>>(
       'searchStatus',
       {'name': hostKey, 'query': query},
@@ -367,15 +346,6 @@ class CloudStreamProvider implements BaseProvider {
 
   @override
   Future<MediaDetail> getDetail(String url, {String category = 'sub'}) async {
-    if (!_csSupported) {
-      return MediaDetail(
-        id: url,
-        title: '',
-        url: url,
-        type: _providerType,
-        sourceId: sourceId,
-      );
-    }
     final raw = await _csChannel.invokeMethod<Map<dynamic, dynamic>>('load', {
       'name': hostKey,
       'url': url,
@@ -511,7 +481,6 @@ class CloudStreamProvider implements BaseProvider {
     String episodeUrl, {
     bool fast = false,
   }) async {
-    if (!_csSupported) return const [];
     final key = '$hostKey|$episodeUrl';
     _inFlightLinks.add(key);
     try {
@@ -549,7 +518,7 @@ class CloudStreamProvider implements BaseProvider {
   /// idempotent: unknown/finished keys are a no-op there, and a hunt that
   /// answers between the send and the cancel simply resolves normally.
   static Future<void> cancelInFlightLinks() async {
-    if (!_csSupported || _inFlightLinks.isEmpty) return;
+    if (_inFlightLinks.isEmpty) return;
     final keys = _inFlightLinks.toList();
     _inFlightLinks.clear();
     for (final key in keys) {
@@ -577,9 +546,6 @@ class CloudStreamProvider implements BaseProvider {
   Future<({List<VideoSource> sources, bool done})> pollVideoSources(
     String episodeUrl,
   ) async {
-    if (!_csSupported) {
-      return (sources: const <VideoSource>[], done: true);
-    }
     final raw = await _csChannel.invokeMethod<Map<dynamic, dynamic>>(
       'pollLinks',
       {'name': hostKey, 'data': episodeUrl},
@@ -724,7 +690,6 @@ class CloudStreamProvider implements BaseProvider {
       jsonDecode(s) as List<dynamic>;
 
   Future<List<HomeSection>?> _fetchHome() async {
-    if (!_csSupported) return null;
     // Native returns the feed as a JSON STRING (serialized on its background
     // thread). Handing Flutter a nested List<Map> would make the platform
     // channel encode it on the UI thread — which skips frames on big feeds like
@@ -770,10 +735,9 @@ class CloudStreamProvider implements BaseProvider {
 
   /// One further page of a CloudStream `mainPage` category, for the "See all"
   /// browse grid's infinite scroll. [categoryId] preserves both category fields
-  /// produced in [_fetchHome]; [page] is 1-based. Android-only; returns `[]` on
+  /// produced in [_fetchHome]; [page] is 1-based. Returns `[]` on
   /// any error (never throws) so a failed page just stops the scroll.
   Future<List<MediaItem>> browseMainPage(String categoryId, int page) async {
-    if (!_csSupported) return const [];
     final (:name, :data) = csMainPageCategory(categoryId);
     try {
       final raw = await _csChannel.invokeMethod<List<dynamic>>(
@@ -947,7 +911,7 @@ class CsRepoGroup {
 }
 
 /// Owns the set of installed CloudStream sources and the channel calls that
-/// build them. Android-only: every method is a no-op (returns empty) elsewhere.
+/// build them through the Windows CloudStream runtime.
 ///
 /// Repos added via [addRepo] are persisted to a small Hive box ([boxName]) so
 /// the owner/repo grouping survives a restart even though the loaded sources
@@ -994,8 +958,8 @@ class CloudStreamManager extends ChangeNotifier {
   static const String _disabledKey = 'disabled';
   static const String _notifyUpdatesKey = 'notifyUpdates';
 
-  /// Opens the persisted-repo box. Safe on every platform (only the channel
-  /// calls are Android-gated). Must be called before constructing the manager.
+  /// Opens the persisted-repo box. Must be called before constructing the
+  /// manager.
   static Future<void> init() async {
     if (!Hive.isBoxOpen(boxName)) {
       await openBoxSafely(boxName);
@@ -1151,7 +1115,7 @@ class CloudStreamManager extends ChangeNotifier {
   }
 
   /// Remove a repo entirely: unregister + delete its cached `.cs3`s natively,
-  /// drop the persisted record, and rebuild. No-op channel on non-Android.
+  /// drop the persisted record, and rebuild.
   Future<void> deleteRepo(String url) async {
     _requireOwnList();
     final repo = _repos.firstWhere(
@@ -1176,7 +1140,7 @@ class CloudStreamManager extends ChangeNotifier {
       files = deletable;
       dropRecord = await p.removeOwner(ProfileSources.nsCsRepo, url);
     }
-    if (_csSupported && files.isNotEmpty) {
+    if (files.isNotEmpty) {
       try {
         final raw = await _csChannel.invokeMethod<List<dynamic>>('deleteRepo', {
           'files': files,
@@ -1196,9 +1160,8 @@ class CloudStreamManager extends ChangeNotifier {
   /// Update a repo: re-fetch its manifest and re-download + load ONLY the
   /// installed plugins whose version changed (already-current ones are skipped
   /// natively). Updates the persisted record + rebuilds. Returns the number of
-  /// plugins ACTUALLY updated (0 = already up to date). No-op on non-Android.
+  /// plugins ACTUALLY updated (0 = already up to date).
   Future<int> updateRepo(String url) async {
-    if (!_csSupported) return 0;
     try {
       final repo = await _csChannel.invokeMethod<Map<dynamic, dynamic>>(
         'updateRepo',
@@ -1222,9 +1185,9 @@ class CloudStreamManager extends ChangeNotifier {
   /// READ-ONLY: re-fetch [url]'s catalog natively and record which installed
   /// plugins have a newer version online — WITHOUT downloading anything (no disk
   /// or plugin-state mutation). Updates [_updates] for this repo + notifies.
-  /// Returns the outdated list (empty off Android or on any error — never throws).
+  /// Returns the outdated list (empty on any error — never throws).
   Future<List<CsUpdate>> checkRepoUpdates(String url) async {
-    if (!_csSupported || url.isEmpty) return const [];
+    if (url.isEmpty) return const [];
     try {
       final res = await _csChannel.invokeMethod<Map<dynamic, dynamic>>(
         'checkRepoUpdates',
@@ -1251,9 +1214,8 @@ class CloudStreamManager extends ChangeNotifier {
 
   /// Checks EVERY added repo for plugin updates (read-only). Debounced to once
   /// per [_updatesTtl] unless [force]. Returns the total number of updates found.
-  /// Best-effort — a repo that fails to check is skipped. No-op off Android.
+  /// Best-effort — a repo that fails to check is skipped.
   Future<int> checkAllUpdates({bool force = false}) async {
-    if (!_csSupported) return 0;
     final last = _lastUpdateCheck;
     if (!force &&
         last != null &&
@@ -1273,9 +1235,8 @@ class CloudStreamManager extends ChangeNotifier {
 
   /// Update ONE installed plugin to its available newer version (download + load
   /// the new `.cs3`, repo-scoped via [repoUrl]). On success the plugin is dropped
-  /// from [_updates]. Rebuilds + notifies. No-op off Android; rethrows on failure.
+  /// from [_updates]. Rebuilds + notifies. Rethrows on failure.
   Future<void> updatePlugin(CsUpdate update, {required String repoUrl}) async {
-    if (!_csSupported) return;
     try {
       final raw = await _csChannel.invokeMethod<List<dynamic>>('updatePlugin', {
         'url': update.url,
@@ -1419,10 +1380,8 @@ class CloudStreamManager extends ChangeNotifier {
 
   /// Installs one plugin from a repo's catalog (download + load). [repoUrl] is
   /// the repository the user added — the cache file is tagged with it so the
-  /// SAME plugin installed from two repos lands in two files. Rebuilds. No-op
-  /// off Android.
+  /// SAME plugin installed from two repos lands in two files. Rebuilds.
   Future<void> installPlugin(CsPluginMeta plugin, {String repoUrl = ''}) async {
-    if (!_csSupported) return;
     _requireOwnList();
     final p = profiles;
     if (p != null) {
@@ -1472,7 +1431,6 @@ class CloudStreamManager extends ChangeNotifier {
     CsPluginMeta plugin, {
     String repoUrl = '',
   }) async {
-    if (!_csSupported) return;
     _requireOwnList();
     final p = profiles;
     if (p != null) {
@@ -1510,7 +1468,7 @@ class CloudStreamManager extends ChangeNotifier {
   /// Lazily fetches a repo's catalog if it isn't loaded yet (e.g. a repo added
   /// before per-plugin install existed). Best-effort; safe to call repeatedly.
   Future<void> ensureCatalog(String url) async {
-    if (!_csSupported || url.isEmpty) return;
+    if (url.isEmpty) return;
     final repo = _repos.firstWhere(
       (r) => (r['url'] ?? '').toString() == url,
       orElse: () => const {},
@@ -1550,9 +1508,8 @@ class CloudStreamManager extends ChangeNotifier {
   /// Adds a CloudStream repo by [url], fetching + persisting its catalog. Does
   /// NOT install anything — the user installs plugins one by one via
   /// [installPlugin]. Returns the number of installable plugins the repo
-  /// advertises. No-op on non-Android.
+  /// advertises.
   Future<int> addRepo(String rawUrl, {bool claim = true}) async {
-    if (!_csSupported) return 0;
     // [claim] false is the mega-repo bridge: a plugin registering more repos
     // while it loads must not hand them to whoever is signed in.
     if (claim) _requireOwnList();
@@ -1766,13 +1723,13 @@ class CloudStreamManager extends ChangeNotifier {
   }
 
   /// Loads any cached/installed plugins into the provider set AND reads the
-  /// persisted repo list into memory. No-op (channel) on non-Android; failures
-  /// are swallowed so a missing native channel can't break startup.
+  /// persisted repo list into memory. Failures are swallowed so a missing
+  /// runtime can't break startup.
   Future<void> loadInstalled() async {
     _loadRepos();
     // Windows ships with the Megix repo listed once, so a fresh PC install
     // has CloudStream sources to pick from.
-    if (Platform.isWindows && _box?.get('megixPresetAdded') != true) {
+    if (_box?.get('megixPresetAdded') != true) {
       if (!_repos.any((repo) => repo['url'] == megixRepoUrl)) {
         _upsertRepo({
           'url': megixRepoUrl,
@@ -1780,10 +1737,6 @@ class CloudStreamManager extends ChangeNotifier {
         }, fallbackUrl: megixRepoUrl);
       }
       await _box?.put('megixPresetAdded', true);
-    }
-    if (!_csSupported) {
-      notifyListeners();
-      return;
     }
     _wireRepoAddedBridge();
     try {

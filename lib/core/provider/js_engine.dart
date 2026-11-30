@@ -22,7 +22,7 @@ class JsResult {
 /// Receives what the runtime sends out on [kJsChannels].
 typedef JsChannelSink = void Function(String channel, dynamic payload);
 
-/// The QuickJS/JavaScriptCore runtime that hosts every JS provider. Behind an
+/// The QuickJS runtime that hosts every JS provider. Behind an
 /// interface because it runs in one of two places — see [JsEngine.new].
 ///
 /// Why it moved: flutter_js's `handlePromise` pumps the JS event loop from a
@@ -44,32 +44,27 @@ abstract class JsEngine {
   /// explicitly picked may take. Where this is false the old, tight budget has
   /// to stand — the wait would be a frozen screen.
   ///
-  /// Windows takes the isolate too: its QuickJS loads through FFI from any
-  /// isolate, and the Apple-only JavaScriptCore re-entry problem described in
-  /// [JsEngine.new] does not apply there. `flutter test` runs on a Windows
-  /// host but must keep the host-neutral default, so it is excluded.
+  /// Windows QuickJS loads through FFI from any isolate, so the app always
+  /// takes the isolate. `flutter test` must keep the host-neutral in-process
+  /// default, so it is excluded.
   static bool get runsOffUiIsolate =>
-      debugRunsOffUiIsolateOverride ??
-      (Platform.isAndroid || (Platform.isWindows && !_underFlutterTest));
+      debugRunsOffUiIsolateOverride ?? !_underFlutterTest;
 
   /// True inside `flutter test`, which sets FLUTTER_TEST in the environment.
   static bool get _underFlutterTest =>
       Platform.environment['FLUTTER_TEST'] == 'true';
 
-  /// Lets a test pretend either way — the host `flutter test` runs on is not
-  /// Android, so without this the isolate-only behaviour is unreachable.
+  /// Lets a test pretend either way — `flutter test` runs in-process, so
+  /// without this the isolate-only behaviour is unreachable.
   @visibleForTesting
   static bool? debugRunsOffUiIsolateOverride;
 
-  factory JsEngine({required JsChannelSink onChannel, bool polling = false}) {
-    // Android and Windows (QuickJS) only. Apple runs JavaScriptCore, whose FFI callback
-    // already cannot re-enter Dart while evaluate() holds the engine on
-    // physical tvOS (hence __usePollingBridge in js_bootstrap.dart). Until
-    // that can be tested on real hardware it keeps the runtime it has always
-    // had — same isolate, same behaviour.
+  /// The isolate engine in the app, the in-process one under `flutter test`
+  /// (see [runsOffUiIsolate]).
+  factory JsEngine({required JsChannelSink onChannel}) {
     return runsOffUiIsolate
-        ? _IsolateEngine(onChannel, polling: polling)
-        : _InProcessEngine(onChannel, polling: polling);
+        ? _IsolateEngine(onChannel)
+        : _InProcessEngine(onChannel);
   }
 
   /// Completes once the bootstrap has evaluated; fails if it could not.
@@ -93,7 +88,6 @@ abstract class JsEngine {
 /// both engines so there is exactly one copy of the setup.
 JavascriptRuntime _buildRuntime({
   required bool xhr,
-  required bool polling,
   required void Function(String channel, dynamic payload) onChannel,
 }) {
   final rt = xhr ? getJavascriptRuntime() : getJavascriptRuntime(xhr: false);
@@ -110,16 +104,15 @@ JavascriptRuntime _buildRuntime({
   if (r.isError) {
     throw JsRuntimeException('Bootstrap failed: ${r.stringResult}');
   }
-  if (polling) rt.evaluate('globalThis.__usePollingBridge = true;');
   return rt;
 }
 
 /// The runtime on the calling isolate — what the app did everywhere before,
-/// and still does on Apple and in tests.
+/// and still does in tests.
 class _InProcessEngine implements JsEngine {
-  _InProcessEngine(this._onChannel, {required bool polling}) {
+  _InProcessEngine(this._onChannel) {
     try {
-      _rt = _buildRuntime(xhr: true, polling: polling, onChannel: _onChannel);
+      _rt = _buildRuntime(xhr: true, onChannel: _onChannel);
       _ready.complete();
     } catch (e) {
       _dead = e;
@@ -180,7 +173,6 @@ class _InProcessEngine implements JsEngine {
 /// Body of the JS isolate. Top-level, as `Isolate.spawn` requires.
 void _jsIsolateMain(List<Object?> args) {
   final toHost = args[0] as SendPort;
-  final polling = args[1] as bool;
   final inbox = ReceivePort();
   toHost.send(inbox.sendPort);
 
@@ -191,7 +183,6 @@ void _jsIsolateMain(List<Object?> args) {
     // bootstrap brings its own fetch, and no provider uses XMLHttpRequest.
     rt = _buildRuntime(
       xhr: false,
-      polling: polling,
       onChannel: (channel, raw) {
         // QuickJS hands the payload back already jsonDecode'd; re-encode so
         // only primitives cross the port. The host's _coerceMap takes either.
@@ -269,8 +260,8 @@ void _jsIsolateMain(List<Object?> args) {
 
 /// The runtime on its own isolate, driven over a port.
 class _IsolateEngine implements JsEngine {
-  _IsolateEngine(this._onChannel, {required bool polling}) {
-    _spawn(polling);
+  _IsolateEngine(this._onChannel) {
+    _spawn();
   }
 
   final JsChannelSink _onChannel;
@@ -294,12 +285,12 @@ class _IsolateEngine implements JsEngine {
   /// screenful of 15-second waits.
   Object? _dead;
 
-  Future<void> _spawn(bool polling) async {
+  Future<void> _spawn() async {
     _fromIso.listen(_onMessage);
     try {
       _isolate = await Isolate.spawn(
         _jsIsolateMain,
-        [_fromIso.sendPort, polling],
+        [_fromIso.sendPort],
         onError: _fromIso.sendPort,
         onExit: _fromIso.sendPort,
         errorsAreFatal: false,

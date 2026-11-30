@@ -73,8 +73,6 @@ class AniyomiCallTicket {
 ///   arguments) to that running call instead of sending it twice;
 /// * drops waiting calls whose requester went away (see
 ///   [AniyomiCallTicket.cancel]).
-///
-/// Phone and TV never use it: Android runs each source natively.
 class AniyomiCallGate {
   /// A gate with [maxParallel] slots and a [callTimeout] per call.
   AniyomiCallGate({

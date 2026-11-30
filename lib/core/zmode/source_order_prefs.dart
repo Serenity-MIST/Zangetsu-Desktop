@@ -33,23 +33,11 @@ class SourceOrderPrefs {
   /// be mistaken for a fresh choice. Until a list is saved under its new key
   /// it reads the shared 'video' value (then the oldest keys), so both lists
   /// start exactly where the shared one was.
-  ///
-  /// The split is Windows only (see [_splitVideo]); phone and TV keep the one
-  /// shared 'video' bucket for everything that plays.
   static String bucketOf(ZKind kind) => switch (kind) {
     ZKind.manga => 'manga',
     ZKind.novel => 'novel',
-    _ =>
-      !_splitVideo
-          ? 'video'
-          : (kind == ZKind.anime ? 'video:anime' : 'video:movie'),
+    _ => kind == ZKind.anime ? 'video:anime' : 'video:movie',
   };
-
-  /// True where Anime and Movies/TV keep separate orders, limits and
-  /// off-lists: the Windows desktop app, whose Source Priority page shows two
-  /// lists. Elsewhere upstream's single merged 'video' bucket applies.
-  static bool get _splitVideo =>
-      defaultTargetPlatform == TargetPlatform.windows;
 
   /// True for the two playable buckets, which migrate from older keys.
   static bool _isVideo(ZKind kind) =>
@@ -70,16 +58,9 @@ class SourceOrderPrefs {
   List? _rawFor(ZKind kind, {String suffix = ''}) {
     final direct = _box.get('${bucketOf(kind)}$suffix');
     if (direct != null || !_isVideo(kind)) return direct;
-    // Off Windows [bucketOf] already is the shared key; fall back to the
-    // pre-merge keys in upstream's fixed order.
-    if (_splitVideo) {
-      final shared = _box.get('$_sharedVideoKey$suffix');
-      if (shared != null) return shared;
-    }
-    final legacyKeys = _splitVideo
-        ? _legacyVideoKeys(kind)
-        : const ['anime', 'movie'];
-    for (final legacy in legacyKeys) {
+    final shared = _box.get('$_sharedVideoKey$suffix');
+    if (shared != null) return shared;
+    for (final legacy in _legacyVideoKeys(kind)) {
       final old = _box.get('$legacy$suffix');
       if (old != null) return old;
     }
@@ -100,11 +81,9 @@ class SourceOrderPrefs {
   /// Unpin all for ONE list. Writes an empty list instead of deleting the
   /// key: a missing key falls back to the shared / legacy values above, which
   /// would bring the old pins straight back. Exclusions and the sweep cap are
-  /// separate choices and remain untouched. Off Windows the key is simply
-  /// deleted, as upstream does.
-  Future<void> clear(ZKind kind) => _splitVideo
-      ? _box.put(bucketOf(kind), const <String>[])
-      : _box.delete(bucketOf(kind));
+  /// separate choices and remain untouched.
+  Future<void> clear(ZKind kind) =>
+      _box.put(bucketOf(kind), const <String>[]);
 
   // ── Sources the user has switched off for Auto Resolve ──────────────────
   //
@@ -134,10 +113,7 @@ class SourceOrderPrefs {
   /// Anime and Movies/TV each have their own; until one is set, the old
   /// shared value applies.
   int cap(ZKind kind) {
-    // Off Windows the cap reads only its own key, as upstream does.
-    final raw = _splitVideo
-        ? _rawFor(kind, suffix: ':cap')
-        : _box.get(_capKey(kind));
+    final raw = _rawFor(kind, suffix: ':cap');
     final first = (raw == null || raw.isEmpty) ? null : raw.first;
     final n = first is int ? first : int.tryParse('$first');
     return (n ?? kAutoResolveDefaultCap).clamp(minCap, kAutoResolveCap);

@@ -1,8 +1,8 @@
-// Zangetsu sources — phone UI.
+// Zangetsu sources — Windows UI (file name kept from the shared phone view).
 part of 'zangetsu_sources_screen.dart';
 
 // ---------------------------------------------------------------------------
-// Phone view
+// Sources view
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
@@ -11,7 +11,7 @@ part of 'zangetsu_sources_screen.dart';
 // (cloudstream_sources_screen_phone.dart): the same DesktopSourcesToolbar
 // with the search inside it, the same uppercase installed groups, the same
 // repository cards with a 3-dot menu and the same Install pill /
-// DesktopInstalledActions rows. Phone and TV never reach these branches.
+// DesktopInstalledActions rows. Only the Windows layout remains.
 // ---------------------------------------------------------------------------
 
 /// Logo for the source [id] from any repository manifest in [state], for
@@ -95,21 +95,18 @@ class _ZPhoneViewState extends State<_ZPhoneView> {
   @override
   Widget build(BuildContext context) {
     // Windows: the desktop settings look whatever opened the screen
-    // (src-3 A), plus Ctrl+F / Esc / F5 (src-13 A).
-    if (desktopPanelsEnabled) {
-      return DesktopProviderScope(
-        child: DesktopSourcesKeys(
-          onRefresh: () => _refreshAllRepos(context),
-          child: Builder(builder: _build),
-        ),
-      );
-    }
-    return _build(context);
+    // (src-3 A), plus Ctrl+F / Esc / F5 (src-13 A). desktopPanelsEnabled is
+    // always true on Windows, so the desktop scope always wraps the page.
+    return DesktopProviderScope(
+      child: DesktopSourcesKeys(
+        onRefresh: () => _refreshAllRepos(context),
+        child: Builder(builder: _build),
+      ),
+    );
   }
 
   Widget _build(BuildContext context) {
     final readingOnly = widget.scopeToReading && !_showAll;
-    final desktop = DesktopSettingsScope.contains(context);
     return BlocListener<SourcesBloc, SourcesState>(
       listenWhen: (a, b) =>
           b.notice != null &&
@@ -120,53 +117,19 @@ class _ZPhoneViewState extends State<_ZPhoneView> {
         ).showSnackBar(SnackBar(content: Text(state.notice!)));
       },
       child: DefaultTabController(
-        // Phone/TV add the Updates tab; the Windows page keeps two tabs.
-        length: desktop ? 2 : 3,
+        // Windows keeps two tabs: Installed + Repositories.
+        length: 2,
         initialIndex: widget.openToRepos ? 1 : 0,
         child: Scaffold(
           backgroundColor: AppColors.bg,
-          appBar: desktop
-              ? settingsAppBar(
-                  widget.scopeToReading
-                      ? 'Manga & Novel providers'
-                      : context.l10n.zangetsuProviders,
-                )
-              : AppBar(
-                  title: Text(
-                    widget.scopeToReading
-                        ? 'Manga & Novel providers'
-                        : context.l10n.zangetsuProviders,
-                    style: AppText.barTitle,
-                  ),
-                  // Phone: the refreshed pill tabs with the Updates tab.
-                  bottom: sourcesTabBar([
-                    context.l10n.installed,
-                    context.l10n.repositories,
-                    'Updates',
-                  ]),
-                ),
-          floatingActionButton: desktop
-              ? null
-              // Phone: the refreshed tonal Add-repo button.
-              : sourcesFab(
-                  onPressed: () => _showAddRepoDialog(context),
-                  label: context.l10n.addZangetsuRepo,
-                ),
+          appBar: settingsAppBar(
+            widget.scopeToReading
+                ? 'Manga & Novel providers'
+                : context.l10n.zangetsuProviders,
+          ),
           body: Column(
             children: [
-              if (desktop)
-                _desktopToolbar(context)
-              else
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: SourcesSearchField(
-                    controller: _searchCtrl,
-                    onChanged: (q) => setState(() => _query = q),
-                  ),
-                ),
-              // Phone: says why a profile on the main list can't change it.
-              // Windows keeps its page exactly as before.
-              if (!desktop) const LockedSourcesBanner(),
+              _desktopToolbar(context),
               // Scoped-entry affordance (Task E3 fix round 1): only shown
               // when opened from the Manga & Novel row. Guarantees the user
               // can always reach every installed source, scoped or not.
@@ -198,9 +161,7 @@ class _ZPhoneViewState extends State<_ZPhoneView> {
                 child: TabBarView(
                   children: [
                     ListView(
-                      padding: desktop
-                          ? kDesktopSourcesListPadding
-                          : const EdgeInsets.fromLTRB(16, 12, 16, 96),
+                      padding: kDesktopSourcesListPadding,
                       children: [
                         _ZInstalledSection(
                           query: _query,
@@ -209,13 +170,9 @@ class _ZPhoneViewState extends State<_ZPhoneView> {
                       ],
                     ),
                     ListView(
-                      padding: desktop
-                          ? kDesktopSourcesListPadding
-                          : const EdgeInsets.fromLTRB(16, 12, 16, 96),
+                      padding: kDesktopSourcesListPadding,
                       children: [_ZReposSection(query: _query)],
                     ),
-                    // Phone/TV only: Windows keeps Installed + Repositories.
-                    if (!desktop) const _ZUpdatesTab(),
                   ],
                 ),
               ),
@@ -227,56 +184,18 @@ class _ZPhoneViewState extends State<_ZPhoneView> {
   }
 }
 
-/// Updates tab: installed providers whose repo advertises a newer version.
-class _ZUpdatesTab extends StatelessWidget {
-  const _ZUpdatesTab();
-
-  @override
-  Widget build(BuildContext context) {
-    final bloc = context.read<SourcesBloc>();
-    return BlocBuilder<SourcesBloc, SourcesState>(
-      builder: (context, state) {
-        final versions = state.manifestVersions;
-        final items = <SourceUpdateItem>[];
-        for (final e in state.installed) {
-          final key = ProviderRegistry.providerKey(e.originRepoUrl, e.name);
-          if (!state.hasUpdate(key)) continue;
-          items.add(
-            SourceUpdateItem(
-              id: key,
-              name: e.displayName.isNotEmpty ? e.displayName : e.name,
-              detail: 'v${e.version} → v${versions[key]}',
-              apply: () async {
-                bloc.add(SourceUpdated(key));
-                // The bloc reports a failure as a notice and changes nothing,
-                // so "done" is the update flag clearing.
-                await bloc.stream
-                    .firstWhere((s) => !s.hasUpdate(key))
-                    .timeout(const Duration(seconds: 60));
-              },
-            ),
-          );
-        }
-        return SourceUpdatesTab(items: items);
-      },
-    );
-  }
-}
-
 Future<void> _showAddRepoDialog(BuildContext context) {
   final bloc = context.read<SourcesBloc>();
-  // Root dialog routes do not inherit the content navigator's scope marker.
-  // Capture it explicitly so the form keeps its Windows presentation.
-  final desktop = DesktopSettingsScope.contains(context);
+  // Root dialog routes do not inherit the content navigator's scope marker,
+  // so the form is wrapped explicitly to keep its Windows presentation
+  // (the caller always sits inside the desktop scope on Windows).
   return showDialog<void>(
     context: context,
-    builder: (_) => desktop
-        ? DesktopSettingsScope(child: _ZAddRepoDialog(bloc: bloc))
-        : _ZAddRepoDialog(bloc: bloc),
+    builder: (_) => DesktopSettingsScope(child: _ZAddRepoDialog(bloc: bloc)),
   );
 }
 
-/// Installed zone body for phone — the JS provider groups by origin repo.
+/// Installed zone body — the JS provider groups by origin repo.
 /// Hides when empty with an empty-state line + hint.
 class _ZInstalledSection extends StatelessWidget {
   const _ZInstalledSection({this.query = '', this.readingOnly = false});
@@ -372,7 +291,7 @@ bool _isReadingEntry(ProviderRegistryEntry e) {
   return t == ProviderType.manga || t == ProviderType.novel;
 }
 
-/// Repositories zone body for phone — repo rows with browse/install.
+/// Repositories zone body — repo rows with browse/install.
 class _ZReposSection extends StatelessWidget {
   const _ZReposSection({this.query = ''});
 
@@ -454,14 +373,11 @@ class _ZInstalledGroupState extends State<_ZInstalledGroup> {
     // Windows shows this same group as the Windows CloudStream page's
     // Installed tab does (uppercase header + one card); it only gains a key
     // so the group can be found by repository.
-    final desktop = DesktopSettingsScope.contains(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         GestureDetector(
-          key: desktop
-              ? ValueKey('desktop-source-group-${widget.repoUrl}')
-              : null,
+          key: ValueKey('desktop-source-group-${widget.repoUrl}'),
           behavior: HitTestBehavior.opaque,
           onTap: () => setState(() => _expanded = !_expanded),
           child: Padding(
@@ -509,10 +425,8 @@ class _ZInstalledGroupState extends State<_ZInstalledGroup> {
                   clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
                     color: AppColors.surface,
-                    // Windows keeps its 14px card; phone/TV take the 20px.
-                    borderRadius: BorderRadius.circular(
-                      desktopPanelsEnabled ? 14 : 20,
-                    ),
+                    // Windows keeps its 14px card.
+                    borderRadius: BorderRadius.circular(14),
                   ),
                   child: Column(
                     children: [
@@ -665,110 +579,39 @@ class _ZInstalledRow extends StatelessWidget {
     // Manifest first, install-time snapshot as the offline fallback.
     final saved = entry.logoUrl;
     final logo = state.manifestLogos[_key] ?? (saved.isEmpty ? null : saved);
-    if (DesktopSettingsScope.contains(context)) {
-      // Windows: any repository that lists this source may carry its logo.
-      final desktopLogo = logo ?? _zLogoById(state, entry.name);
-      // Hover highlight + right-click with the row's actions (src-13 B).
-      return DesktopSourceRow(
-        tooltip: '$name · $meta',
-        items: () => desktopSourceMenuItems(
-          context,
-          onUpdate: hasUpdate
-              ? () => context.read<SourcesBloc>().add(SourceUpdated(_key))
-              : null,
-          updateLabel: hasUpdate ? 'Update to v$newVersion' : null,
-          onSettings: () => _openSettings(context, name),
-          onUninstall: bundled ? null : () => _confirmRemove(context),
-          uninstallLabel: context.l10n.navTabsRemove,
-          extra: [
-            DesktopMenuItem<Object?>(
-              label: entry.enabled ? context.l10n.disable : context.l10n.enable,
-              icon: entry.enabled
-                  ? Icons.toggle_off_outlined
-                  : Icons.toggle_on_outlined,
-              onTap: () => context.read<SourcesBloc>().add(
-                SourceEnabledToggled(_key, enabled: !entry.enabled),
-              ),
-            ),
-          ],
-        ),
-        child: _desktopRow(
-          context,
-          name,
-          meta,
-          desktopLogo,
-          hasUpdate,
-          newVersion,
-        ),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 6, 8),
-      child: Row(
-        children: [
-          // The repo manifest's `logo`, with the install-time snapshot as the
-          // offline fallback. Letter tile when neither has one.
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: 12),
-            child: SourceIconTile(name: name, icon: logo),
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  style: AppText.headline.copyWith(fontSize: 15),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  meta,
-                  style: AppText.caption.copyWith(
-                    color: hasUpdate ? AppColors.accent : null,
-                  ),
-                ),
-              ],
+    // Windows: any repository that lists this source may carry its logo.
+    final desktopLogo = logo ?? _zLogoById(state, entry.name);
+    // Hover highlight + right-click with the row's actions (src-13 B).
+    return DesktopSourceRow(
+      tooltip: '$name · $meta',
+      items: () => desktopSourceMenuItems(
+        context,
+        onUpdate: hasUpdate
+            ? () => context.read<SourcesBloc>().add(SourceUpdated(_key))
+            : null,
+        updateLabel: hasUpdate ? 'Update to v$newVersion' : null,
+        onSettings: () => _openSettings(context, name),
+        onUninstall: bundled ? null : () => _confirmRemove(context),
+        uninstallLabel: context.l10n.navTabsRemove,
+        extra: [
+          DesktopMenuItem<Object?>(
+            label: entry.enabled ? context.l10n.disable : context.l10n.enable,
+            icon: entry.enabled
+                ? Icons.toggle_off_outlined
+                : Icons.toggle_on_outlined,
+            onTap: () => context.read<SourcesBloc>().add(
+              SourceEnabledToggled(_key, enabled: !entry.enabled),
             ),
           ),
-          if (hasUpdate)
-            IconButton(
-              tooltip: 'Update to v$newVersion',
-              icon: const Icon(Icons.download_rounded, size: 20),
-              color: AppColors.accent,
-              onPressed: () =>
-                  context.read<SourcesBloc>().add(SourceUpdated(_key)),
-            ),
-          Switch.adaptive(
-            value: entry.enabled,
-            activeThumbColor: AppColors.accent,
-            onChanged: (v) => context.read<SourcesBloc>().add(
-              SourceEnabledToggled(_key, enabled: v),
-            ),
-          ),
-          IconButton(
-            tooltip: context.l10n.sourceSettings,
-            icon: const Icon(Icons.tune_rounded, size: 20),
-            color: AppColors.textSecondary,
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => SourceSettingsScreen(
-                  sourceId: entry.name,
-                  repoUrl: entry.originRepoUrl,
-                  displayName: name,
-                ),
-              ),
-            ),
-          ),
-          if (!bundled)
-            IconButton(
-              tooltip: context.l10n.navTabsRemove,
-              icon: const Icon(Icons.delete_outline_rounded, size: 20),
-              color: AppColors.textSecondary,
-              onPressed: () => _confirmRemove(context),
-            ),
         ],
+      ),
+      child: _desktopRow(
+        context,
+        name,
+        meta,
+        desktopLogo,
+        hasUpdate,
+        newVersion,
       ),
     );
   }
@@ -1053,175 +896,7 @@ class _ZRepoSectionState extends State<_ZRepoSection> {
 
   @override
   Widget build(BuildContext context) {
-    if (DesktopSettingsScope.contains(context)) {
-      return _desktopRepository(context);
-    }
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        // Windows keeps its 14px card; phone/TV take the refreshed 20px.
-        borderRadius: BorderRadius.circular(desktopPanelsEnabled ? 14 : 20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() => _expanded = !_expanded),
-                    child: Row(
-                      children: [
-                        AnimatedRotation(
-                          turns: _expanded ? 0 : -0.25,
-                          duration: const Duration(milliseconds: 200),
-                          child: const Icon(
-                            Icons.expand_more,
-                            color: AppColors.textSecondary,
-                            size: 22,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                repo.displayName,
-                                style: AppText.headline,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                _updateCount > 0
-                                    ? '${repo.sources.length} sources • $_updateCount update${_updateCount == 1 ? '' : 's'}'
-                                    : '${repo.sources.length} sources',
-                                style: AppText.caption.copyWith(
-                                  color: _updateCount > 0
-                                      ? AppColors.accent
-                                      : AppColors.textTertiary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (_updateCount > 0)
-                  TextButton.icon(
-                    onPressed: () =>
-                        context.read<SourcesBloc>().add(RepoUpdated(repo.url)),
-                    icon: const Icon(Icons.download_rounded, size: 18),
-                    label: Text(context.l10n.updateAllCount(_updateCount)),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.accent,
-                    ),
-                  ),
-                PopupMenuButton<String>(
-                  icon: const Icon(
-                    Icons.more_vert,
-                    color: AppColors.textSecondary,
-                  ),
-                  color: AppColors.surface2,
-                  onSelected: (v) {
-                    if (v == 'remove') _remove(context);
-                    if (v == 'update') {
-                      context.read<SourcesBloc>().add(RepoUpdated(repo.url));
-                    }
-                    if (v == 'refresh') {
-                      context.read<SourcesBloc>().add(RepoRefreshed(repo.url));
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'refresh',
-                      child: Text(
-                        context.l10n.checkForUpdates,
-                        style: AppText.body.copyWith(
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    if (_updateCount > 0)
-                      PopupMenuItem(
-                        value: 'update',
-                        child: Text(
-                          'Update all ($_updateCount)',
-                          style: AppText.body.copyWith(color: AppColors.accent),
-                        ),
-                      ),
-                    PopupMenuItem(
-                      value: 'remove',
-                      child: Text(
-                        context.l10n.removeRepo2,
-                        style: AppText.body.copyWith(
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          // Collapsible source list.
-          AnimatedSize(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOut,
-            alignment: Alignment.topCenter,
-            // A live search forces the section open so matches are visible.
-            child: !(_expanded || widget.query.trim().isNotEmpty)
-                ? const SizedBox(width: double.infinity)
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (repo.sources.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: Text(
-                            context.l10n.noSourcesInThisRepoYet,
-                            textAlign: TextAlign.center,
-                            style: AppText.caption,
-                          ),
-                        )
-                      else
-                        // Hide NSFW sources unless the Privacy toggle is on;
-                        // a live search also filters by name/lang.
-                        for (final source in repo.sources.where(
-                          (s) =>
-                              (!s.nsfw || sl<PlaybackPrefs>().nsfwSources) &&
-                              sourceSearchMatches(widget.query, s.name, s.lang),
-                        )) ...[
-                          const Divider(
-                            height: 0.5,
-                            thickness: 0.5,
-                            color: AppColors.hairline,
-                          ),
-                          _ZRepoSourceRow(
-                            repo: repo,
-                            source: source,
-                            installed: installedKeys.contains(
-                              ProviderRegistry.providerKey(repo.url, source.id),
-                            ),
-                            hasUpdate: updatableKeys.contains(
-                              ProviderRegistry.providerKey(repo.url, source.id),
-                            ),
-                          ),
-                        ],
-                    ],
-                  ),
-          ),
-        ],
-      ),
-    );
+    return _desktopRepository(context);
   }
 }
 
@@ -1394,101 +1069,7 @@ class _ZRepoSourceRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (DesktopSettingsScope.contains(context)) {
-      return _desktopSource(context);
-    }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-      child: Row(
-        children: [
-          // The manifest may declare a `logo`, relative to itself.
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: 12),
-            child: SourceIconTile(
-              name: source.name,
-              icon: ProviderReposRegistry.resolveLogoUrl(repo, source),
-            ),
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        source.name,
-                        style: AppText.headline.copyWith(fontSize: 15),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (source.nsfw) ...[
-                      const SizedBox(width: 8),
-                      const _ZNsfwBadge(),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${source.lang} • v${source.version}'
-                  '${!installed && sl<ProviderRegistry>().isInstalledOnDevice(_key) ? ' • $kOnDeviceTag' : ''}',
-                  style: AppText.caption,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          if (installed && hasUpdate)
-            FilledButton.icon(
-              onPressed: () => _update(context),
-              icon: const Icon(Icons.download_rounded, size: 18),
-              label: Text(context.l10n.update),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.accent,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                minimumSize: const Size(96, 36),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-            )
-          else if (installed)
-            OutlinedButton(
-              onPressed: () => _uninstall(context),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.textSecondary,
-                side: BorderSide(
-                  color: AppColors.textSecondary.withValues(alpha: 0.4),
-                ),
-                minimumSize: const Size(96, 36),
-                // Windows keeps its 8px rounded button; phone/TV the pill.
-                shape: desktopPanelsEnabled
-                    ? RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      )
-                    : const StadiumBorder(),
-              ),
-              child: Text(context.l10n.installed),
-            )
-          else
-            FilledButton(
-              onPressed: () => _install(context),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.accent,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                minimumSize: const Size(96, 36),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              child: Text(context.l10n.install),
-            ),
-        ],
-      ),
-    );
+    return _desktopSource(context);
   }
 }
 
@@ -1548,24 +1129,19 @@ class _ZAddRepoDialogState extends State<_ZAddRepoDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final desktop = DesktopSettingsScope.contains(context);
+    // Always shown inside DesktopSettingsScope on Windows (see
+    // _showAddRepoDialog), so only the Windows presentation remains.
     return AlertDialog(
-      constraints: desktop
-          ? BoxConstraints(
-              maxWidth: 560,
-              maxHeight: MediaQuery.sizeOf(context).height * .85,
-            )
-          : null,
-      shape: desktop
-          ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))
-          : null,
-      insetPadding: desktop
-          ? const EdgeInsets.all(24)
-          : const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
+      constraints: BoxConstraints(
+        maxWidth: 560,
+        maxHeight: MediaQuery.sizeOf(context).height * .85,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      insetPadding: const EdgeInsets.all(24),
       backgroundColor: AppColors.surface,
       title: Text(context.l10n.addRepo, style: AppText.headline),
       content: SizedBox(
-        width: desktop ? 480 : null,
+        width: 480,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1597,9 +1173,7 @@ class _ZAddRepoDialogState extends State<_ZAddRepoDialog> {
                   cursorColor: AppColors.accent,
                   style: AppText.body.copyWith(color: AppColors.textPrimary),
                   // Windows: Enter adds the (pre-filled) link (src-12 B).
-                  onSubmitted: desktopPanelsEnabled
-                      ? (_) => _loading ? null : _submit()
-                      : null,
+                  onSubmitted: (_) => _loading ? null : _submit(),
                   decoration: InputDecoration(
                     labelText: context.l10n.manifestUrl,
                     hintText: context.l10n.manifestUrlHint,

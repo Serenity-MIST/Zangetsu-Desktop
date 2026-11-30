@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:hive/hive.dart';
 
 import '../aniyomi/aniyomi_extension_service.dart';
@@ -88,8 +86,7 @@ class ExtensionAutoUpdater {
   /// CloudStream: updateRepo() re-fetches + reinstalls only changed plugins and
   /// returns how many it updated.
   static Future<int> _updateCloudStream() async {
-    if ((!Platform.isAndroid && !Platform.isWindows) ||
-        !sl.isRegistered<CloudStreamManager>()) return 0;
+    if (!sl.isRegistered<CloudStreamManager>()) return 0;
     try {
       final mgr = sl<CloudStreamManager>();
       final urls = <String>{
@@ -113,8 +110,7 @@ class ExtensionAutoUpdater {
   /// Aniyomi: detect updates across its repos, then install each via the same
   /// installFromRepo() the Sources screen uses.
   static Future<int> _updateAniyomi() async {
-    if ((!Platform.isAndroid && !Platform.isWindows) ||
-        !sl.isRegistered<AniyomiManager>()) return 0;
+    if (!sl.isRegistered<AniyomiManager>()) return 0;
     try {
       final repoUrls = Hive.isBoxOpen(_aniyomiReposBox)
           ? Hive.box<String>(_aniyomiReposBox).values.toList()

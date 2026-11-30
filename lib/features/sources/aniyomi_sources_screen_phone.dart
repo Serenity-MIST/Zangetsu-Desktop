@@ -1,8 +1,8 @@
-// Aniyomi sources — phone UI.
+// Aniyomi sources — Windows settings UI (file name kept from the phone split).
 part of 'aniyomi_sources_screen.dart';
 
 // ---------------------------------------------------------------------------
-// Phone view
+// Screen view (Windows layout)
 // ---------------------------------------------------------------------------
 
 class _AniScreenPhoneView extends StatefulWidget {
@@ -30,7 +30,7 @@ class _AniScreenPhoneViewState extends State<_AniScreenPhoneView> {
     super.dispose();
   }
 
-  /// Opens the language picker (app bar globe on phone, toolbar on Windows).
+  /// Opens the language picker (toolbar button).
   void _pickLanguages(BuildContext context) => showSourceLanguageSheet(
     context,
     sl<AnimeLangPrefs>(),
@@ -99,109 +99,11 @@ class _AniScreenPhoneViewState extends State<_AniScreenPhoneView> {
   );
 
   @override
-  Widget build(BuildContext context) {
-    // Windows: desktop settings look whatever opened it (src-3 A).
-    if (desktopPanelsEnabled) {
-      return DesktopProviderScope(child: Builder(builder: _desktop));
-    }
-    return DefaultTabController(
-      length: 3,
-      child: Scaffold(
-        backgroundColor: AppColors.bg,
-        appBar: AppBar(
-          title: Text(context.l10n.aniyomi, style: AppText.barTitle),
-          actions: [
-            IconButton(
-              tooltip: context.l10n.languages,
-              icon: const Icon(Icons.language_rounded),
-              onPressed: () => showSourceLanguageSheet(
-                context,
-                sl<AnimeLangPrefs>(),
-                present: presentLangCodes(
-                  sl<AniyomiManager>().all,
-                  (p) => p is AniyomiProvider ? p.info.lang : '',
-                ),
-              ),
-            ),
-          ],
-          bottom: sourcesTabBar([
-            context.l10n.installed,
-            context.l10n.repositories,
-            'Updates',
-          ]),
-        ),
-        floatingActionButton: sourcesFab(
-          onPressed: widget.onAddRepo,
-          label: context.l10n.addAniyomiRepo,
-        ),
-        body: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: SourcesSearchField(
-                controller: _searchCtrl,
-                onChanged: (q) => setState(() => _query = q),
-              ),
-            ),
-            const LockedSourcesBanner(),
-            Expanded(
-              child: TabBarView(
-                children: [
-                  ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-                    children: [_AniyomiInstalledGroup(query: _query)],
-                  ),
-                  // AniyomiRepoTab brings its own scrollable ListView.builder +
-                  // padding; wrapping it in another ListView gives the inner
-                  // list unbounded height and it renders blank, so mount it
-                  // directly.
-                  AniyomiRepoTab(
-                    repoUrls: widget.repoUrls,
-                    onRemoveRepo: widget.onRemoveRepo,
-                    query: _query,
-                  ),
-                  _AniyomiUpdatesTab(repoUrls: widget.repoUrls),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Updates tab: installed extensions with a newer version in their repo.
-class _AniyomiUpdatesTab extends StatelessWidget {
-  const _AniyomiUpdatesTab({required this.repoUrls});
-  final List<String> repoUrls;
-
-  @override
-  Widget build(BuildContext context) {
-    final mgr = sl<AniyomiManager>();
-    return ListenableBuilder(
-      listenable: mgr,
-      builder: (context, _) => SourceUpdatesTab(
-        items: [
-          for (final url in repoUrls)
-            for (final u in mgr.updatesFor(url))
-              SourceUpdateItem(
-                id: '$url|${u.pkg}',
-                name: u.name,
-                detail: 'Update to v${u.availableVersion}',
-                apply: () async {
-                  final done = await AniyomiExtensionService().installFromRepo(
-                    u.entry,
-                    manager: mgr,
-                  );
-                  if (done.isEmpty) throw Exception('install failed');
-                  mgr.clearUpdatesForPkg(u.pkg);
-                },
-              ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      // The Windows-only app always uses the desktop settings layout
+      // (desktopPanelsEnabled is always true on Windows), so the old phone
+      // tabs/FAB fallback and its Updates tab were removed.
+      DesktopProviderScope(child: Builder(builder: _desktop));
 }
 
 // ---------------------------------------------------------------------------

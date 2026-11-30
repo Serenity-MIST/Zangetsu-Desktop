@@ -184,8 +184,8 @@ class SourceMatcher {
     int? malId,
     bool Function()? abandoned,
   }) async {
-    // On TV, JS providers may not be loaded in the runtime (loadAll was
-    // skipped). Ensure the provider is loaded before searching so the JS
+    // JS providers may not be loaded in the runtime yet. Ensure the
+    // provider is loaded before searching so the JS
     // runtime can actually execute its search function.
     final loaded = await _sources.ensureSourceLoaded(sourceId);
     if (!loaded) {
@@ -380,7 +380,7 @@ class SourceMatcher {
     if (savedIsMatch &&
         !incompatibleGuess &&
         (saved.pinned || _sources.hasSource(sourceId))) {
-      // Even with a cached match, the runtime may be empty on TV — ensure
+      // Even with a cached match, the runtime may not be loaded yet — ensure
       // the provider is loaded so episodes()/sources() can resolve.
       final loaded = await _sources.ensureSourceLoaded(sourceId);
       if (abandoned?.call() ?? false) return null;

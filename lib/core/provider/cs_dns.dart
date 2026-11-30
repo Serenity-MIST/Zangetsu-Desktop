@@ -1,14 +1,9 @@
-import 'dart:io';
-
-import 'package:flutter/services.dart';
-
-/// Opt-in in-app DNS-over-HTTPS for CloudStream (`.cs3`) sources. Routes the
-/// CS OkHttp client's lookups through the chosen provider (bypasses ISP DNS
-/// blocking). [off] = no change (default). Android-only; a no-op elsewhere.
+/// Opt-in in-app DNS-over-HTTPS for CloudStream (`.cs3`) sources. Only the
+/// native Android CloudStream host could apply it; the Windows runtime has no
+/// such switch, so [get] always reports [off] and [set] does nothing. The
+/// labels stay so the settings row reads the same.
 class CsDns {
   CsDns._();
-
-  static const MethodChannel _ch = MethodChannel('zangetsu/cloudstream');
 
   static const int off = 0;
   static const int cloudflare = 1;
@@ -27,21 +22,9 @@ class CsDns {
 
   static String labelFor(int choice) => labels[choice] ?? 'Off';
 
-  /// The provider currently applied natively (persisted across launches).
-  static Future<int> get() async {
-    if (!Platform.isAndroid) return off;
-    try {
-      return await _ch.invokeMethod<int>('getDns') ?? off;
-    } catch (_) {
-      return off;
-    }
-  }
+  /// The provider currently applied. Always [off] on Windows.
+  static Future<int> get() async => off;
 
-  /// Select a provider; applied immediately + persisted. Best-effort.
-  static Future<void> set(int choice) async {
-    if (!Platform.isAndroid) return;
-    try {
-      await _ch.invokeMethod('setDns', {'choice': choice});
-    } catch (_) {}
-  }
+  /// Select a provider. A no-op on Windows (no native DNS switch).
+  static Future<void> set(int choice) async {}
 }

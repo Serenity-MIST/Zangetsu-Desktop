@@ -1,11 +1,8 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
 
 import '../models/episode.dart';
 import '../models/home_section.dart';
 import '../models/media_detail.dart';
-import '../anilist/anilist_network_policy.dart';
 import '../anilist/anilist_title.dart';
 import '../models/media_item.dart';
 import '../models/provider_info.dart';
@@ -37,13 +34,9 @@ class AniListCatalogue implements AnimeCatalogue {
 
   /// Production transport. Same shape as `AiringService`.
   ///
-  /// On Windows every provider failure escapes so the repository can try its
-  /// backup instead of reporting an outage as a successful empty search. Other
-  /// platforms keep the upstream rule (see [_upstreamGql]).
+  /// Every provider failure escapes so the repository can try its backup
+  /// instead of reporting an outage as a successful empty search.
   static Gql dioGql(Dio dio) => (query, variables) async {
-    if (defaultTargetPlatform != TargetPlatform.windows) {
-      return _upstreamGql(dio, query, variables);
-    }
     final res = await dio.post<dynamic>(
       _endpoint,
       data: {'query': query, 'variables': variables},
@@ -68,41 +61,6 @@ class AniListCatalogue implements AnimeCatalogue {
     return Map<String, dynamic>.from(body['data'] as Map);
   };
 
-  /// Phone and TV transport, unchanged from upstream: rethrows only transport
-  /// failures (no response) and AniList rate limits, and returns null when
-  /// the server answered with a 4xx/5xx or a GraphQL error envelope.
-  static Future<Map<String, dynamic>?> _upstreamGql(
-    Dio dio,
-    String query,
-    Map<String, dynamic> variables,
-  ) async {
-    try {
-      final res = await dio.post<dynamic>(
-        _endpoint,
-        data: {'query': query, 'variables': variables},
-        options: Options(
-          headers: const {'Accept': 'application/json'},
-          validateStatus: (s) => s != null && s < 500,
-        ),
-      );
-      final data = res.data;
-      if (data is Map && data['data'] is Map) {
-        return Map<String, dynamic>.from(data['data'] as Map);
-      }
-    } on DioException catch (e) {
-      // A transport failure is not "no data". Swallowing it left the caller
-      // holding an empty list it could not tell apart from a quiet catalogue,
-      // so Home could never distinguish an offline phone from a provider
-      // outage — and told people with no network to switch metadata provider.
-      //
-      // A response that DID arrive still returns null: a 4xx/5xx with a body,
-      // or a GraphQL error envelope, is the server answering, and every caller
-      // already handles that as "nothing came back".
-      if (e.response == null || aniListRateLimitOf(e) != null) rethrow;
-    } catch (_) {}
-    return null;
-  }
-
   static const _fields =
       'id idMal title{romaji english native} coverImage{large extraLarge} '
       'bannerImage episodes chapters status genres description(asHtml:false) '
@@ -126,10 +84,9 @@ class AniListCatalogue implements AnimeCatalogue {
       // stay out for the reason above; this one is a number, not a payload.
       'averageScore genres';
 
-  /// Whether the Home banner row carries each title's synopsis (Windows
-  /// only; see [home]). Tests may flip it.
-  static bool homeBannerDescriptions =
-      defaultTargetPlatform == TargetPlatform.windows;
+  /// Whether the Home banner row carries each title's synopsis (see
+  /// [home]). Tests may flip it.
+  static bool homeBannerDescriptions = true;
 
   static String _type(ZKind k) => k == ZKind.anime ? 'ANIME' : 'MANGA';
   static String _format(ZKind k) => switch (k) {

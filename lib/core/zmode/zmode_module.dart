@@ -1,5 +1,4 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
 
 import '../di/injector.dart';
@@ -177,19 +176,14 @@ List<({String id, String name})> candidatesForKind(
   // has to be able to play it, and plenty carry both. Kind affinity is NOT
   // applied here — this list also feeds the per-title picker, where the user
   // is choosing by hand. The sweep gets it in [sweepOrder].
-  // Windows also sorts JS sources by their declared manga/novel type; phone
-  // and TV keep the prefix rule.
-  final windows = defaultTargetPlatform == TargetPlatform.windows;
+  // JS sources are also sorted by their declared manga/novel type.
   return [
     for (final s in all)
-      if (windows
-          ? _inKindPool(s.id, mode)
-          : sourceIdMatchesContentMode(s.id, mode))
-        s,
+      if (_inKindPool(s.id, mode)) s,
   ];
 }
 
-/// Windows: the prefix/Mangayomi rule, widened so JS sources whose manifest
+/// The prefix/Mangayomi rule, widened so JS sources whose manifest
 /// declares manga/novel join that pool (and leave the streaming pool).
 bool _inKindPool(String id, ContentMode mode) {
   final byPrefix = sourceIdMatchesContentMode(id, mode);
@@ -317,19 +311,16 @@ List<({String id, String name})> automaticKindPool(
       .toList();
 }
 
-/// Whether the per-source "Use in Auto Resolve" switch is honoured. Only the
-/// Windows Source Priority page shows that switch; elsewhere there is no way
-/// to see or undo a switched-off source, so any off-list left by an older
-/// build stays inert there (phone and TV keep sweeping every source).
-bool get autoResolveExclusionsEnabled =>
-    defaultTargetPlatform == TargetPlatform.windows;
+/// Whether the per-source "Use in Auto Resolve" switch is honoured. Always
+/// true: the Windows Source Priority page shows that switch.
+bool get autoResolveExclusionsEnabled => true;
 
 /// The sources Auto Resolve must skip for [kind]: the ones switched off on
 /// Source Priority. The preferred source is never skipped — choosing it as
 /// preferred is an explicit request to try it, which wins over "don't search
 /// it automatically".
 Set<String> excludedForSweep(ZKind kind) {
-  if (!autoResolveExclusionsEnabled || !sl.isRegistered<SourceOrderPrefs>()) {
+  if (!sl.isRegistered<SourceOrderPrefs>()) {
     return const {};
   }
   final off = sl<SourceOrderPrefs>().excluded(kind);
@@ -344,8 +335,7 @@ Set<String> excludedForSweep(ZKind kind) {
 /// in Source Priority order. The "search all sources" sheet asks these too
 /// (after the normal list, labelled "switched off"), because switching a
 /// source off means "don't try it automatically", and the sheet is the
-/// viewer asking on purpose. Empty on phone and TV, where the switch is not
-/// honoured (see [autoResolveExclusionsEnabled]).
+/// viewer asking on purpose. Empty when nothing is switched off.
 List<String> switchedOffForSweep(ZKind kind) {
   final off = excludedForSweep(kind);
   if (off.isEmpty) return const [];
@@ -366,12 +356,10 @@ List<String> switchedOffForSweep(ZKind kind) {
 List<({String id, String name})> automaticCandidates(ZKind kind) =>
     activeSources(_automaticPool(kind), excluded: excludedForSweep(kind));
 
-/// [automaticCandidates] before switched-off sources are removed. Only Windows
-/// drops anime-only providers from live-action sweeps; phone and TV sweep the
-/// whole [orderedCandidates] list.
+/// [automaticCandidates] before switched-off sources are removed. Anime-only
+/// providers are dropped from live-action sweeps.
 List<({String id, String name})> _automaticPool(ZKind kind) {
   var eligible = orderedCandidates(kind);
-  if (defaultTargetPlatform != TargetPlatform.windows) return eligible;
   try {
     final buckets = categorizedSources();
     eligible = automaticKindPool(

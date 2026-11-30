@@ -1,14 +1,11 @@
 import 'dart:io';
 import 'package:watch_app/core/hive/safe_box.dart';
 
-import 'package:device_info_plus/device_info_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:hive/hive.dart';
-import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 /// A newer release found on GitHub (or the Codeberg backup).
 class UpdateInfo {
@@ -41,21 +38,12 @@ class UpdateInfo {
   final bool isPrerelease;
 }
 
-/// In-app updater: checks the public GitHub Releases of the app repo, compares
-/// the latest tag to the running build, downloads the matching APK and hands it
-/// to the Android package installer. The repo is public, so no token is needed.
+/// In-app updater. The app's published release assets are Android APKs, not
+/// Windows installers, so on Windows [checkForUpdate] never offers an update
+/// and [installApk] never installs one. The release-reading helpers
+/// ([getFirst], [pickApk], [compareVersions]) and the skip / beta preferences
+/// stay, as other code and tests use them.
 class UpdateService {
-  static const String _repo = 'Spyou/Zangetsu';
-  // GitHub first, Codeberg as a backup if GitHub is unreachable. Both return
-  // the same release JSON shape (Forgejo mirrors GitHub's API).
-  static const List<String> _latestUrls = [
-    'https://api.github.com/repos/$_repo/releases/latest',
-    'https://codeberg.org/api/v1/repos/VIP-Potato/Zangetsu/releases/latest',
-  ];
-  static const List<String> _releasesUrls = [
-    'https://api.github.com/repos/$_repo/releases?per_page=10',
-    'https://codeberg.org/api/v1/repos/VIP-Potato/Zangetsu/releases?limit=10',
-  ];
   static const String _boxName = 'updates';
   static const String _skipKey = 'skippedVersion';
   static const String _betaKey = 'betaOptIn';
@@ -64,46 +52,10 @@ class UpdateService {
 
   final Dio _dio;
 
-  /// Query GitHub for the latest release. Returns an [UpdateInfo] when it is
-  /// newer than the installed version (and, when [respectSkip] is true, not the
-  /// version the user chose to skip). Returns null on no-update or any error —
-  /// callers must treat null as "nothing to do" (never throws).
-  Future<UpdateInfo?> checkForUpdate({bool respectSkip = false}) async {
-    // Published update assets are Android APKs, not desktop installers.
-    if (!Platform.isAndroid) return null;
-    try {
-      final beta = await betaOptIn();
-      final release = beta
-          ? await _newestBetaRelease()
-          : await _latestStableRelease();
-      if (release == null) return null;
-
-      final rawTag = ((release['tag_name'] as String?) ?? '').trim();
-      if (rawTag.isEmpty) return null;
-      final version = rawTag.startsWith('v') ? rawTag.substring(1) : rawTag;
-
-      final pkg = await PackageInfo.fromPlatform();
-      if (compareVersions(version, pkg.version) <= 0) return null;
-      if (respectSkip && await _skippedVersion() == version) return null;
-
-      final apk = pickApk(
-        (release['assets'] as List?) ?? const [],
-        await _deviceAbis(),
-      );
-      if (apk == null) return null;
-
-      return UpdateInfo(
-        version: version,
-        notes: ((release['body'] as String?) ?? '').trim(),
-        apkUrl: apk.$2,
-        assetName: apk.$1,
-        apkSize: apk.$3,
-        isPrerelease: release['prerelease'] == true,
-      );
-    } catch (_) {
-      return null;
-    }
-  }
+  /// Returns an [UpdateInfo] when a newer installable release exists. The
+  /// published update assets are Android APKs, so on Windows there is never
+  /// one: this always answers null ("nothing to do") and never throws.
+  Future<UpdateInfo?> checkForUpdate({bool respectSkip = false}) async => null;
 
   /// GET the first URL that answers; later ones are only tried if it throws.
   @visibleForTesting
@@ -125,35 +77,6 @@ class UpdateService {
       }
     }
     throw last!;
-  }
-
-  /// Latest **stable** release — GitHub's /releases/latest excludes
-  /// pre-releases, so this is the toggle-off behaviour (unchanged from before).
-  Future<Map<String, dynamic>?> _latestStableRelease() async {
-    return getFirst<Map<String, dynamic>>(_latestUrls);
-  }
-
-  /// Newest release **including pre-releases** — the toggle-on behaviour.
-  /// Scans the recent releases list and returns the highest version by
-  /// [compareVersions]; skips drafts.
-  Future<Map<String, dynamic>?> _newestBetaRelease() async {
-    final list = await getFirst<List<dynamic>>(_releasesUrls);
-    if (list == null || list.isEmpty) return null;
-    Map<String, dynamic>? best;
-    var bestVer = '';
-    for (final item in list) {
-      if (item is! Map) continue;
-      final m = item.cast<String, dynamic>();
-      if (m['draft'] == true) continue;
-      final tag = ((m['tag_name'] as String?) ?? '').trim();
-      if (tag.isEmpty) continue;
-      final v = tag.startsWith('v') ? tag.substring(1) : tag;
-      if (best == null || compareVersions(v, bestVer) > 0) {
-        best = m;
-        bestVer = v;
-      }
-    }
-    return best;
   }
 
   /// The installed version string (e.g. "1.2.0"), for display.
@@ -198,30 +121,14 @@ class UpdateService {
     return file;
   }
 
-  /// Hand the APK to the system installer. Requests the "install unknown apps"
-  /// permission first. Returns false if the permission was denied or the
-  /// installer couldn't be launched.
-  Future<bool> installApk(File apk) async {
-    if (!Platform.isAndroid) return false;
-    if (!Platform.isAndroid) return false;
-    if (Platform.isAndroid) {
-      final status = await Permission.requestInstallPackages.request();
-      if (!status.isGranted) return false;
-    }
-    final res = await OpenFilex.open(
-      apk.path,
-      type: 'application/vnd.android.package-archive',
-    );
-    return res.type == ResultType.done;
-  }
+  /// Hands the APK to the system package installer. Windows has no APK
+  /// installer, so this always returns false (nothing was installed).
+  Future<bool> installApk(File apk) async => false;
 
   /// Remember a version the user chose to skip (so auto-check won't re-prompt).
   Future<void> skipVersion(String version) async {
     (await _box()).put(_skipKey, version);
   }
-
-  Future<String?> _skippedVersion() async =>
-      (await _box()).get(_skipKey) as String?;
 
   /// Whether the user opted into pre-release (beta) updates. Defaults to false.
   Future<bool> betaOptIn() async =>
@@ -234,18 +141,6 @@ class UpdateService {
   Future<Box> _box() async => Hive.isBoxOpen(_boxName)
       ? Hive.box(_boxName)
       : await openBoxSafely(_boxName);
-
-  /// This device's supported ABIs, best-first (e.g. ["arm64-v8a","armeabi-v7a"]).
-  /// Empty on non-Android or any error — callers fall back to the universal APK.
-  Future<List<String>> _deviceAbis() async {
-    try {
-      if (!Platform.isAndroid) return const [];
-      final info = await DeviceInfoPlugin().androidInfo;
-      return info.supportedAbis;
-    } catch (_) {
-      return const [];
-    }
-  }
 
   /// Pick the asset to download. Prefer the per-ABI APK matching THIS device
   /// (in the device's own ABI-preference order) — it's ~40% smaller than the
