@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 
-import '../app_mode.dart';
 import '../cache/app_image_cache.dart';
 import '../di/injector.dart';
 import '../metadata/title_logo_service.dart';
@@ -421,12 +420,10 @@ class _PosterCardState extends State<PosterCard> {
         !usingCustomArt && artUrl == widget.imageUrl ? _aniSrcId : null;
     final mihonSrcId =
         !usingCustomArt && artUrl == widget.imageUrl ? _mihonSrcId : null;
-    // Only wire the press-scale handlers when this card is actually tappable.
-    // On TV the card is wrapped in a TvFocusable and passed onTap: null — if we
-    // still attached onTapDown/Up/Cancel they'd claim the tap in the gesture
-    // arena and do nothing (onTap is null), swallowing the touch before the
-    // parent TvFocusable's onTap could fire. Null handlers = no recognizer = the
-    // parent gets the tap. (D-pad is unaffected; it never uses the arena.)
+    // Only wire the press-scale handlers when this card is actually tappable:
+    // with onTap null, onTapDown/Up/Cancel would still claim the tap in the
+    // gesture arena and swallow it before a parent's onTap could fire. Null
+    // handlers = no recognizer = the parent gets the tap.
     final interactive = widget.onTap != null || widget.onLongPress != null;
     final prefs = _posterPrefs;
     final hasBottomBadges =
@@ -468,11 +465,9 @@ class _PosterCardState extends State<PosterCard> {
         httpHeaders: url == widget.imageUrl ? widget.headers : null,
         memCacheWidth: memW,
         fit: artFit,
-        fadeInDuration: sl.isRegistered<AppMode>() && sl<AppMode>().isTv
-            ? Duration.zero
-            // Match [imageFadeIn]'s 250ms so cached-network and native-image
-            // cards settle at the same speed while scrolling a row.
-            : const Duration(milliseconds: 250),
+        // Match [imageFadeIn]'s 250ms so cached-network and native-image
+        // cards settle at the same speed while scrolling a row.
+        fadeInDuration: const Duration(milliseconds: 250),
         fadeInCurve: Curves.easeOut,
         placeholder: (_, _) => ColoredBox(color: AppColors.surface2),
         errorWidget: (_, _, _) {
