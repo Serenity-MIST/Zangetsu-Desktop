@@ -26,11 +26,10 @@ Widget? localDetailImage(String url, {int? cacheWidth}) {
   );
 }
 
-/// Windows: the show's wide picture (landscape poster, then banner) for an
-/// episode tile with no still of its own, so a 16:9 tile shows wide art
-/// before falling back to the portrait poster. Null on phone and TV.
+/// The show's wide picture (landscape poster, then banner) for an episode
+/// tile with no still of its own, so a 16:9 tile shows wide art before
+/// falling back to the portrait poster.
 String? _desktopWideEpisodeArt(MediaItem item, MediaDetail detail) {
-  if (!_windowsDesktopUi) return null;
   for (final url in [item.landscapePoster, detail.banner, item.banner]) {
     final trimmed = url?.trim();
     if (trimmed != null && trimmed.isNotEmpty) return trimmed;
@@ -217,7 +216,7 @@ class _EpisodesTab extends StatefulWidget {
 class _EpisodesTabState extends State<_EpisodesTab> {
   /// Windows (show-10) opens in the view last used on any show; phone keeps
   /// starting in the list.
-  bool _grid = _windowsDesktopUi && DetailPrefs.episodeGridView;
+  bool _grid = DetailPrefs.episodeGridView;
 
   /// Starts from the Behaviour setting — newest-first on every detail screen
   /// when on. The list button still flips it; on phone that only lasts this
@@ -265,12 +264,10 @@ class _EpisodesTabState extends State<_EpisodesTab> {
   void initState() {
     super.initState();
     _rangeIndex = _initialRange();
-    if (_windowsDesktopUi) {
-      _selection.addListener(_onSelectionChanged);
-      // F5 / Ctrl+F work wherever focus is on the page (show-8), so they
-      // listen globally and check that this tab is the one on screen.
-      HardwareKeyboard.instance.addHandler(_onHardwareKey);
-    }
+    _selection.addListener(_onSelectionChanged);
+    // F5 / Ctrl+F work wherever focus is on the page (show-8), so they
+    // listen globally and check that this tab is the one on screen.
+    HardwareKeyboard.instance.addHandler(_onHardwareKey);
   }
 
   @override
@@ -368,12 +365,11 @@ class _EpisodesTabState extends State<_EpisodesTab> {
   /// show-10: list/grid is remembered for every show on Windows.
   void _toggleView() {
     setState(() => _grid = !_grid);
-    if (_windowsDesktopUi) unawaited(DetailPrefs.setEpisodeGridView(_grid));
+    unawaited(DetailPrefs.setEpisodeGridView(_grid));
   }
 
   /// show-10: newest-first is saved back as the app-wide default on Windows.
   void _saveReverse(bool value) {
-    if (!_windowsDesktopUi) return;
     unawaited(DetailPrefs.rememberReverseEpisodes(value));
   }
 
@@ -592,8 +588,7 @@ class _EpisodesTabState extends State<_EpisodesTab> {
   /// Row click on Windows: Ctrl/Shift (or any click while selecting) selects
   /// instead of opening the episode.
   void _openOrSelect(Episode ep, int fullIndex) {
-    if (_windowsDesktopUi &&
-        widget.filmMeta == null &&
+    if (widget.filmMeta == null &&
         _selection.handleClick(ep.id, _orderedIds)) {
       return;
     }
@@ -737,20 +732,16 @@ class _EpisodesTabState extends State<_EpisodesTab> {
     );
     setState(() {
       _rangeIndex = rangeIndex;
-      // Phone: the grid makes the jumped-to episode easy to spot. Windows
-      // (show-7 B) keeps the chosen view and scrolls to the row instead.
-      if (!_windowsDesktopUi) _grid = true;
+      // show-7 B: keep the chosen view and scroll to the row instead.
       _highlightEpId = eps[local].id;
-      if (_windowsDesktopUi) {
-        // A filter would hide the target: clear it so the chunk shows.
-        _filterCtrl.clear();
-        _query = '';
-        _highlightIndex =
-            local - episodeRangeSlice(rangeIndex, eps.length,
-                reversed: _reverseList).start;
-      }
+      // A filter would hide the target: clear it so the chunk shows.
+      _filterCtrl.clear();
+      _query = '';
+      _highlightIndex =
+          local - episodeRangeSlice(rangeIndex, eps.length,
+              reversed: _reverseList).start;
     });
-    if (_windowsDesktopUi) _revealHighlight();
+    _revealHighlight();
   }
 
   @override
@@ -770,7 +761,7 @@ class _EpisodesTabState extends State<_EpisodesTab> {
         );
       }
       // Windows: "Chapters" for reading titles and the desktop chip.
-      if (_windowsDesktopUi && !widget.hasScheduledVideos) {
+      if (!widget.hasScheduledVideos) {
         return SourceEmptyState(
           isReading: widget.isReading,
           onSwitchSource: widget.onSwitchSource,
@@ -799,7 +790,6 @@ class _EpisodesTabState extends State<_EpisodesTab> {
     // Windows filter (show-7): every match across all chunks, in the shown
     // order, with no range chips. Empty text keeps the chunked list.
     final filtering =
-        _windowsDesktopUi &&
         widget.filmMeta == null &&
         _query.trim().isNotEmpty;
     final visible = filtering
@@ -818,7 +808,7 @@ class _EpisodesTabState extends State<_EpisodesTab> {
         : (i, ep) => _reverseList ? total - slice.start - i : slice.start + i + 1;
     // Shift ranges and Ctrl+A follow what is on screen right now.
     _orderedIds = [for (final e in visible) e.id];
-    final selecting = _windowsDesktopUi && _selection.isActive;
+    final selecting = _selection.isActive;
 
     // One scrollable (slivers): the header + chips scroll with the list so the
     // tab can never overflow when the NestedScrollView hands it a tiny height
@@ -856,13 +846,13 @@ class _EpisodesTabState extends State<_EpisodesTab> {
                 onJump: showRanges ? _jump : null,
                 isReading: widget.isReading,
                 onBulkDownload:
-                    widget.onDownloadMany != null && !sl<AppMode>().isTv
+                    widget.onDownloadMany != null
                     ? () => _openBulkDownload(eps)
                     : null,
                 // Windows only: search box and the "Select" button beside it.
                 // Placeholder: EpisodeFilterField's "Search episodes" /
                 // "Search chapters" ("filter" read oddly to users).
-                filter: _windowsDesktopUi && widget.filmMeta == null
+                filter: widget.filmMeta == null
                     ? EpisodeFilterField(
                         controller: _filterCtrl,
                         focusNode: _filterFocus,
@@ -873,7 +863,7 @@ class _EpisodesTabState extends State<_EpisodesTab> {
                             : null,
                       )
                     : null,
-                onStartSelecting: _windowsDesktopUi && widget.filmMeta == null
+                onStartSelecting: widget.filmMeta == null
                     ? _selection.startSelecting
                     : null,
               );
@@ -998,7 +988,6 @@ class _EpisodesTabState extends State<_EpisodesTab> {
         const SliverToBoxAdapter(child: SizedBox(height: 48)),
       ],
     );
-    if (!_windowsDesktopUi) return scroll;
     // Windows (show-6): Ctrl+A / Esc / Shift+arrows for the selection while
     // focus is in the list; the inner Focus is what a selection pulls focus to.
     return DesktopSelectionShortcuts<String>(
@@ -1228,7 +1217,6 @@ class _EpisodesTabState extends State<_EpisodesTab> {
       itemCount: visible.length,
       itemBuilder: (context, i) {
         final row = _buildListRow(store, visible, i, fallbackNumber);
-        if (!_windowsDesktopUi) return row;
         // Windows: selection wash, hover checkbox (over the thumbnail) and
         // the jump outline (show-6 / show-7).
         return _desktopFrame(
@@ -1344,7 +1332,6 @@ class _EpisodesTabState extends State<_EpisodesTab> {
                 ? null
                 : () => widget.onEpisodeMenu!(fullIndex),
           );
-          if (!_windowsDesktopUi) return tile;
           // Windows: selection wash + hover checkbox in the corner; the tile
           // draws its own jump outline.
           return _desktopFrame(
@@ -1525,60 +1512,28 @@ class _EpisodesHeader extends StatelessWidget {
   /// Round icon button on the right of the header. Windows uses the
   /// toolbar button instead, so it matches the Select button and search box.
   Widget _circle(IconData icon, VoidCallback onTap, {String? semanticLabel}) =>
-      _windowsDesktopUi
-      ? EpisodeToolbarIconButton(
-          icon: icon,
-          onPressed: (_) => onTap(),
-          semanticLabel: semanticLabel,
-        )
-      : Semantics(
-        button: true,
-        label: semanticLabel,
-        child: Material(
-          color: AppColors.surface2,
-          shape: const CircleBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: Icon(icon, color: AppColors.textPrimary, size: 20),
-            ),
-          ),
-        ),
+      EpisodeToolbarIconButton(
+        icon: icon,
+        onPressed: (_) => onTap(),
+        semanticLabel: semanticLabel,
       );
 
   Future<void> _openSheet(BuildContext context) async {
     // show-2: on Windows the season picker is a dropdown under the pill,
     // ticking the current season, instead of a phone bottom sheet.
-    if (_windowsDesktopUi) {
-      final picked = await showDesktopContextMenu<int>(
-        context,
-        anchor: context,
-        items: [
-          for (final s in seasons)
-            DesktopMenuItem<int>(
-              label: context.l10n.seasonNumber(s),
-              value: s,
-              checked: s == currentSeason,
-            ),
-        ],
-      );
-      if (picked != null && picked != currentSeason) onSelectSeason(picked);
-      return;
-    }
-    final picked = await showModalBottomSheet<int>(
-      context: context,
-      backgroundColor: AppColors.surface,
-      barrierColor: Colors.black54,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetContext) =>
-          _SeasonSheet(seasons: seasons, currentSeason: currentSeason),
+    final picked = await showDesktopContextMenu<int>(
+      context,
+      anchor: context,
+      items: [
+        for (final s in seasons)
+          DesktopMenuItem<int>(
+            label: context.l10n.seasonNumber(s),
+            value: s,
+            checked: s == currentSeason,
+          ),
+      ],
     );
-    if (picked != null) onSelectSeason(picked);
+    if (picked != null && picked != currentSeason) onSelectSeason(picked);
   }
 
   /// Windows: the ⋮ button opens the graphite desktop menu (same rows as the
@@ -1743,86 +1698,7 @@ class _EpisodesHeader extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
               ],
-              if (_windowsDesktopUi)
-                _desktopMore(context)
-              else
-              PopupMenuButton<_EpisodesHeaderAction>(
-                tooltip: context.l10n.more,
-                icon: const Icon(Icons.more_vert_rounded, size: 20),
-                padding: EdgeInsets.zero,
-                style: IconButton.styleFrom(
-                  backgroundColor: AppColors.surface2,
-                  fixedSize: const Size.square(36),
-                  minimumSize: const Size.square(36),
-                  maximumSize: const Size.square(36),
-                  padding: EdgeInsets.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  shape: const CircleBorder(),
-                ),
-                color: AppColors.surface,
-                surfaceTintColor: Colors.transparent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                onSelected: (action) {
-                  if (action == _EpisodesHeaderAction.reverseList) {
-                    onToggleReverseList();
-                    return;
-                  }
-                  onRefresh?.call();
-                  showAppToast(
-                    context,
-                    isReading
-                        ? context.l10n.refreshingChapters
-                        : context.l10n.refreshingEpisodes,
-                  );
-                },
-                itemBuilder: (context) => [
-                  if (onRefresh != null)
-                    PopupMenuItem(
-                      value: _EpisodesHeaderAction.refresh,
-                      child: Row(
-                        children: [
-                          const Icon(Icons.refresh_rounded, size: 20),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              isReading
-                                  ? context.l10n.refreshChapters
-                                  : context.l10n.refreshEpisodes,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  PopupMenuItem(
-                    value: _EpisodesHeaderAction.reverseList,
-                    child: Row(
-                      children: [
-                        const Icon(Icons.swap_vert_rounded, size: 20),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            context.l10n.reverseList,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: reverseList
-                              ? const Icon(Icons.check_rounded, size: 18)
-                              : null,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+              _desktopMore(context),
               const SizedBox(width: 8),
               // The ⓘ that used to sit here jumped to the Details tab — which
               // is a tap away in the tab bar directly above it. Two controls,
@@ -1939,20 +1815,15 @@ class _RangeChips extends StatelessWidget {
   final ValueChanged<int> onSelect;
   final bool episodeRanges;
 
-  /// Pill shape only off Windows; Windows keeps its 42px, 9px-corner chips.
-  bool get _pill => episodeRanges && !_windowsDesktopUi;
-
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: _pill ? 40 : 42,
+      height: 42,
       // Windows: the plain chip row it always had (no arrows), dragged by
       // mouse and trackpad, with Shift+wheel from Flutter. The mouse drag
       // only starts after a few pixels, so a chip clicked with a slightly
       // moving mouse still selects. Elsewhere the upstream list.
-      child: _windowsDesktopUi
-          ? WindowsRangeChipsDrag(builder: _list)
-          : _list(null),
+      child: WindowsRangeChipsDrag(builder: _list),
     );
   }
 
@@ -1967,14 +1838,12 @@ class _RangeChips extends StatelessWidget {
       final sel = i == selected;
       return Material(
         color: sel ? AppColors.accent : AppColors.surface2,
-        borderRadius: BorderRadius.circular(_pill ? 999 : 9),
+        borderRadius: BorderRadius.circular(9),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => onSelect(i),
           child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: _pill ? 12 : 14,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
             child: Center(
               child: Text(
                 labelFor(i),
@@ -2098,8 +1967,7 @@ class _EpisodeGridTile extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        onLongPress: _windowsDesktopUi ? null : onLongPress,
-        onSecondaryTap: _windowsDesktopUi ? onLongPress : null,
+        onSecondaryTap: onLongPress,
         child: Stack(
           children: [
             Center(
@@ -2269,23 +2137,22 @@ class _ChapterRow extends StatelessWidget {
 
     return InkWell(
       onTap: onTap,
-      onLongPress: _windowsDesktopUi ? null : onLongPress,
-      onSecondaryTap: _windowsDesktopUi ? onLongPress : null,
+      onSecondaryTap: onLongPress,
       splashColor: AppColors.accentSoft,
       highlightColor: AppColors.surface,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           16,
-          _windowsDesktopUi ? 5 : 8,
+          5,
           16,
-          _windowsDesktopUi ? 5 : 8,
+          5,
         ),
         child: Row(
           children: [
             SizedBox(
               key: coverKey,
-              width: _windowsDesktopUi ? 32 : 44,
-              height: _windowsDesktopUi ? 44 : 62,
+              width: 32,
+              height: 44,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(8),
                 child: Opacity(
@@ -2320,7 +2187,7 @@ class _ChapterRow extends StatelessWidget {
                           : AppColors.textPrimary,
                       fontWeight: FontWeight.w600,
                     ),
-                    maxLines: _windowsDesktopUi ? 1 : 2,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   // Dropped entirely when the source gives us nothing to put
@@ -2355,16 +2222,13 @@ class _ChapterRow extends StatelessWidget {
                 ],
               ),
             ),
-            // Same rule as the episode row: phone only. Reading is phone-only
-            // anyway, but a TV chapter list would still reach this.
-            if (!sl<AppMode>().isTv) ...[
-              const SizedBox(width: 8),
-              _ChapterDownloadIcon(
-                sourceId: downloadSourceId,
-                chapterUrl: ep.url,
-                onDownload: onDownload,
-              ),
-            ],
+            // Per-chapter download icon (always shown on Windows).
+            const SizedBox(width: 8),
+            _ChapterDownloadIcon(
+              sourceId: downloadSourceId,
+              chapterUrl: ep.url,
+              onDownload: onDownload,
+            ),
           ],
         ),
       ),
@@ -2465,7 +2329,7 @@ class _EpisodeRow extends StatelessWidget {
         : useWide
         ? wide
         : coverUrl;
-    final wholePoster = _windowsDesktopUi && !hasStill && !useWide;
+    final wholePoster = !hasStill && !useWide;
     // The wide picture comes from a public artwork site, so the source's
     // cover headers are not sent with it.
     final thumbHeaders = useWide ? null : coverHeaders;
@@ -2503,8 +2367,7 @@ class _EpisodeRow extends StatelessWidget {
 
     return InkWell(
       onTap: onTap,
-      onLongPress: _windowsDesktopUi ? null : onLongPress,
-      onSecondaryTap: _windowsDesktopUi ? onLongPress : null,
+      onSecondaryTap: onLongPress,
       splashColor: AppColors.accentSoft,
       highlightColor: AppColors.surface,
       child: Padding(
@@ -2696,23 +2559,19 @@ class _EpisodeRow extends StatelessWidget {
                     ],
                   ),
                 ),
-                // Per-episode download icon (phone only). On TV it's redundant
-                // clutter next to the main Download button + hard to focus, so
-                // it's hidden — the TV path downloads via the Download action.
-                if (!sl<AppMode>().isTv) ...[
-                  const SizedBox(width: 8),
-                  _EpisodeDownloadIcon(
-                    category: category,
-                    sourceId: sourceId,
-                    showId: showId,
-                    episodeId: ep.id,
-                    episodeNumber: ep.number,
-                    season: ep.season,
-                    malId: malId,
-                    anyCutFallback: anyCutFallback,
-                    onTap: onDownload,
-                  ),
-                ],
+                // Per-episode download icon (always shown on Windows).
+                const SizedBox(width: 8),
+                _EpisodeDownloadIcon(
+                  category: category,
+                  sourceId: sourceId,
+                  showId: showId,
+                  episodeId: ep.id,
+                  episodeNumber: ep.number,
+                  season: ep.season,
+                  malId: malId,
+                  anyCutFallback: anyCutFallback,
+                  onTap: onDownload,
+                ),
               ],
             ),
             // Full-width synopsis under the whole row (under the image too).
@@ -2822,50 +2681,18 @@ class _ChapterDownloadIcon extends StatelessWidget {
   ) {
     // show-2: on Windows a one-row choice is a small dropdown under the tick
     // rather than a bottom sheet.
-    if (_windowsDesktopUi) {
-      unawaited(
-        showDesktopContextMenu<void>(
-          context,
-          anchor: context,
-          items: [
-            DesktopMenuItem(
-              label: context.l10n.deleteDownload,
-              icon: Icons.delete_outline_rounded,
-              destructive: true,
-              onTap: () => unawaited(store.remove(id)),
-            ),
-          ],
-        ),
-      );
-      return;
-    }
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: AppColors.surface,
-      barrierColor: Colors.black54,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(
-                Icons.delete_outline_rounded,
-                color: AppColors.accent,
-              ),
-              title: Text(
-                context.l10n.deleteDownload,
-                style: AppText.body.copyWith(color: AppColors.accent),
-              ),
-              onTap: () {
-                Navigator.pop(sheetContext);
-                unawaited(store.remove(id));
-              },
-            ),
-          ],
-        ),
+    unawaited(
+      showDesktopContextMenu<void>(
+        context,
+        anchor: context,
+        items: [
+          DesktopMenuItem(
+            label: context.l10n.deleteDownload,
+            icon: Icons.delete_outline_rounded,
+            destructive: true,
+            onTap: () => unawaited(store.remove(id)),
+          ),
+        ],
       ),
     );
   }
@@ -2911,14 +2738,6 @@ class _EpisodeDownloadIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!_windowsDesktopUi) {
-      return EpisodeDownloadIcon(
-        sourceId: sourceId,
-        showId: showId,
-        episodeId: episodeId,
-        onTap: onTap,
-      );
-    }
     final manager = sl<DownloadManager>();
     return ListenableBuilder(
       listenable: Listenable.merge([manager, SavedStubCheck.changes]),
@@ -2974,7 +2793,7 @@ class _EpisodeDownloadIcon extends StatelessWidget {
         // folder / Delete download / Download again instead of a new
         // source search.
         final finished =
-            _windowsDesktopUi && rec != null && s == DownloadStatus.done;
+            rec != null && s == DownloadStatus.done;
         return Builder(
           // Builder: the menu anchors to the tick itself.
           builder: (iconContext) => _glyph(
@@ -3112,15 +2931,6 @@ class SourceEmptyState extends StatelessWidget {
         ? l10n.noChaptersAvailableFromThisSource
         : l10n.noEpisodesAvailableFromThisSource;
     final switchSource = onSwitchSource;
-    if (!_windowsDesktopUi) {
-      // Phone: the shared empty state, exactly as before (wording aside).
-      return EmptyState(
-        icon: Icons.video_library_outlined,
-        message: message,
-        actionLabel: switchSource == null ? null : l10n.switchSource,
-        onAction: switchSource,
-      );
-    }
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),

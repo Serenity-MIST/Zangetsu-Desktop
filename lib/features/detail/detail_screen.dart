@@ -17,12 +17,11 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cue/cue.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:flutter/foundation.dart'
-    show ValueListenable, defaultTargetPlatform, TargetPlatform, listEquals;
+    show listEquals;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:video_player/video_player.dart' as preview;
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:share_plus/share_plus.dart';
@@ -67,7 +66,6 @@ import 'chapter_download_range_sheet.dart';
 import 'stremio_episode_links_sheet.dart';
 import 'chapter_download_selection.dart';
 import '../../core/ui/jump_prompt.dart';
-import '../../core/app_mode.dart';
 import '../../core/cache/app_image_cache.dart';
 import '../../core/di/injector.dart';
 import '../../core/discord/discord_rpc.dart';
@@ -76,7 +74,6 @@ import '../../core/mangayomi/mangayomi_cloudflare.dart';
 import '../../core/metadata/episode_metadata_service.dart';
 import '../../core/metadata/metadata_enrichment.dart';
 import '../../core/metadata/title_logo_service.dart';
-import '../../core/notify/cs_notify.dart';
 import '../../core/notify/notification_service.dart';
 import '../../core/notify/subscription_store.dart';
 import '../../core/share/share_link.dart';
@@ -90,7 +87,6 @@ import '../../core/models/episode.dart';
 import '../../core/models/episode_title.dart';
 import '../../core/models/media_detail.dart';
 import 'chapter_meta.dart';
-import '../../core/tv/tv_episode_range_chips.dart';
 import 'episode_filter.dart';
 // The Episodes header's "Select" button (not in episode_filter's re-export).
 import 'detail_episodes_desktop.dart' show EpisodeSelectButton;
@@ -143,7 +139,6 @@ import '../../core/repository/source_repository.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/trailer/trailer_service.dart';
-import '../../core/tv/tv_back_button.dart';
 import '../../core/tv/tv_focusable.dart';
 import '../../core/tv/tv_list_focusable.dart';
 import '../../core/zmode/metadata_repository.dart';
@@ -158,9 +153,7 @@ import '../../core/ui/badge.dart';
 import '../../core/ui/route_observer.dart';
 import '../../core/ui/states.dart';
 import '../player/player_screen.dart';
-import '../companion/remote_session.dart';
 import '../player/episode_player_route.dart';
-import '../player/tv_playback_launch.dart';
 import '../reader/manga_reader_screen.dart';
 import '../reader/novel_reader_screen.dart';
 import '../trailer/trailer_screen.dart';
@@ -176,21 +169,16 @@ import '../../core/desktop/desktop_dialogs.dart';
 import '../../core/desktop/desktop_reveal.dart';
 import '../../core/desktop/desktop_row_scroller.dart';
 import '../../core/desktop/desktop_shortcuts.dart';
-import '../../core/desktop/desktop_smooth_scroll.dart'
-    show DesktopSmoothScroll;
 // src-11: "Source timed out" wording for the Windows load-failure banner.
 import '../../core/desktop/source_timeout.dart';
 import '../../l10n/l10n.dart';
 
 part 'detail_hero.dart';
-part 'detail_native_trailer.dart';
 part 'detail_info.dart';
 part 'detail_episodes.dart';
 part 'detail_sheets.dart';
 part 'detail_tabs.dart';
 part 'detail_skeleton.dart';
-
-part 'detail_screen_tv.dart';
 
 Future<void> _changeEpisodeVersion(
   BuildContext context,
@@ -201,11 +189,6 @@ Future<void> _changeEpisodeVersion(
     showAppToast(context, context.l10n.somethingWentWrong);
   }
 }
-
-/// Windows desktop layout/behaviour gate. Uses the target platform rather than
-/// the host OS so phone widget tests run on a Windows machine (Android
-/// target) still take the phone path, while the real Windows app is unchanged.
-bool get _windowsDesktopUi => defaultTargetPlatform == TargetPlatform.windows;
 
 /// Last-resort friendly name for a [sourceId] that's neither a loaded JS nor CS
 /// provider (e.g. its source was uninstalled): drop the `cs:` prefix and the
@@ -351,34 +334,20 @@ class _DetailCloudflareBlockedState extends State<_DetailCloudflareBlocked> {
     // Matching flags both JS and native providers. Send the solved session
     // to the cookie jar used by the source that raised the challenge.
     final host = Uri.tryParse(widget.url)?.host ?? '';
-    if (_windowsDesktopUi) {
-      // Windows: show why a verification browser failed instead of letting
-      // the error escape, and reload only after it really passed.
-      try {
-        final verified = await source_actions
-            .verifySourceChallengeWithFeedback(
-              context,
-              widget.isMangayomi
-                  ? (CfSolveNeeded.sourceForHost(host) ?? 'mg:')
-                  : (CfSolveNeeded.sourceForHost(host) ?? ''),
-              widget.url,
-            );
-        if (mounted && verified) context.read<DetailCubit>().load();
-      } finally {
-        if (mounted) setState(() => _solving = false);
-      }
-      return;
+    // Show why a verification browser failed instead of letting the error
+    // escape, and reload only after it really passed.
+    try {
+      final verified = await source_actions.verifySourceChallengeWithFeedback(
+        context,
+        widget.isMangayomi
+            ? (CfSolveNeeded.sourceForHost(host) ?? 'mg:')
+            : (CfSolveNeeded.sourceForHost(host) ?? ''),
+        widget.url,
+      );
+      if (mounted && verified) context.read<DetailCubit>().load();
+    } finally {
+      if (mounted) setState(() => _solving = false);
     }
-    if (widget.isMangayomi) {
-      await MangayomiCloudflare.solve(widget.url);
-    } else if (CfSolveNeeded.hostFlagged(host)) {
-      await sl<ProviderManager>().solveCloudflareForHost(host, widget.url);
-    } else {
-      await MihonExtensionService.solveCloudflare(widget.url);
-    }
-    if (!mounted) return;
-    setState(() => _solving = false);
-    context.read<DetailCubit>().load();
   }
 
   @override
@@ -414,11 +383,8 @@ class _DetailCloudflareBlockedState extends State<_DetailCloudflareBlocked> {
             ),
             const SizedBox(height: 10),
             Text(
-              _windowsDesktopUi
-                  ? 'Verify this source, then retry. You can also choose '
-                        'another installed source.'
-                  : 'Complete the Cloudflare check once and this title will '
-                        'load normally from then on.',
+              'Verify this source, then retry. You can also choose '
+              'another installed source.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: AppColors.textSecondary,
@@ -492,7 +458,8 @@ class DetailScreen extends StatelessWidget {
   });
   final MediaItem item;
 
-  /// Which page opens first: 0 Overview, 1 Episodes (or Chapters), 2 Comments.
+  /// Which page opens first on the phone layout. The Windows page always
+  /// opens on Episodes, so this is no longer read; it is kept for callers.
   final int initialTab;
 
   /// Read this title from a specific metadata catalogue. Set when it was
@@ -543,25 +510,8 @@ class DetailScreen extends StatelessWidget {
         child: _DetailView(item: item, downloads: downloads),
       );
     }
-    // Windows: repairs a saved title's broken source link before opening.
-    if (_windowsDesktopUi) {
-      return _RecoverableSavedDetail(item: item, prefer: prefer);
-    }
-    return BlocProvider(
-      create: (_) => DetailCubit(
-        repo: sl<CatalogueRepository>(),
-        url: item.url,
-        sourceId: item.sourceId,
-        prefs: sl<TitlePrefsStore>(),
-        seedMalId: item.malId,
-        seedType: item.type,
-        // An explicit preference (opened from a tracker) wins; otherwise a
-        // saved title is READ from wherever it was saved, so the page and its
-        // label agree instead of one naming AniList over MAL's data.
-        prefer: prefer ?? _preferFromName(item.savedFrom),
-      )..load(),
-      child: _DetailView(item: item, prefer: prefer, initialTab: initialTab),
-    );
+    // Repairs a saved title's broken source link before opening.
+    return _RecoverableSavedDetail(item: item, prefer: prefer);
   }
 }
 
@@ -658,37 +608,24 @@ class _CueDetailRoute extends PageRouteBuilder<void>
     with CueModalRouteMixin<void> {
   _CueDetailRoute({required super.pageBuilder})
     : super(
-        transitionDuration: Duration(milliseconds: _windowsDesktopUi ? 340 : 350),
-        reverseTransitionDuration: Duration(
-          milliseconds: _windowsDesktopUi ? 260 : 220,
+        transitionDuration: const Duration(milliseconds: 340),
+        reverseTransitionDuration: const Duration(milliseconds: 260),
+        // The page slides in from the right; the spring motion below shapes
+        // the animation value before it reaches here.
+        transitionsBuilder: (_, animation, _, child) => SlideTransition(
+          position: Tween(
+            begin: const Offset(1, 0),
+            end: Offset.zero,
+          ).animate(animation),
+          child: child,
         ),
-        // A fade, not a slide: the page eases in over 350ms on a long soft
-        // curve and leaves in 220ms. The curve is applied by the motion below,
-        // so the animation value is already shaped when it reaches here.
-        // Windows keeps its slide in from the right.
-        transitionsBuilder: (_, animation, _, child) => _windowsDesktopUi
-            ? SlideTransition(
-                position: Tween(
-                  begin: const Offset(1, 0),
-                  end: Offset.zero,
-                ).animate(animation),
-                child: child,
-              )
-            : FadeTransition(opacity: animation, child: child),
       );
 
   @override
-  CueMotion get motion => _windowsDesktopUi
-      ? const Spring.smooth()
-      : const CueMotion.curved(
-          Duration(milliseconds: 350),
-          curve: Cubic(0.5, 0, 0.14, 1),
-        );
+  CueMotion get motion => const Spring.smooth();
 
   @override
-  CueMotion? get reverseMotion => _windowsDesktopUi
-      ? const Spring.snappy()
-      : const CueMotion.easeIn(Duration(milliseconds: 220));
+  CueMotion? get reverseMotion => const Spring.snappy();
 
   @override
   AnimationStatusListener? get onAnimationStatusChanged => null;
@@ -706,14 +643,8 @@ class _CueDetailRoute extends PageRouteBuilder<void>
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _DetailView extends StatefulWidget {
-  const _DetailView({
-    required this.item,
-    this.prefer,
-    this.initialTab = 0,
-    this.downloads,
-  });
+  const _DetailView({required this.item, this.prefer, this.downloads});
   final MediaItem item;
-  final int initialTab;
 
   /// The catalogue this title was opened from, so the name matches the data.
   final PreferredProvider? prefer;
@@ -974,7 +905,7 @@ class _DetailViewState extends State<_DetailView>
   /// the episodes and the enrichment are in, and again (debounced, 2 s)
   /// whenever later patches add more, so older downloads are filled in too.
   void _cacheDetailsForDownloads(MediaDetail detail, DetailState state) {
-    if (_fromDownloads || !_windowsDesktopUi) return;
+    if (_fromDownloads) return;
     if (state.status != DetailStatus.success ||
         state.episodesLoading ||
         state.extrasLoading) {
@@ -1044,7 +975,7 @@ class _DetailViewState extends State<_DetailView>
   /// Saves the details right when a download is queued, so its downloaded
   /// show page has them even if this page is never opened again. Windows.
   void _cacheDetailsOnDownload(MediaDetail detail) {
-    if (!_windowsDesktopUi || _fromDownloads) return;
+    if (_fromDownloads) return;
     // Later enrichment patches now keep this show's saved details current.
     _showHasDownloads = true;
     List<String> cast = const [];
@@ -1123,13 +1054,10 @@ class _DetailViewState extends State<_DetailView>
   late final ScrollController _scrollController = ScrollController()
     ..addListener(_onScroll);
 
-  // Downloaded mode has only Episodes + Details (no Cast / Relations).
+  // Episodes / Cast / Relations / Details. Downloaded mode has only
+  // Episodes + Details (no Cast / Relations).
   late final TabController _tabController = TabController(
-    // Phone: Overview / Episodes / Comments pages. Windows keeps its tabs:
-    // Episodes / Cast / Relations / Details (Episodes + Details downloaded).
-    animationDuration: _windowsDesktopUi ? null : Duration.zero,
-    initialIndex: _windowsDesktopUi ? 0 : widget.initialTab.clamp(0, 2),
-    length: _windowsDesktopUi ? (_fromDownloads ? 2 : 4) : 3,
+    length: _fromDownloads ? 2 : 4,
     vsync: this,
   );
 
@@ -1180,9 +1108,7 @@ class _DetailViewState extends State<_DetailView>
   int _batchEpisodesPublished = -1;
 
   /// Hands [bySeason] to [_batchEpisodesLive] when the episode count changed.
-  /// Windows only; the phone's bottom sheet keeps its snapshot as before.
   void _publishBatchEpisodes(Map<int, List<Episode>> bySeason) {
-    if (!_windowsDesktopUi) return;
     final count = batchEpisodeCount(bySeason);
     if (count == _batchEpisodesPublished) return;
     _batchEpisodesPublished = count;
@@ -1241,8 +1167,8 @@ class _DetailViewState extends State<_DetailView>
     DesktopFocusRepair.register(_pageKeysFocus);
     _tint.addListener(_onTintChanged);
     ThemeController.revision.addListener(_onThemeRevision);
-    // Windows: progress that arrives later (cloud sync) refreshes Continue.
-    if (_windowsDesktopUi) _listenForProgress();
+    // Progress that arrives later (cloud sync) refreshes Continue.
+    _listenForProgress();
     // Downloaded mode: list the saved episodes now and follow deletes.
     if (_fromDownloads && sl.isRegistered<DownloadManager>()) {
       _savedEpisodes = savedDownloadEpisodes(widget.downloads!());
@@ -1250,19 +1176,7 @@ class _DetailViewState extends State<_DetailView>
       sl<DownloadManager>().addListener(_onDownloadsChanged);
     }
     _loadLogo();
-    // The phone banner only; the Windows card uses its own hero art.
-    if (!_windowsDesktopUi) _loadTmdbBanner();
     _schedulePlayerWarmup();
-    // Phone remote: tell the paired TV which title the phone is looking at,
-    // so it can show an "On your phone" banner. Best effort; errors ignored.
-    final remote = RemoteSession.instance;
-    if (remote.remoteMode && remote.connected) {
-      unawaited(
-        remote
-            .command('browseStatus', {'title': widget.item.title})
-            .catchError((_) => <String, dynamic>{}),
-      );
-    }
     // Discord Rich Presence: "Looking at <title>" while this detail is open.
     // Windows: not while a video plays in the floating mini player; that
     // keeps showing "Watching".
@@ -1280,7 +1194,6 @@ class _DetailViewState extends State<_DetailView>
 
   void _schedulePlayerWarmup() {
     if (!sl.isRegistered<MpvPlayerPool>() ||
-        sl<AppMode>().isTv ||
         widget.item.type == ProviderType.manga ||
         widget.item.type == ProviderType.novel) {
       return;
@@ -1343,10 +1256,9 @@ class _DetailViewState extends State<_DetailView>
   /// one has actually resolved — and back to text if it fails to load).
   Widget _headerTitleText(String title) => Text(
     title,
-    textAlign: _windowsDesktopUi ? null : TextAlign.center,
     style: AppText.largeTitle.copyWith(
-      // Smaller on Windows, where the header sits in a narrow info pane.
-      fontSize: _windowsDesktopUi ? 23 : 28,
+      // Smaller than the large title: the header sits in a narrow info pane.
+      fontSize: 23,
     ),
     maxLines: 2,
     overflow: TextOverflow.ellipsis,
@@ -1449,9 +1361,7 @@ class _DetailViewState extends State<_DetailView>
   /// wins; Enter/Space only fire when no specific control has focus (a
   /// focused button or row activates itself instead).
   KeyEventResult _onPageKey(FocusNode node, KeyEvent event) {
-    if (!_windowsDesktopUi || event is KeyUpEvent) {
-      return KeyEventResult.ignored;
-    }
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
     final focus = FocusManager.instance.primaryFocus;
     final typing =
         focus?.context?.findAncestorStateOfType<EditableTextState>() != null;
@@ -1541,9 +1451,9 @@ class _DetailViewState extends State<_DetailView>
         // Windows: ask ONLY the matched source, through the resolver, so the
         // Play press joins this work instead of searching again, a timeout
         // never turns into a full sweep of every source, and leaving the
-        // page drops it (see dispose). Phone and TV keep the path below.
-        if (defaultTargetPlatform == TargetPlatform.windows &&
-            matched != null &&
+        // page drops it (see dispose). Without a resolver or a match the
+        // plain background resolve below runs instead.
+        if (matched != null &&
             sl.isRegistered<PlaybackResolver>()) {
           final catalogue = sl<CatalogueRepository>();
           final metadata = catalogue is MetadataRepository
@@ -1597,9 +1507,7 @@ class _DetailViewState extends State<_DetailView>
     if (!_scrollController.hasClients) return;
     final shouldShow =
         _scrollController.offset >
-        ((_windowsDesktopUi ? _expandedHeight : _heroHeight) -
-            kToolbarHeight -
-            24);
+        (_expandedHeight - kToolbarHeight - 24);
     if (shouldShow != _showAppBarTitle) {
       setState(() => _showAppBarTitle = shouldShow);
     }
@@ -1611,7 +1519,7 @@ class _DetailViewState extends State<_DetailView>
   /// for a smooth transition into the Cast / Details tab.
   void _revealTab(int index) {
     _tabController.animateTo(index);
-    if (_windowsDesktopUi && MediaQuery.sizeOf(context).width >= 980) return;
+    if (MediaQuery.sizeOf(context).width >= 980) return;
     if (_scrollController.hasClients) {
       final target = _scrollController.position.maxScrollExtent;
       if (_scrollController.offset < target - 1) {
@@ -1800,16 +1708,7 @@ class _DetailViewState extends State<_DetailView>
   void _share(MediaDetail detail, String sourceName) {
     // Windows (show-11 B): most desktop users want the link copied, not the
     // OS share flyout, so Share opens a small menu with every choice.
-    if (_windowsDesktopUi) {
-      unawaited(_showDesktopShareMenu(detail));
-      return;
-    }
-    // Native OS share sheet with a Zangetsu deep link: on tap it opens the app
-    // straight to this title (on its source) if installed, else the Zangetsu
-    // site to download. The link carries the item, so sourceName is unused now.
-    SharePlus.instance.share(
-      ShareParams(text: ShareLink.shareText(widget.item)),
-    );
+    unawaited(_showDesktopShareMenu(detail));
   }
 
   /// Windows Share menu: Copy link / Copy title / Open source page / Share
@@ -1954,19 +1853,12 @@ class _DetailViewState extends State<_DetailView>
       );
       // Windows has no notification permission to ask for: alerts land in
       // the in-app inbox (and Windows notifications), so confirm directly.
-      if (!_windowsDesktopUi) {
-        await NotificationService.instance.init(); // ask for permission now
-      }
       _snack(
-        _windowsDesktopUi || await NotificationService.instance.canShowAlerts
-            ? reading
-                  ? l10n.youllBeNotifiedOfNewChaptersFor(item.title)
-                  : l10n.youllBeNotifiedOfNewEpisodesFor(item.title)
-            : l10n.allowNotificationsForAlerts,
+        reading
+            ? l10n.youllBeNotifiedOfNewChaptersFor(item.title)
+            : l10n.youllBeNotifiedOfNewEpisodesFor(item.title),
       );
     }
-    // Mirror CS subs to native so the background worker picks up the change.
-    await CsNotify.sync(store.all());
     if (mounted) setState(() {});
   }
 
@@ -2095,42 +1987,38 @@ class _DetailViewState extends State<_DetailView>
     ).showPicker(
       context,
       onPick: (id) async {
-        if (_windowsDesktopUi) {
-          // Windows (ar-1): pin THIS title only, exactly like the source pill
-          // above (SourceSelectCubit.selectSource -> pinTitleToSource).
-          // chooseSource re-pointed the kind-wide default, which silently
-          // switched Auto Resolve off for every other title of this kind.
-          final d = cubit.state.detail;
-          final title = (d?.title.isNotEmpty ?? false)
-              ? d!.title
-              : widget.item.title;
-          // P2: a source that lacks this title is NOT left pinned (an empty
-          // hand-picked pin dead-ends every Play); the title stays on Auto
-          // Resolve instead. See desktop_source_pick.dart.
-          final m = await desktopPinTitleOrStayOnAuto(
-            matcher,
-            c,
-            id,
-            title: title,
-            altTitle: d?.englishTitle ?? widget.item.englishTitle,
-            metadataAliases: [
-              if (d?.englishTitle != null) d!.englishTitle!,
-              if (d?.nativeTitle != null) d!.nativeTitle!,
-              ...?d?.synonyms,
-            ],
-            malId: d?.malId ?? widget.item.malId,
+        // Windows (ar-1): pin THIS title only, exactly like the source pill
+        // above (SourceSelectCubit.selectSource -> pinTitleToSource).
+        // chooseSource re-pointed the kind-wide default, which silently
+        // switched Auto Resolve off for every other title of this kind.
+        final d = cubit.state.detail;
+        final title = (d?.title.isNotEmpty ?? false)
+            ? d!.title
+            : widget.item.title;
+        // P2: a source that lacks this title is NOT left pinned (an empty
+        // hand-picked pin dead-ends every Play); the title stays on Auto
+        // Resolve instead. See desktop_source_pick.dart.
+        final m = await desktopPinTitleOrStayOnAuto(
+          matcher,
+          c,
+          id,
+          title: title,
+          altTitle: d?.englishTitle ?? widget.item.englishTitle,
+          metadataAliases: [
+            if (d?.englishTitle != null) d!.englishTitle!,
+            if (d?.nativeTitle != null) d!.nativeTitle!,
+            ...?d?.synonyms,
+          ],
+          malId: d?.malId ?? widget.item.malId,
+        );
+        // No match: say why, and that the title keeps using Auto Resolve,
+        // then refresh below so the page shows what it resolves to now.
+        if (m == null && mounted) {
+          _snack(
+            context.l10n.desktopSourceLacksTitleStayAuto(
+              sl<SourceRepository>().displayName(id),
+            ),
           );
-          // No match: say why, and that the title keeps using Auto Resolve,
-          // then refresh below so the page shows what it resolves to now.
-          if (m == null && mounted) {
-            _snack(
-              context.l10n.desktopSourceLacksTitleStayAuto(
-                sl<SourceRepository>().displayName(id),
-              ),
-            );
-          }
-        } else {
-          await matcher.chooseSource(c, id);
         }
         // dropCache: false — the source just switched TO was never in it.
         cubit.refresh(dropCache: false);
@@ -2221,7 +2109,7 @@ class _DetailViewState extends State<_DetailView>
     MediaDetail detail,
     String category,
   ) async {
-    if (!_windowsDesktopUi || _fromDownloads) return null;
+    if (_fromDownloads) return null;
     if (!sl.isRegistered<DownloadManager>()) return null;
     final manager = sl<DownloadManager>();
     final candidates = savedEpisodeAnyCutCandidates(
@@ -2252,7 +2140,7 @@ class _DetailViewState extends State<_DetailView>
     MediaDetail detail,
     String category,
   ) async {
-    if (!_windowsDesktopUi || _fromDownloads) return null;
+    if (_fromDownloads) return null;
     if (!sl.isRegistered<DownloadManager>()) return null;
     final manager = sl<DownloadManager>();
     final candidates = savedEpisodeAnyCutCandidates(
@@ -2279,7 +2167,7 @@ class _DetailViewState extends State<_DetailView>
   /// it again instead of saying it is already there. Always false on the
   /// phone, the TV and the downloaded show page.
   Future<bool> _isBrokenHere(DownloadRecord saved) async {
-    if (!_windowsDesktopUi || _fromDownloads) return false;
+    if (_fromDownloads) return false;
     if (!sl.isRegistered<DownloadManager>()) return false;
     return savedCopyIsBroken(
       saved,
@@ -2444,9 +2332,7 @@ class _DetailViewState extends State<_DetailView>
     bool markedDone(Episode e) {
       if (isReading) return read.finished(readSource, readShowId, e.id);
       final mark = resume.get(widget.item.sourceId, widget.item.url, e.id);
-      // Phone keeps the original local-mark-only rule.
-      if (!_windowsDesktopUi) return mark?.finished ?? false;
-      // Windows: the exact rule the row's tick uses, so a row ticked only by
+      // The exact rule the row's tick uses, so a row ticked only by
       // tracker progress offers "Mark as unwatched", and an unwatched
       // override offers "Mark as watched".
       return episodeShowsWatched(
@@ -2458,7 +2344,7 @@ class _DetailViewState extends State<_DetailView>
     }
     // Windows: the right-click menu also carries download rows, picked from
     // what is actually saved for this episode (finished file, queued, none).
-    final download = _windowsDesktopUi && !isReading
+    final download = !isReading
         ? await _episodeDownloadState(ep, detail, category)
         : (state: EpisodeDownloadMenuState.unavailable, record: null);
     if (!mounted) return;
@@ -2560,34 +2446,13 @@ class _DetailViewState extends State<_DetailView>
 
       case EpisodeAction.playMirror:
         if (usesStremioLinks(widget.item.sourceId)) {
-          // Windows keeps its download-first Play mirror: a finished download
-          // plays from disk, otherwise the Stremio links panel opens.
-          if (_windowsDesktopUi) {
-            await _openPlayer(episodes, index, detail, category);
-            return;
-          }
-          // Always the sheet here, even when a link is remembered: this is
-          // how you choose again.
-          // [category] keeps the Windows "Download this link" entry.
-          final stremioPick = await _pickStremioSource(
-            episodes,
-            index,
-            detail,
-            category: category,
-          );
-          if (!mounted || stremioPick == null) return;
-          await _openPlayer(
-            episodes,
-            index,
-            detail,
-            category,
-            initialSource: stremioPick,
-          );
+          // Download-first Play mirror: a finished download plays from disk,
+          // otherwise the Stremio links panel opens.
+          await _openPlayer(episodes, index, detail, category);
           return;
         }
-        // Windows: full resolve behind the progress dialog, then the panel with
-        // the complete list (as before). Phone/TV: the live sheet. See
-        // [_pickMirror].
+        // Full resolve behind the progress dialog, then the panel with the
+        // complete list. See [_pickMirror].
         final picked = await _pickMirror(ep, label);
         if (picked == null || !mounted) return;
         _rememberPick(picked);
@@ -2737,7 +2602,7 @@ class _DetailViewState extends State<_DetailView>
         bannerHeaders: detail.coverHeaders,
         // Windows (show-9): right-click "Download this link" queues that
         // exact link instead of playing it.
-        onDownloadLink: _windowsDesktopUi && category != null
+        onDownloadLink: category != null
             ? (source) => _enqueueStremioLink(
                 episodes[index],
                 detail,
@@ -2825,66 +2690,19 @@ class _DetailViewState extends State<_DetailView>
   /// none, or the sheet was dismissed. Shared by Play mirror and the
   /// "choose link before playing" setting.
   Future<VideoSource?> _pickMirror(Episode ep, String label) async {
-    // Windows: the full resolve behind the progress dialog, then the docked
-    // panel with the complete list, the way Play mirror always worked here.
-    if (_windowsDesktopUi) {
-      final sources = await _resolveWithProgress(ep);
-      if (!mounted) return null;
-      if (sources.isEmpty) {
-        showAppToast(context, context.l10n.noSourcesFoundForThisEpisode);
-        return null;
-      }
-      final picked = await showMirrorSheet(
-        context,
-        episodeLabel: label,
-        sources: sources,
-      );
-      return mounted ? picked : null;
+    // The full resolve behind the progress dialog, then the docked panel
+    // with the complete list, the way Play mirror always worked here.
+    final sources = await _resolveWithProgress(ep);
+    if (!mounted) return null;
+    if (sources.isEmpty) {
+      showAppToast(context, context.l10n.noSourcesFoundForThisEpisode);
+      return null;
     }
-    // The sheet opens at once and fills in: a fast resolve first (cached or
-    // prefetched links are instant), then the rest as they land (see
-    // _pollMoreMirrors). Retry restarts the same load without closing it.
-    final live = ValueNotifier<List<VideoSource>>(const []);
-    final loadingMore = ValueNotifier<bool>(true);
-    var closed = false;
-    var run = 0;
-    Future<void> load() async {
-      final mine = ++run;
-      bool stale() => closed || mine != run;
-      live.value = const [];
-      loadingMore.value = true;
-      try {
-        // Through the router, like every other playback path on this screen
-        // (a zm:// url only resolves there).
-        final first = await sl<CatalogueRepository>().sources(
-          ep.url,
-          sourceId: widget.item.sourceId,
-          fast: true,
-        );
-        if (stale()) return;
-        live.value = first;
-      } catch (_) {
-        // A dead source just leaves the list empty; the sheet says so.
-      }
-      if (stale()) return;
-      await _pollMoreMirrors(ep, live, loadingMore, stale);
-    }
-
-    unawaited(load());
     final picked = await showMirrorSheet(
       context,
       episodeLabel: label,
-      live: live,
-      loadingMore: loadingMore,
-      lastUsedLabel: sl<TitlePrefsStore>().sourceLabel(
-        widget.item.sourceId,
-        widget.item.url,
-      ),
-      onRetry: () => unawaited(load()),
+      sources: sources,
     );
-    closed = true;
-    live.dispose();
-    loadingMore.dispose();
     return mounted ? picked : null;
   }
 
@@ -2906,15 +2724,6 @@ class _DetailViewState extends State<_DetailView>
     /// chapter. Explicit chapter-row taps must keep the viewer's chosen chapter.
     bool resumeReading = false,
   }) async {
-    // Live channels always use the Android player: it decrypts DRM channels and
-    // has live controls, mpv has neither. iOS has no other player, so it stays
-    // on mpv. An explicit long-press choice still wins.
-    if (detail.isLive &&
-        playerOverride == null &&
-        Platform.isAndroid &&
-        !sl<AppMode>().isTv) {
-      playerOverride = (package: PlaybackPrefs.androidPlayerId, label: '');
-    }
     // A finished download of this exact episode plays from disk — no sweep,
     // no links, no waiting. Exact keys first, then the source episode URL,
     // then MAL id + number — so a file saved from a source page is still
@@ -2979,8 +2788,7 @@ class _DetailViewState extends State<_DetailView>
     // nothing remembered. Play mirror (long-press) is how you choose again.
     // Windows keeps opening its Stremio links panel every time, as before.
     final stremioRemembered =
-        !_windowsDesktopUi &&
-        index >= 0 &&
+        !index >= 0 &&
         index < episodes.length &&
         sl<TitlePrefsStore>().hasStremioPreference(
           episodes[index].url,
@@ -3159,9 +2967,7 @@ class _DetailViewState extends State<_DetailView>
     final preferred =
         sl<TitlePrefsStore>().category(widget.item.sourceId, widget.item.url) ??
         sl<PlaybackPrefs>().defaultCategory;
-    final launchCategory =
-        (_windowsDesktopUi || !showSubDubFor(detail)) &&
-            availableCategories.contains(preferred)
+    final launchCategory = availableCategories.contains(preferred)
         ? preferred
         : category;
 
@@ -3189,15 +2995,6 @@ class _DetailViewState extends State<_DetailView>
     Navigator.of(context)
         .push(
           episodePlayerRoute(
-            nativeHandoff:
-                Platform.isAndroid &&
-                stremioPlayerPackage(
-                      widget.item.sourceId,
-                      initialSource,
-                      playerOverride?.package ??
-                          sl<PlaybackPrefs>().effectiveExternalPlayerPackage,
-                    ) ==
-                    PlaybackPrefs.androidPlayerId,
             builder: (_) => PlayerScreen(
               playerOverride: playerOverride?.package,
               initialSource: initialSource,
@@ -3300,12 +3097,10 @@ class _DetailViewState extends State<_DetailView>
     // Cloud history syncs the last chapter position, while ReadStore is local.
     // Bridge it once before opening the reader, using this provider's chapter
     // ID. Never overwrite an existing local mark or save a look-ahead preview.
-    // Windows only: phone and TV open the reader exactly as before.
     final sourceId = _readingSourceId(detail);
-    final entry = _windowsDesktopUi ? _readingHistoryEntry(sourceId) : null;
+    final entry = _readingHistoryEntry(sourceId);
     final positions = sl<ReadStore>();
-    if (_windowsDesktopUi &&
-        !peek &&
+    if (!peek &&
         entry != null &&
         !entry.finished &&
         entry.total > 0 &&
@@ -3479,17 +3274,14 @@ class _DetailViewState extends State<_DetailView>
     // Watch history next: it is already on this PC, while the tracker answer
     // below arrives over the network a moment later. A title opened from My
     // List often carries a different source/url than the one you watched on,
-    // so match by url, id, MAL id or title rather than by source. Windows
-    // only: phone and TV go straight to the tracker answer as before.
-    if (_windowsDesktopUi) {
-      final history = _historyFor(widget.item);
-      final watchedNumber = history?.episodeNumber;
-      if (history != null && watchedNumber != null) {
-        final j = eps.indexWhere((e) => e.number == watchedNumber);
-        if (j >= 0) {
-          final next = history.finished && j + 1 < eps.length ? j + 1 : j;
-          return (index: next, hasResume: true);
-        }
+    // so match by url, id, MAL id or title rather than by source.
+    final history = _historyFor(widget.item);
+    final watchedNumber = history?.episodeNumber;
+    if (history != null && watchedNumber != null) {
+      final j = eps.indexWhere((e) => e.number == watchedNumber);
+      if (j >= 0) {
+        final next = history.finished && j + 1 < eps.length ? j + 1 : j;
+        return (index: next, hasResume: true);
       }
     }
     final p = _trackerProgress;
@@ -3497,7 +3289,7 @@ class _DetailViewState extends State<_DetailView>
       // An episode the user marked unwatched at/below the tracker's count is
       // the real gap, so Continue starts there rather than past the count.
       // Only Windows keeps those "unwatched" rows (see ResumeStore).
-      for (var j = 0; _windowsDesktopUi && j < eps.length; j++) {
+      for (var j = 0; j < eps.length; j++) {
         final n = eps[j].number?.toInt();
         if (n == null || n > p) continue;
         final mark = store.get(widget.item.sourceId, widget.item.url, eps[j].id);
@@ -3659,8 +3451,7 @@ class _DetailViewState extends State<_DetailView>
     }
     if (total == 1) {
       // Windows: a finished film opens its file menu instead of re-searching.
-      if (_windowsDesktopUi &&
-          await _manageFinishedDownload(
+      if (await _manageFinishedDownload(
             episodesBySeason.values.first.first,
             detail,
             category,
@@ -3682,95 +3473,48 @@ class _DetailViewState extends State<_DetailView>
       if ((detail.subCount ?? 0) > 0) 'sub',
       if ((detail.dubCount ?? 0) > 0) 'dub',
     ];
-    if (_windowsDesktopUi) {
-      // Windows: centered batch dialog instead of the phone bottom sheet.
-      // Same record type, so _startDownload (with its existing-file check)
-      // enqueues exactly like the phone path.
-      final choice = await showDialog<DesktopBatchDownloadChoice>(
-        context: context,
-        builder: (_) => DesktopBatchDownloadDialog(
-          title: detail.title,
-          episodesBySeason: episodesBySeason,
-          // B3: grows with the page while the dialog is open.
-          liveEpisodesBySeason: _batchEpisodesLive,
-          initialSeason: initialSeason,
-          initialCategory: category,
-          availableCategories: availableCategories,
-          coverUrl: detail.cover ?? widget.item.cover ?? '',
-          coverHeaders: detail.coverHeaders ?? widget.item.coverHeaders,
-          wideCoverUrl: _desktopWideEpisodeArt(widget.item, detail),
-          resolve: (ep) => sl<CatalogueRepository>().sources(
-            ep.url,
-            sourceId: widget.item.sourceId,
-          ),
-          resolveEpisodes: _episodesByCategory,
-          downloadedIds: (cut, eps) => _downloadedEpisodeIds(detail, cut, eps),
-          estimateSize: _estimateBatchEpisodeSize,
-          readFreeBytes: () =>
-              windowsDownloadFreeBytes(sl<DownloadPrefs>().locationUri),
-          // Bounded first-episode probe with the playback fallback chain.
-          searchSources: (ep, cut) => episodeDownloadSourceSearch(
-            episode: ep,
-            category: cut,
-            sourceId: widget.item.sourceId,
-            preferredSourceId: detail.sourceId,
-          ),
+    // Centered batch dialog; _startDownload (with its existing-file check)
+    // enqueues the picked episodes.
+    final choice = await showDialog<DesktopBatchDownloadChoice>(
+      context: context,
+      builder: (_) => DesktopBatchDownloadDialog(
+        title: detail.title,
+        episodesBySeason: episodesBySeason,
+        // B3: grows with the page while the dialog is open.
+        liveEpisodesBySeason: _batchEpisodesLive,
+        initialSeason: initialSeason,
+        initialCategory: category,
+        availableCategories: availableCategories,
+        coverUrl: detail.cover ?? widget.item.cover ?? '',
+        coverHeaders: detail.coverHeaders ?? widget.item.coverHeaders,
+        wideCoverUrl: _desktopWideEpisodeArt(widget.item, detail),
+        resolve: (ep) => sl<CatalogueRepository>().sources(
+          ep.url,
+          sourceId: widget.item.sourceId,
         ),
-      );
-      if (choice == null || !mounted) return;
-      _startDownload(
-        detail,
-        choice.category,
-        choice.quality,
-        choice.episodes,
-        server: choice.server,
-        // Each episode then resolves from the source the probe settled on.
-        resolveSourceId: _pickedResolveSource(choice.sourceId),
-      );
-      return;
-    }
-    final res =
-        await showModalBottomSheet<
-          ({
-            String quality,
-            String category,
-            List<Episode> episodes,
-            VideoSource? server,
-          })
-        >(
-          context: context,
-          backgroundColor: AppColors.surface,
-          isScrollControlled: true,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-          ),
-          builder: (_) => _DownloadSheet(
-            // Phone-only Minimal wheel (Settings → Interface). TV stays on the
-            // well-tested Classic grid regardless of the pref.
-            minimal:
-                !sl<AppMode>().isTv &&
-                sl<PlaybackPrefs>().batchDownloadStyle == 'minimal',
-            title: detail.title,
-            episodesBySeason: episodesBySeason,
-            initialSeason: initialSeason,
-            initialCategory: category,
-            availableCategories: availableCategories,
-            coverUrl: detail.cover ?? widget.item.cover ?? '',
-            coverHeaders: detail.coverHeaders ?? widget.item.coverHeaders,
-            resolve: (ep) => sl<CatalogueRepository>().sources(
-              ep.url,
-              sourceId: widget.item.sourceId,
-            ),
-            resolveEpisodes: _episodesByCategory,
-          ),
-        );
-    if (res == null || !mounted) return;
+        resolveEpisodes: _episodesByCategory,
+        downloadedIds: (cut, eps) => _downloadedEpisodeIds(detail, cut, eps),
+        estimateSize: _estimateBatchEpisodeSize,
+        readFreeBytes: () =>
+            windowsDownloadFreeBytes(sl<DownloadPrefs>().locationUri),
+        // Bounded first-episode probe with the playback fallback chain.
+        searchSources: (ep, cut) => episodeDownloadSourceSearch(
+          episode: ep,
+          category: cut,
+          sourceId: widget.item.sourceId,
+          preferredSourceId: detail.sourceId,
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
     _startDownload(
       detail,
-      res.category,
-      res.quality,
-      res.episodes,
-      server: res.server,
+      choice.category,
+      choice.quality,
+      choice.episodes,
+      server: choice.server,
+      // Each episode then resolves from the source the probe settled on.
+      resolveSourceId: _pickedResolveSource(choice.sourceId),
     );
   }
 
@@ -3899,76 +3643,49 @@ class _DetailViewState extends State<_DetailView>
     // Windows: the real source the picked links came from, so retries of a
     // catalogue (`zm`) download ask that same source again.
     String? resolveSourceId;
-    if (_windowsDesktopUi) {
-      final choice = await showDialog<DesktopSingleDownloadChoice>(context: context,
-        builder: (_) => DesktopSingleDownloadDialog(episode: ep, season: seasonOf(ep) ?? 1,
-          initialCategory: category, availableCategories: [
-            if ((detail.subCount ?? 0) > 0) 'sub', if ((detail.dubCount ?? 0) > 0) 'dub'],
-          resolveEpisodes: _episodesByCategory,
-          // Bounded per-source search with the playback fallback chain; the
-          // show page's matched source is asked first.
-          searchSources: (episode, cut) => episodeDownloadSourceSearch(
-            episode: episode, category: cut, sourceId: item.sourceId,
-            preferredSourceId: detail.sourceId),
-          resolveSources: (episode, cut) {
-            final repo = sl<CatalogueRepository>();
-            // Metadata episode URLs are shared across cuts; pass intent directly.
-            // Ordinary source URLs already identify their sub/dub episode.
-            final metadata = repo is MetadataRepository ? repo
-                : ZmodeIds.isZ(episode.url) && sl.isRegistered<MetadataRepository>()
-                    ? sl<MetadataRepository>() : null;
-            return metadata != null
-                ? metadata.sources(episode.url, sourceId: item.sourceId, category: cut)
-                : repo.sources(episode.url, sourceId: item.sourceId);
-          }));
-      if (choice == null || !mounted) return;
-      final pending = await _confirmExistingDownloads(detail, choice.category, [choice.episode]);
-      if (!mounted || pending.isEmpty) return;
-      // Adapt the desktop dialog's pick to the shared single-download record
-      // so both paths enqueue the same way.
-      res = (
-        chosen: choice.chosen,
-        all: choice.all,
-        episode: choice.episode,
-        category: choice.category,
-      );
-      resolveSourceId = _pickedResolveSource(choice.sourceId);
-    } else {
-      res = await showModalBottomSheet<_SingleDownloadChoice>(
-        context: context,
-        backgroundColor: AppColors.surface,
-        isScrollControlled: true,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        builder: (_) => _SourcePickerSheet(
-          title: ep.title.trim().isNotEmpty ? ep.title : detail.title,
-          category: category,
-          episode: ep,
-          availableCategories: [
-            if ((detail.subCount ?? 0) > 0) 'sub',
-            if ((detail.dubCount ?? 0) > 0) 'dub',
-          ],
-          resolveEpisodes: _episodesByCategory,
-          resolve: (episode) => sl<CatalogueRepository>().sources(
-            episode.url,
-            sourceId: item.sourceId,
-          ),
-        ),
-      );
-    }
+    final choice = await showDialog<DesktopSingleDownloadChoice>(context: context,
+      builder: (_) => DesktopSingleDownloadDialog(episode: ep, season: seasonOf(ep) ?? 1,
+        initialCategory: category, availableCategories: [
+          if ((detail.subCount ?? 0) > 0) 'sub', if ((detail.dubCount ?? 0) > 0) 'dub'],
+        resolveEpisodes: _episodesByCategory,
+        // Bounded per-source search with the playback fallback chain; the
+        // show page's matched source is asked first.
+        searchSources: (episode, cut) => episodeDownloadSourceSearch(
+          episode: episode, category: cut, sourceId: item.sourceId,
+          preferredSourceId: detail.sourceId),
+        resolveSources: (episode, cut) {
+          final repo = sl<CatalogueRepository>();
+          // Metadata episode URLs are shared across cuts; pass intent directly.
+          // Ordinary source URLs already identify their sub/dub episode.
+          final metadata = repo is MetadataRepository ? repo
+              : ZmodeIds.isZ(episode.url) && sl.isRegistered<MetadataRepository>()
+                  ? sl<MetadataRepository>() : null;
+          return metadata != null
+              ? metadata.sources(episode.url, sourceId: item.sourceId, category: cut)
+              : repo.sources(episode.url, sourceId: item.sourceId);
+        }));
+    if (choice == null || !mounted) return;
+    final pending = await _confirmExistingDownloads(detail, choice.category, [choice.episode]);
+    if (!mounted || pending.isEmpty) return;
+    // Adapt the desktop dialog's pick to the shared single-download record
+    // so both paths enqueue the same way.
+    res = (
+      chosen: choice.chosen,
+      all: choice.all,
+      episode: choice.episode,
+      category: choice.category,
+    );
+    resolveSourceId = _pickedResolveSource(choice.sourceId);
     if (res == null || !mounted) return;
     if (resolveSourceId != null) {
       sl<DownloadManager>().hintResolveSource(sourceId: item.sourceId,
         showId: item.id, episodeIds: [res.episode.id], category: res.category,
         resolveSourceId: resolveSourceId);
     }
-    if (_windowsDesktopUi) {
-      // Windows: the link was picked by hand in the server dialog, so retries
-      // stay on that exact server and SUB/DUB kind (no silent switch).
-      sl<DownloadManager>().hintPinnedServer(sourceId: item.sourceId,
-        showId: item.id, episodeId: res.episode.id, category: res.category);
-    }
+    // Windows: the link was picked by hand in the server dialog, so retries
+    // stay on that exact server and SUB/DUB kind (no silent switch).
+    sl<DownloadManager>().hintPinnedServer(sourceId: item.sourceId,
+      showId: item.id, episodeId: res.episode.id, category: res.category);
     // Windows: keep the details for the downloaded show page.
     _cacheDetailsOnDownload(detail);
     unawaited(
@@ -4008,7 +3725,6 @@ class _DetailViewState extends State<_DetailView>
   /// only filters this request; it never relabels media or changes its owner.
   Future<List<Episode>> _confirmExistingDownloads(MediaDetail detail,
       String category, List<Episode> episodes) async {
-    if (!_windowsDesktopUi) return episodes;
     final manager = sl<DownloadManager>();
     final remaining = <Episode>[];
     final recovered = <Episode, DownloadRecord>{};
@@ -4057,7 +3773,7 @@ class _DetailViewState extends State<_DetailView>
     String category,
     List<Episode> episodes,
   ) async {
-    if (!_windowsDesktopUi || _fromDownloads) return;
+    if (_fromDownloads) return;
     final manager = sl<DownloadManager>();
     for (final ep in episodes) {
       final saved = await manager.finishedForEpisode(
@@ -4138,149 +3854,22 @@ class _DetailViewState extends State<_DetailView>
 
   @override
   Widget build(BuildContext context) {
-    if (sl<AppMode>().isTv) {
-      return DetailScreenTv(
-        item: widget.item,
-        onPrefetchEpisode: Platform.isAndroid
-            ? (episodeUrl) => _maybePrefetch(episodeUrl, widget.item.sourceId)
-            : null,
-      );
-    }
-    // Windows: the desktop page, wrapped in the page-keys scope (show-8).
-    if (_windowsDesktopUi) {
-      if (!_hasEntered) {
-        return _DetailOpeningPreview(
-          item: widget.item,
-          heroHeight: _expandedHeight,
-        );
-      }
-      // A scope, not a plain Focus: when a child gives focus back with
-      // unfocus(disposition: scope) (the episode list does when a selection
-      // ends), primary focus lands on this node, so Enter/Space still reach
-      // _onPageKey instead of stopping at the route's scope above it.
-      return FocusScope(
-        node: _pageKeysFocus,
-        autofocus: true,
-        onKeyEvent: _onPageKey,
-        child: _buildDesktopPage(context),
-      );
-    }
-    _heroHeight = _heroFor(context);
+    // The desktop page, wrapped in the page-keys scope (show-8).
     if (!_hasEntered) {
-      if (context.read<DetailCubit>().state.status == DetailStatus.loading) {
-        return const _DetailLoading();
-      }
-      return _DetailOpeningPreview(item: widget.item, heroHeight: _heroHeight);
+      return _DetailOpeningPreview(
+        item: widget.item,
+        heroHeight: _expandedHeight,
+      );
     }
-    return Scaffold(
-      backgroundColor: AppColors.bg,
-      body: Stack(
-        children: [
-          // Adaptive colour: poster-tinted wash behind the scroll view, only
-          // while the setting is on. The NestedScrollView's own background is
-          // transparent, so the tint shows through the body; the pinned bars
-          // paint that same tint themselves so content never shows through.
-          if (ThemeController.adaptiveColour)
-            PosterTintLayer(
-              notifier: _tint,
-              duration: detailAdaptiveColourDuration,
-            ),
-          Material(
-            type: MaterialType.transparency,
-            child: BlocBuilder<DetailCubit, DetailState>(
-              builder: (context, state) {
-                // Loading and loaded are two different screens; crossfade
-                // between them so the page never blinks from one to the other.
-                // Everything after loading shares one key, so ordinary updates
-                // (cast arriving, a source switch) do not replay the fade.
-                Widget phase() {
-                  if (state.status == DetailStatus.loading) {
-                    // Nothing is shown until there is something real to show:
-                    // the whole screen is the page colour and one centred loader.
-                    return const _DetailLoading();
-                  }
-                  if (state.cloudflareUrl != null) {
-                    return _DetailCloudflareBlocked(
-                      url: state.cloudflareUrl!,
-                      isMangayomi:
-                          widget.item.sourceId.startsWith('mg:') ||
-                          (state.detail?.sourceId.startsWith('mg:') ?? false),
-                    );
-                  }
-                  if (state.status == DetailStatus.error ||
-                      state.detail == null) {
-                    // The row you tapped already carried a title and a cover, so a
-                    // failed fetch does not have to blank the page — keep what we
-                    // have and say what is missing over it. A rate limit especially:
-                    // it passes on its own, and the wait is the useful part.
-                    final fallback = _detailFromItem(widget.item);
-                    if (fallback != null) {
-                      return Stack(
-                        children: [
-                          _buildBody(
-                            context,
-                            state,
-                            fallback,
-                            sourceMetadataReady: false,
-                          ),
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            child: _LoadFailureBanner(
-                              service: _sourceLabel(
-                                widget.item.sourceId,
-                                url: widget.item.url,
-                                savedFrom: widget.item.savedFrom,
-                              ),
-                              // Same distinction Home draws: a metadata catalogue and
-                              // an installed source fail alike but read differently.
-                              isMetadataProvider:
-                                  widget.item.sourceId == ZmodeIds.sourceId,
-                              error: state.error,
-                            ),
-                          ),
-                        ],
-                      );
-                    }
-                    // Offline is not the title failing: saying "failed to load this
-                    // title" over a dropped connection sends people hunting a
-                    // problem that isn't there.
-                    final offline = state.error == 'offline';
-                    return EmptyState(
-                      icon: offline
-                          ? Icons.wifi_off_rounded
-                          : Icons.error_outline,
-                      message: offline
-                          ? '${context.l10n.offlineTitle}\n${context.l10n.offlineBody}'
-                          : _limitSeconds(state.error) != null
-                          ? context.l10n.providerNeedsBreatherBody(
-                              _limitSeconds(state.error)!,
-                            )
-                          : context.l10n.failedToLoadThisTitle,
-                    );
-                  }
-                  return _buildBody(context, state, state.detail!);
-                }
-
-                return AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 300),
-                  switchInCurve: Curves.easeOut,
-                  switchOutCurve: Curves.easeIn,
-                  layoutBuilder: (current, previous) => Stack(
-                    fit: StackFit.expand,
-                    children: [...previous, ?current],
-                  ),
-                  child: KeyedSubtree(
-                    key: ValueKey(state.status == DetailStatus.loading),
-                    child: phase(),
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
+    // A scope, not a plain Focus: when a child gives focus back with
+    // unfocus(disposition: scope) (the episode list does when a selection
+    // ends), primary focus lands on this node, so Enter/Space still reach
+    // _onPageKey instead of stopping at the route's scope above it.
+    return FocusScope(
+      node: _pageKeysFocus,
+      autofocus: true,
+      onKeyEvent: _onPageKey,
+      child: _buildDesktopPage(context),
     );
   }
 
@@ -4311,699 +3900,8 @@ class _DetailViewState extends State<_DetailView>
     );
   }
 
-  Widget _buildBody(
-    BuildContext context,
-    DetailState state,
-    MediaDetail detail, {
-    bool sourceMetadataReady = true,
-  }) {
-    final item = widget.item;
-    final logoUrl = _logoUrl;
-    final cubit = context.read<DetailCubit>();
-    final category = state.category;
-    final selectedSeason = state.selectedSeason;
-    final eps = detail.episodes;
-    final store = sl<ResumeStore>();
-    // Manga/novel: no player, no sub/dub, no video downloads — drives the
-    // Play→Read relabel and hides the download affordances below.
-    final isReading =
-        detail.type == ProviderType.novel || detail.type == ProviderType.manga;
-    // Kick the (cached, once-per-malId) filler lookup for the "Filler" badge.
-    _ensureFiller(detail.malId ?? item.malId);
-    // Kick the (once-per-detail) tracker-progress lookup for grey-out.
-    _maybeFetchTrackerProgress(detail);
-
-    // Resume / play button logic. Local playback first; else fall back to the
-    // tracker's watched count (see _resumeTarget). Local case is unchanged.
-    // Reading titles use their OWN progress store instead — _resumeTarget's
-    // ResumeStore never carries a mark for a chapter, so it would always
-    // (harmlessly but wrongly) say "start over".
-    final resume = _resumeTarget(eps);
-    final readingSourceId = _readingSourceId(detail);
-    if (isReading) unawaited(_loadCloudReadHistory(readingSourceId));
-    final readResume = isReading
-        ? _readResumeIndex(eps, sourceId: readingSourceId)
-        : null;
-    final resumeIdx = isReading ? readResume!.index : resume.index;
-    // Warm the episode Play/Continue will start, but only after the viewer has
-    // remained on the detail page. Reading providers do not resolve video.
-    if (!isReading && eps.isNotEmpty) {
-      _maybePrefetch(eps[resumeIdx].url, item.sourceId);
-    }
-    final hasAnyMark = eps.any(
-      (e) => store.get(item.sourceId, item.url, e.id) != null,
-    );
-    final episodeNum = eps.isNotEmpty
-        ? (eps[resumeIdx].number?.toInt() ?? resumeIdx + 1)
-        : 1;
-    final buttonLabel = isReading
-        ? (readResume!.hasResume
-              ? context.l10n.continueLabel
-              : context.l10n.read)
-        : (resume.hasResume
-              ? (detail.isFilm
-                    ? context.l10n.continueLabel
-                    : context.l10n.continueEpisode(episodeNum))
-              : context.l10n.play);
-
-    // AniList anime: the TMDB backdrop we've resolved, if any, over AniList's
-    // own (often missing/low-res) banner. Every other provider is unchanged.
-    final banner = detail.type == ProviderType.anime
-        ? (_tmdbBanners[widget.item.id] ?? detail.banner ?? item.banner)
-        : (detail.banner ?? item.banner);
-
-    // The plain backdrop first, as on Home: the title is drawn over it, so a
-    // picture with the title printed in would show it twice. A poster only when
-    // there is no backdrop.
-    final heroBackdrop = banner ?? item.landscapePoster;
-    final heroIsBackdrop = heroBackdrop?.trim().isNotEmpty == true;
-    final coverUrl =
-        homeHeroArt(detail.cover ?? item.cover, heroBackdrop) ?? '';
-    final coverHeaders = detail.coverHeaders ?? item.coverHeaders;
-    final hasCover = coverUrl.isNotEmpty;
-
-    final tintPoster = (detail.cover ?? item.cover)?.trim();
-    final tintBackdrop = banner?.trim();
-    final tintArt = adaptiveArtUrl(tintPoster, tintBackdrop);
-    if (ThemeController.adaptiveColour &&
-        tintArt != null &&
-        _tintUrl != tintArt) {
-      _tintUrl = tintArt;
-      final sampleArt = adaptiveSampleUrl(
-        tintArt,
-        backdrop:
-            (tintPoster == null || tintPoster.isEmpty) &&
-            tintBackdrop != null &&
-            tintBackdrop.isNotEmpty,
-      );
-      unawaited(
-        extractAdaptiveColor(sampleArt, coverHeaders).then((c) {
-          if (!mounted || _tintUrl != tintArt) return;
-          _tint.value = c == null
-              ? null
-              : tintFromDominant(c, blend: adaptiveColourBlend);
-        }),
-      );
-    }
-
-    // The hero handles the lookup result without rebuilding the page.
-    _resolveTrailer(detail);
-
-    // Season data. PRESERVED.
-    final seasonSet = seasonsOf(eps);
-    final hasMultipleSeasons = seasonSet.length > 1;
-    final currentSeason = hasMultipleSeasons
-        ? (seasonSet.contains(selectedSeason)
-              ? selectedSeason
-              : seasonSet.first)
-        : 1;
-    final seasonEps = hasMultipleSeasons
-        ? episodesInSeason(eps, currentSeason)
-        : eps;
-
-    // Episodes grouped by season for the download sheet's season chips.
-    final episodesBySeason = <int, List<Episode>>{};
-    if (hasMultipleSeasons) {
-      for (final e in eps) {
-        (episodesBySeason[seasonOf(e) ?? 1] ??= <Episode>[]).add(e);
-      }
-    } else {
-      episodesBySeason[1] = eps;
-    }
-
-    // ── Status label (used by the Details tab) ────────────────
-    final statusStr = statusLabel(detail.status);
-
-    // ── Download button label: "Download S{season}:E{n}" when we can derive
-    // the first episode of the current season, else a plain "Download". ──────
-    final downloadLabel = detail.isFilm
-        ? context.l10n.download
-        : _downloadLabel(
-            context.l10n,
-            seasonEps,
-            hasMultipleSeasons,
-            currentSeason,
-          );
-
-    // Friendly provider name + its origin repo, so the user can tell which repo
-    // a source came from. JS providers live in the registry; CloudStream sources
-    // live in the CS manager — without the CS lookup this fell back to the raw
-    // sourceId ("cs:Provider@31@tag"), leaking the file-id suffix.
-    final sourceName = _sourceLabel(
-      item.sourceId,
-      url: item.url,
-      prefer: widget.prefer ?? _preferFromName(item.savedFrom),
-      savedFrom: item.savedFrom,
-    );
-
-    // The title (or logo) and up to three genres. Drawn ON the banner, over
-    // its fade, so the picture runs under the title.
-    final wide = isWideTabletLayout(context);
-    final Widget titleBlock = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: wide
-          ? CrossAxisAlignment.start
-          : CrossAxisAlignment.center,
-      children: [
-        // Tapping the title opens the search popup (Cue pop-in):
-        // pre-filled query, "Search" or "Search all sources".
-        GestureDetector(
-          onTap: () => _onTitleTap(detail.title),
-          // Official title logo when the toggle resolved one —
-          // grows in smoothly instead of shoving Play down.
-          child: AnimatedSize(
-            duration: const Duration(milliseconds: 250),
-            curve: Curves.easeOut,
-            alignment: wide ? Alignment.topLeft : Alignment.topCenter,
-            child: _logoUrl != null
-                // Compact natural-size box (never full-width), centred.
-                ? ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxHeight: 72,
-                      maxWidth: 260,
-                    ),
-                    child: CachedNetworkImage(
-                      imageUrl: logoUrl!,
-                      fit: BoxFit.contain,
-                      alignment: wide ? Alignment.centerLeft : Alignment.center,
-                      fadeInDuration: const Duration(milliseconds: 250),
-                      errorWidget: (_, _, _) => _headerTitleText(detail.title),
-                      errorListener: widget.item.sourceId == stremioSourceId
-                          ? (_) => _loadLogo(failedUrl: logoUrl)
-                          : null,
-                    ),
-                  )
-                : _headerTitleText(detail.title),
-          ),
-        ),
-        // Up to three genres under the title, as one quiet line.
-        AnimatedSize(
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
-          alignment: wide ? Alignment.topLeft : Alignment.topCenter,
-          child: detail.genres.isEmpty
-              ? const SizedBox.shrink()
-              : Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    detail.genres.take(3).join(' \u2022 '),
-                    textAlign: wide ? TextAlign.left : TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.body.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ),
-        ),
-        // Quality / 18+ tags, when there are any. No year line.
-        if ((item.quality ?? '').trim().isNotEmpty || detail.isAdult)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if ((item.quality ?? '').trim().isNotEmpty)
-                  _MetaBadge(item.quality!.trim().toUpperCase()),
-                if ((item.quality ?? '').trim().isNotEmpty && detail.isAdult)
-                  const SizedBox(width: 8),
-                if (detail.isAdult) const _MetaBadge('18+'),
-              ],
-            ),
-          ),
-      ],
-    );
-
-    // Built once here; _tabletBody decides how it is wrapped (phone: as is).
-    final detailPages = _FadePages(
-      controller: _tabController,
-      children: [
-        // ── Overview: cast, seasons/relations and details as rows ───────────
-        _OverviewTab(
-          // Cast and relations arrive on their own request, after the page is
-          // already up — and before the source resolve has even started.
-          loading: state.extrasLoading || state.episodesLoading,
-          cast: state.cast.isNotEmpty
-              ? state.cast
-              : [for (final n in detail.cast) CastMember(name: n)],
-          onOpenPerson: (ref) => Navigator.of(
-            context,
-          ).push(PersonPage.route(ref, sourceId: widget.item.sourceId)),
-          relations: state.relations,
-          seasons: state.seasons,
-          onOpenRelation: _openRelation,
-          synopsis: cleanSynopsis(detail.description) ?? '',
-          genres: detail.genres,
-          year: detail.year,
-          runtimeMins: detail.durationMins,
-          badges: state.badges,
-          onRetryExtras: cubit.retryExtras,
-          score: detail.score,
-          // Tappable only on a metadata title, same rule the old Details tab used.
-          onGenre: detail.sourceId == ZmodeIds.sourceId
-              ? (g) => _browseBy(context, MetaFilters(genres: [g]))
-              : null,
-          castLabel: isReading ? context.l10n.characters : context.l10n.cast,
-          details: _DetailsTab(
-            sourceName: sourceName,
-            statusStr: statusStr,
-            reading: isReading,
-            genres: detail.genres,
-            studios: detail.studios,
-            episodeCount: eps.length,
-            isMovie: detail.isFilm,
-            year: detail.year,
-            description: cleanSynopsis(detail.description),
-            detail: detail,
-            embedded: true,
-          ),
-        ),
-        // ── Episodes ──────────────────────────────────────────────────────
-        _EpisodesTab(
-          loading: state.episodesLoading,
-          category: state.category,
-          versionPicker: showSubDubFor(detail)
-              ? SegmentedButton<String>(
-                  showSelectedIcon: false,
-                  style: SegmentedButton.styleFrom(
-                    backgroundColor: AppColors.surface2,
-                    foregroundColor: AppColors.textSecondary,
-                    selectedBackgroundColor: AppColors.accentSoft,
-                    selectedForegroundColor: AppColors.textPrimary,
-                    side: const BorderSide(color: AppColors.hairline),
-                    textStyle: AppText.caption.copyWith(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    padding: const EdgeInsets.symmetric(horizontal: 7),
-                    minimumSize: const Size(36, 28),
-                  ),
-                  segments: [
-                    ButtonSegment(value: 'sub', label: Text(context.l10n.sub)),
-                    ButtonSegment(value: 'dub', label: Text(context.l10n.dub)),
-                  ],
-                  selected: {category},
-                  onSelectionChanged: (selection) =>
-                      _changeEpisodeVersion(context, selection.single),
-                )
-              : null,
-          eps: eps,
-          seasonEps: seasonEps,
-          fillerEps: _fillerEps,
-          hasMultipleSeasons: hasMultipleSeasons,
-          seasonSet: seasonSet,
-          currentSeason: currentSeason,
-          onSelectSeason: cubit.selectSeason,
-          coverUrl: coverUrl,
-          coverHeaders: coverHeaders,
-          sourceId: item.sourceId,
-          // Downloads name the source that has the files; progress above
-          // stays on the canonical id.
-          downloadSourceId: detail.sourceId.isNotEmpty
-              ? detail.sourceId
-              : item.sourceId,
-          showId: item.id,
-          showUrl: item.url,
-          resumeIndex: _resumeIndex,
-          hasAnyMark: hasAnyMark,
-          trackerProgress: _trackerProgress,
-          nextAiringEpisode: _nextAiringEpisode,
-          nextAiringAt: _nextAiringAt,
-          onOpen: (fullIndex) => _openPlayer(eps, fullIndex, detail, category),
-          // Reading has no player to pick, but it does have the marking
-          // rows — gating the whole menu on the player is what hid them.
-          onEpisodeMenu: (fullIndex) =>
-              _pickPlayerFor(eps, fullIndex, detail, category),
-          onRefresh: cubit.refresh,
-          onDownload: (ep) => isReading
-              ? _downloadChapter(ep, detail)
-              : _downloadSingle(ep, detail, category),
-          onDownloadMany: isReading
-              ? (eps) => _downloadChapters(eps, detail)
-              : null,
-          resumeChapter: readResume == null || eps.isEmpty
-              ? null
-              : eps[readResume.index],
-          // Only a catalogue title has another source to fall back on.
-          onSwitchSource: ZmodeIds.isZ(item.url) ? _switchSource : null,
-          isReading: isReading,
-          filmMeta: _filmMeta(detail),
-          filmTitle: detail.title,
-          hasScheduledVideos: detail.hasScheduledVideos,
-        ),
-        // ── Comments: not built yet ─────────────────────────────────────────
-        _emptyTab(Icons.forum_outlined, context.l10n.watchComingSoon),
-      ],
-    );
-
-    return NotificationListener<ScrollNotification>(
-      onNotification: _onScrollNotification,
-      // The banner does the stretching, so the stock overscroll glow stays off.
-      child: ScrollConfiguration(
-        behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
-        child: ValueListenableBuilder<double>(
-          valueListenable: _pull,
-          builder: (context, pull, _) => NestedScrollView(
-            controller: _scrollController,
-            headerSliverBuilder: (context, _) => _tabletSlivers(context, [
-              // ── 1. Hero: backdrop + overlapping poster + status/total ──────────
-              SliverAppBar(
-                // Pulled down: the banner gets taller and everything under it is
-                // pushed down with it, so the whole page stretches.
-                expandedHeight: _heroHeight + pull,
-                pinned: true,
-                // iOS-style chip with its own background (no top fade needed).
-                // Padded to sit 14px off the edge, mirroring the top-right
-                // trailer controls.
-                leadingWidth: 62,
-                leading: const Padding(
-                  padding: EdgeInsets.only(left: 14),
-                  child: _DetailBackButton(),
-                ),
-                // Opaque while adaptive colour is on, painted in the same wash as the
-                // body, so the pinned bar hides scrolled content instead of letting
-                // it show through (a transparent bar read as an unfinished page).
-                // Flat theme bg otherwise, exactly as before.
-                backgroundColor: ThemeController.adaptiveColour
-                    ? (_tint.value ?? AppColors.bg)
-                    : AppColors.bg,
-                surfaceTintColor: Colors.transparent,
-                shadowColor: Colors.transparent,
-                centerTitle: true,
-                titleSpacing: 0,
-                // As wide as the back button, so the title sits in the middle of
-                // the whole screen and not just of the space after the button.
-                actions: const [SizedBox(width: 62)],
-                // PRESERVED EFFECT: title fades in once the hero scrolls past.
-                title: AnimatedOpacity(
-                  opacity: _showAppBarTitle ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOut,
-                  // Mini title logo in the collapsed bar; plain text until (and
-                  // unless) one resolves.
-                  child: _logoUrl != null
-                      ? Align(
-                          alignment: Alignment.center,
-                          child: CachedNetworkImage(
-                            imageUrl: logoUrl!,
-                            height: 24,
-                            fit: BoxFit.contain,
-                            alignment: Alignment.center,
-                            fadeInDuration: const Duration(milliseconds: 250),
-                            errorWidget: (_, _, _) =>
-                                _barTitleText(detail.title),
-                            errorListener:
-                                widget.item.sourceId == stremioSourceId
-                                ? (_) => _loadLogo(failedUrl: logoUrl)
-                                : null,
-                          ),
-                        )
-                      : _barTitleText(detail.title),
-                ),
-                flexibleSpace: LayoutBuilder(
-                  builder: (context, box) {
-                    // 1 while the banner is fully open, 0 once it is the thin bar.
-                    final topPad = MediaQuery.paddingOf(context).top;
-                    final min = kToolbarHeight + topPad;
-                    final max = _heroHeight + topPad;
-                    final open = ((box.maxHeight - min) / (max - min)).clamp(
-                      0.0,
-                      1.0,
-                    );
-                    return Stack(
-                      fit: StackFit.expand,
-                      clipBehavior: Clip.none,
-                      children: [
-                        FlexibleSpaceBar(
-                          collapseMode: CollapseMode.parallax,
-                          background: RepaintBoundary(
-                            child: _Hero(
-                              coverUrl: coverUrl,
-                              // A backdrop is wide and needs more pixels than a tall
-                              // poster to fill the hero. Capped at 2000 so a poster
-                              // fallback stays small.
-                              imageDecodeWidth: heroIsBackdrop
-                                  ? math.min(heroDecodeMaxWidth, 2000)
-                                  : mobileHeroDecodeWidth(item.sourceId, 800),
-                              coverHeaders: coverHeaders,
-                              hasCover: hasCover,
-                              tint: ThemeController.adaptiveColour
-                                  ? _tint
-                                  : null,
-                              trailer: _trailerFuture,
-                              // Pause the trailer once the hero has scrolled past (reuses
-                              // the same signal that fades in the app-bar title).
-                              collapsed: _showAppBarTitle,
-                              onTapFullscreen: _openTrailer,
-                              pull: _pull,
-                            ),
-                          ),
-                        ),
-                        // Over the CURRENT visible banner, so its bottom edge is
-                        // always faded into the page, even while it collapses.
-                        Positioned.fill(
-                          child: _HeroFade(
-                            tint: ThemeController.adaptiveColour ? _tint : null,
-                          ),
-                        ),
-                        // Title and genres on the banner. They fade away as the
-                        // banner closes up into the top bar.
-                        Positioned.fill(
-                          child: Opacity(
-                            opacity: ((open - 0.35) / 0.45).clamp(0.0, 1.0),
-                            child: Padding(
-                              padding: EdgeInsets.fromLTRB(
-                                wide ? wideSideInset(context) : 16,
-                                0,
-                                16,
-                                wide ? 20 : 10,
-                              ),
-                              child: OverflowBox(
-                                alignment: wide
-                                    ? Alignment.bottomLeft
-                                    : Alignment.bottomCenter,
-                                minHeight: 0,
-                                maxHeight: 400,
-                                child: titleBlock,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-
-              // ── 3. White Play + gray Download buttons (full-width, stacked) ─────
-              // (The hero banner autoplays the trailer; tap it for fullscreen.)
-              //
-              // Each button carries its own 16px side padding (rather than one
-              // Padding wrapping the whole Column) so the Z Mode selector below
-              // can sit as a plain last child: it already supplies its own 16px
-              // side padding (it's normally a top-level sliver child), and a
-              // shared wrapper would double that indent.
-              SliverToBoxAdapter(
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _PlayButton(
-                              pill: true,
-                              loading: state.episodesLoading,
-                              label: buttonLabel,
-                              icon: isReading
-                                  ? Icons.menu_book_rounded
-                                  : Icons.play_arrow_rounded,
-                              onPressed: eps.isNotEmpty
-                                  ? () => _openPlayer(
-                                      eps,
-                                      resumeIdx,
-                                      detail,
-                                      category,
-                                    )
-                                  : null,
-                            ),
-                          ),
-                          // Reading downloads are out of scope for this plan.
-                          if (!isReading) ...[
-                            const SizedBox(width: 10),
-                            _DownloadButton(
-                              iconOnly: true,
-                              // Gated exactly like Play: with no episodes there is
-                              // nothing to download, and leaving it live on a title
-                              // no source matched just moves the dead end one tap
-                              // later.
-                              loading: state.episodesLoading,
-                              label: downloadLabel,
-                              onPressed: eps.isEmpty
-                                  ? null
-                                  : () => _openDownloadSheet(
-                                      detail: detail,
-                                      category: category,
-                                      episodesBySeason: episodesBySeason,
-                                      initialSeason: currentSeason,
-                                    ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    // Z Mode: matched source + "Wrong title?", kept with the
-                    // actions it controls instead of under the synopsis.
-                    // The first frame may be built from the tapped catalogue card,
-                    // which has no synonyms/native title. Don't start a canonical
-                    // source search until full metadata arrives: resolve() shares
-                    // in-flight work by title id, so an early search would make the
-                    // later alias-aware lookup reuse the incomplete one.
-                    // Same late-arrival growth as the meta line above.
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 250),
-                      curve: Curves.easeOut,
-                      alignment: Alignment.topCenter,
-                      child:
-                          sourceMetadataReady && ZmodeIds.isZ(widget.item.url)
-                          ? MatchLine(
-                              canonical: ZmodeIds.parseShow(widget.item.url)!,
-                              title: detail.title,
-                              altTitle: detail.englishTitle,
-                              malId: detail.malId,
-                              metadataAliases: [
-                                if (detail.englishTitle != null)
-                                  detail.englishTitle!,
-                                if (detail.nativeTitle != null)
-                                  detail.nativeTitle!,
-                                ...detail.synonyms,
-                              ],
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                  ],
-                ),
-              ),
-
-              // ── 6. Icon-over-label action row (My List / Trailer / Share / Web) ─
-              // "Trailer" is a CloudStream-style result action (recloudstream's
-              // result fragment exposes a Trailer button); it opens the fullscreen
-              // TrailerScreen and only appears once a trailer id has resolved.
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 20, 8, 8),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      _IconAction(
-                        icon: _inMyList
-                            ? Icons.check_rounded
-                            : Icons.add_rounded,
-                        active: _inMyList,
-                        // Reading-aware: a manga on your list is "Reading", not
-                        // "Watching". Display only — the stored status is still
-                        // WatchStatus.watching, so My List and the trackers are
-                        // untouched, and reading:false returns the plain label
-                        // unchanged for anime.
-                        label: _status == null
-                            ? context.l10n.myList
-                            : shortLabelFor(_status!, reading: isReading),
-                        tooltip: _inMyList
-                            ? context.l10n.changeStatus
-                            : context.l10n.addToMyList,
-                        onTap: () => _openListSheet(detail),
-                      ),
-                      if (Platform.isAndroid &&
-                          (_subscribed ||
-                              (!state.episodesLoading && eps.isNotEmpty)))
-                        _IconAction(
-                          icon: _subscribed
-                              ? Icons.notifications_active_rounded
-                              : Icons.notifications_none_rounded,
-                          active: _subscribed,
-                          label: context.l10n.notify,
-                          tooltip: _subscribed
-                              ? context.l10n.stopAlerts
-                              : (isReading
-                                    ? context.l10n.notifyOnNewChapters
-                                    : context.l10n.notifyOnNewEpisodes),
-                          onTap: () => _toggleSubscribe(detail),
-                        ),
-                      if (_trackingAvailable(detail))
-                        _IconAction(
-                          icon: _tracked
-                              ? Icons.published_with_changes_rounded
-                              : Icons.sync_rounded,
-                          active: _tracked,
-                          label: context.l10n.tracking,
-                          tooltip: _tracked
-                              ? context.l10n.trackedEditStatusScoreProgress
-                              : context.l10n.syncStatusScoreProgress,
-                          onTap: () => _openTrackingSheet(detail),
-                        ),
-                      _IconAction(
-                        icon: Icons.ios_share_rounded,
-                        label: context.l10n.share,
-                        tooltip: context.l10n.share,
-                        onTap: () => _share(detail, sourceName),
-                      ),
-                      _IconAction(
-                        icon: Icons.public_rounded,
-                        label: context.l10n.web,
-                        tooltip: context.l10n.openSourceSite,
-                        onTap: _openSourceSite,
-                      ),
-                      // Novel only — a manga chapter is images, not text, and
-                      // there's nothing to put in an EPUB.
-                      if (detail.type == ProviderType.novel)
-                        _IconAction(
-                          icon: Icons.output,
-                          label: context.l10n.epub,
-                          tooltip: context.l10n.exportAsEpub,
-                          onTap: () => showEpubExportSheet(
-                            context,
-                            sourceId: detail.sourceId.isNotEmpty
-                                ? detail.sourceId
-                                : item.sourceId,
-                            showTitle: detail.title,
-                            chapters: eps,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-
-              // ── 7. Pinned tab bar ───────────────────────────────────────────────
-              SliverPersistentHeader(
-                pinned: true,
-                delegate: _TabBarDelegate(
-                  _ChipTabs(
-                    controller: _tabController,
-                    labels: [
-                      context.l10n.overview,
-                      isReading
-                          ? context.l10n.chapters
-                          : (detail.isFilm
-                                ? context.l10n.movie
-                                : context.l10n.episodes),
-                    ],
-                    trailingLabel: context.l10n.watchComments,
-                    trailingIcon: Icons.forum_outlined,
-                  ),
-                  tint: ThemeController.adaptiveColour ? _tint : null,
-                ),
-              ),
-            ]),
-            body: _tabletBody(context, detailPages),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Windows: the desktop page itself (everything [build] returns once the
-  /// opening preview is done), wrapped by [build] in the page-keys scope.
+  /// The desktop page itself (everything [build] returns once the opening
+  /// preview is done), wrapped by [build] in the page-keys scope.
   Widget _buildDesktopPage(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -5079,7 +3977,7 @@ class _DetailViewState extends State<_DetailView>
                   final fallback = _detailFromItem(widget.item);
                   // Windows (show-14): start the rate-limit countdown that the
                   // banner's Retry and F5 share.
-                  if (_windowsDesktopUi) _armRetry(state.error);
+                  _armRetry(state.error);
                   if (fallback != null) {
                     return Stack(
                       children: [
@@ -5105,8 +4003,8 @@ class _DetailViewState extends State<_DetailView>
                                 widget.item.sourceId == ZmodeIds.sourceId,
                             error: state.error,
                             // Windows: stays until dismissed, with Retry.
-                            persistent: _windowsDesktopUi,
-                            onRetry: _windowsDesktopUi ? _retryLoad : null,
+                            persistent: true,
+                            onRetry: _retryLoad,
                             retryNotBefore: _retryNotBefore,
                           ),
                         ),
@@ -5128,17 +4026,15 @@ class _DetailViewState extends State<_DetailView>
                             _limitSeconds(state.error)!,
                           )
                         // Windows (src-11): a time-out says so; Retry below.
-                        : _windowsDesktopUi
-                        ? sourceFailureMessage(
+                        : sourceFailureMessage(
                             state.error,
                             context.l10n.failedToLoadThisTitle,
-                          )
-                        : context.l10n.failedToLoadThisTitle,
+                          ),
                     // Windows (show-14): no cached page to keep, so the Retry
                     // lives here instead of on the banner. While rate-limited
                     // it only says how long is left (same rule as F5).
-                    actionLabel: _windowsDesktopUi ? context.l10n.retry : null,
-                    onAction: _windowsDesktopUi ? _retryLoad : null,
+                    actionLabel: context.l10n.retry,
+                    onAction: _retryLoad,
                   );
                 }
                 return _buildDesktopBody(context, state, state.detail!);
@@ -5211,14 +4107,9 @@ class _DetailViewState extends State<_DetailView>
     final episodeNum = eps.isNotEmpty
         ? (eps[resumeIdx].number?.toInt() ?? resumeIdx + 1)
         : 1;
-    // Windows: with no episode list (offline, or the source returned none),
-    // this show's downloads stand in for both the Play button and the list.
-    // Target platform (not the host OS) so phone widget tests run on a
-    // Windows machine still take the phone path.
-    final offlineSaved =
-        defaultTargetPlatform == TargetPlatform.windows &&
-            eps.isEmpty &&
-            !isReading
+    // With no episode list (offline, or the source returned none), this
+    // show's downloads stand in for both the Play button and the list.
+    final offlineSaved = eps.isEmpty && !isReading
         ? downloadsForShow(
             sl<DownloadManager>().all,
             showUrl: item.url,
@@ -5364,16 +4255,9 @@ class _DetailViewState extends State<_DetailView>
 
     // ── Download button label: "Download S{season}:E{n}" when we can derive
     // the first episode of the current season, else a plain "Download". ──────
-    // Windows: a plain "Download" — it opens the batch dialog where the
-    // episodes are picked, so naming one episode here would mislead.
-    final downloadLabel = detail.isFilm || _windowsDesktopUi
-        ? context.l10n.download
-        : _downloadLabel(
-            context.l10n,
-            seasonEps,
-            hasMultipleSeasons,
-            currentSeason,
-          );
+    // A plain "Download": it opens the batch dialog where the episodes are
+    // picked, so naming one episode here would mislead.
+    final downloadLabel = context.l10n.download;
 
     // ── Windows Play / Download actions (show-8) ────────────────────────────
     // Built once so the desktop buttons and the page keys (Enter/Space, D)
@@ -5409,12 +4293,10 @@ class _DetailViewState extends State<_DetailView>
             episodesBySeason: episodesBySeason,
             initialSeason: currentSeason,
           );
-    if (_windowsDesktopUi) {
-      // Keys stay dead while the episode list is still loading, like the
-      // buttons (they show a spinner then).
-      _keyPlay = state.episodesLoading ? null : desktopPlay;
-      _keyDownload = state.episodesLoading ? null : desktopDownload;
-    }
+    // Keys stay dead while the episode list is still loading, like the
+    // buttons (they show a spinner then).
+    _keyPlay = state.episodesLoading ? null : desktopPlay;
+    _keyDownload = state.episodesLoading ? null : desktopDownload;
 
     // ── Starring / Creators (Genres fallback) muted lines ───────────────────
     // Prefer enriched cast (AniList/TMDB) when available, else the provider's.
@@ -5618,127 +4500,56 @@ class _DetailViewState extends State<_DetailView>
         // side padding (it's normally a top-level sliver child), and a
         // shared wrapper would double that indent.
         SliverToBoxAdapter(
-          // Windows: desktop action strip (Play/Download/source side by side);
-          // phone keeps upstream's stacked buttons.
-          child: _windowsDesktopUi
-              ? Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: DesktopDetailActions(
-                    play: _PlayButton(
+          // Desktop action strip (Play/Download/source side by side).
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: DesktopDetailActions(
+              play: _PlayButton(
+                loading: state.episodesLoading,
+                label: buttonLabel,
+                icon: isReading
+                    ? Icons.menu_book_rounded
+                    : Icons.play_arrow_rounded,
+                onPressed: desktopPlay,
+              ),
+              // Downloaded mode: "Show online" opens the normal page
+              // (disabled for files recovered from disk, which have no
+              // page to open).
+              download: _fromDownloads
+                  ? _ShowOnlineButton(
+                      onPressed: widget.item.url.isEmpty
+                          ? null
+                          : _openOnline,
+                    )
+                  : isReading
+                  ? null
+                  : _DownloadButton(
                       loading: state.episodesLoading,
-                      label: buttonLabel,
-                      icon: isReading
-                          ? Icons.menu_book_rounded
-                          : Icons.play_arrow_rounded,
-                      onPressed: desktopPlay,
+                      label: downloadLabel,
+                      onPressed: desktopDownload,
                     ),
-                    // Downloaded mode: "Show online" opens the normal page
-                    // (disabled for files recovered from disk, which have no
-                    // page to open).
-                    download: _fromDownloads
-                        ? _ShowOnlineButton(
-                            onPressed: widget.item.url.isEmpty
-                                ? null
-                                : _openOnline,
-                          )
-                        : isReading
-                        ? null
-                        : _DownloadButton(
-                            loading: state.episodesLoading,
-                            label: downloadLabel,
-                            onPressed: desktopDownload,
-                          ),
-                    // No Auto Resolve / Wrong title row for downloaded files;
-                    // only its alternative (romaji) title line, as plain text.
-                    source: _fromDownloads
-                        ? _savedAltTitleLine(detail)
-                        : !_fromDownloads &&
-                            sourceMetadataReady &&
-                            ZmodeIds.isZ(widget.item.url)
-                        ? MatchLine(
-                            canonical: ZmodeIds.parseShow(widget.item.url)!,
-                            title: detail.title,
-                            altTitle: detail.englishTitle,
-                            malId: detail.malId,
-                            metadataAliases: [
-                              if (detail.englishTitle != null)
-                                detail.englishTitle!,
-                              if (detail.nativeTitle != null) detail.nativeTitle!,
-                              ...detail.synonyms,
-                            ],
-                            compact: true,
-                          )
-                        : null,
-                  ),
-                )
-              : Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
-                child: _PlayButton(
-                  loading: state.episodesLoading,
-                  label: buttonLabel,
-                  icon: isReading
-                      ? Icons.menu_book_rounded
-                      : Icons.play_arrow_rounded,
-                  onPressed: eps.isNotEmpty
-                      ? () => _openPlayer(
-                          eps,
-                          resumeIdx,
-                          detail,
-                          category,
-                          resumeReading: isReading,
-                        )
-                      : null,
-                ),
-              ),
-              // Reading downloads are out of scope for this plan.
-              if (!isReading)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                  child: _DownloadButton(
-                    // Gated exactly like Play above: with no episodes there is
-                    // nothing to download, and leaving it live on a title no
-                    // source matched just moves the dead end one tap later.
-                    loading: state.episodesLoading,
-                    label: downloadLabel,
-                    onPressed: eps.isEmpty
-                        ? null
-                        : () => _openDownloadSheet(
-                            detail: detail,
-                            category: category,
-                            episodesBySeason: episodesBySeason,
-                            initialSeason: currentSeason,
-                          ),
-                  ),
-                ),
-              // Z Mode: matched source + "Wrong title?", kept with the
-              // actions it controls instead of under the synopsis.
-              // The first frame may be built from the tapped catalogue card,
-              // which has no synonyms/native title. Don't start a canonical
-              // source search until full metadata arrives: resolve() shares
-              // in-flight work by title id, so an early search would make the
-              // later alias-aware lookup reuse the incomplete one.
-              // Same late-arrival growth as the meta line above.
-              AnimatedSize(
-                duration: const Duration(milliseconds: 250),
-                curve: Curves.easeOut,
-                alignment: Alignment.topCenter,
-                child: sourceMetadataReady && ZmodeIds.isZ(widget.item.url)
-                    ? MatchLine(
-                        canonical: ZmodeIds.parseShow(widget.item.url)!,
-                        title: detail.title,
-                        altTitle: detail.englishTitle,
-                        malId: detail.malId,
-                        metadataAliases: [
-                          if (detail.englishTitle != null) detail.englishTitle!,
-                          if (detail.nativeTitle != null) detail.nativeTitle!,
-                          ...detail.synonyms,
-                        ],
-                      )
-                    : const SizedBox.shrink(),
-              ),
-            ],
+              // No Auto Resolve / Wrong title row for downloaded files;
+              // only its alternative (romaji) title line, as plain text.
+              source: _fromDownloads
+                  ? _savedAltTitleLine(detail)
+                  : !_fromDownloads &&
+                      sourceMetadataReady &&
+                      ZmodeIds.isZ(widget.item.url)
+                  ? MatchLine(
+                      canonical: ZmodeIds.parseShow(widget.item.url)!,
+                      title: detail.title,
+                      altTitle: detail.englishTitle,
+                      malId: detail.malId,
+                      metadataAliases: [
+                        if (detail.englishTitle != null)
+                          detail.englishTitle!,
+                        if (detail.nativeTitle != null) detail.nativeTitle!,
+                        ...detail.synonyms,
+                      ],
+                      compact: true,
+                    )
+                  : null,
+            ),
           ),
         ),
 
@@ -5752,7 +4563,7 @@ class _DetailViewState extends State<_DetailView>
                 ? Padding(
                     padding: EdgeInsets.fromLTRB(
                       16,
-                      _windowsDesktopUi ? 8 : 18,
+                      8,
                       16,
                       0,
                     ),
@@ -5777,7 +4588,7 @@ class _DetailViewState extends State<_DetailView>
                 ? Padding(
                     padding: EdgeInsets.fromLTRB(
                       16,
-                      _windowsDesktopUi ? 8 : 14,
+                      8,
                       16,
                       0,
                     ),
@@ -5819,8 +4630,8 @@ class _DetailViewState extends State<_DetailView>
         SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.fromLTRB(
-              _windowsDesktopUi ? 16 : 8,
-              _windowsDesktopUi ? 8 : 20,
+              16,
+              8,
               8,
               8,
             ),
@@ -5846,8 +4657,7 @@ class _DetailViewState extends State<_DetailView>
                 // in-app New episodes inbox and Windows notifications.
                 // Not in downloaded mode: its list is the saved files, not
                 // the source's episodes a subscription has to compare with.
-                if ((Platform.isAndroid || _windowsDesktopUi) &&
-                    !_fromDownloads &&
+                if (!_fromDownloads &&
                     (_subscribed || (!state.episodesLoading && eps.isNotEmpty)))
                   _IconAction(
                     icon: _subscribed
@@ -6034,7 +4844,7 @@ class _DetailViewState extends State<_DetailView>
             // right-click menu and Play (_savedInAnyCut), Windows online page
             // only.
             malId: detail.malId ?? item.malId,
-            anyCutFallback: _windowsDesktopUi && !_fromDownloads,
+            anyCutFallback: !_fromDownloads,
           ),
           // Downloaded mode has no Cast / Relations tabs (Details only).
           if (!_fromDownloads) ...[
@@ -6074,7 +4884,7 @@ class _DetailViewState extends State<_DetailView>
     );
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (_windowsDesktopUi && constraints.maxWidth >= 980) {
+        if (constraints.maxWidth >= 980) {
           final infoWidth = (constraints.maxWidth * 0.31).clamp(340.0, 420.0);
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,

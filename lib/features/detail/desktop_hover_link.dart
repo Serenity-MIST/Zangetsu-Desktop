@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -53,14 +52,6 @@ class _DesktopHoverLinkState extends State<DesktopHoverLink>
 
   @override
   Widget build(BuildContext context) {
-    // Not Windows: unchanged plain tap area, no hover and no focus.
-    if (defaultTargetPlatform != TargetPlatform.windows) {
-      return GestureDetector(
-        onTap: widget.onTap,
-        behavior: HitTestBehavior.opaque,
-        child: widget.builder(context, false),
-      );
-    }
     final focus = desktopFocusShown(_focus);
     final highlighted = _hover || focus;
     return Semantics(

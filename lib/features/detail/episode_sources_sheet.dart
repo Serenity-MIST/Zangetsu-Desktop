@@ -5,13 +5,11 @@ import 'dart:ui' show FramePhase;
 
 import 'package:flutter/scheduler.dart';
 
-import '../../core/app_mode.dart';
 import '../../core/desktop/desktop_chrome_colors.dart';
 import '../../core/di/injector.dart';
 import '../../core/models/episode.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
-import '../../core/tv/tv_focusable.dart';
 import '../../core/ui/desktop_docked_panel.dart';
 import '../../core/ui/source_switcher.dart';
 import '../../core/zmode/playback_resolver.dart';
@@ -486,27 +484,17 @@ class _FoundRow extends StatelessWidget {
 }
 
 
-/// D-pad focus with the app's own highlight on TV, a plain InkWell on a
-/// phone. A bare InkWell is reachable by remote but draws nothing, so on TV
-/// you cannot see which row you are on.
+/// A rounded InkWell for the sheet's tappable rows and buttons.
+/// (The TV focus branch was removed: the TV flag is always false on Windows.)
+/// [semanticLabel] is kept so call sites stay unchanged; InkWell does not use it.
 Widget _tvAware({
   required VoidCallback onTap,
   required String semanticLabel,
   required Widget child,
 }) {
-  final isTv = sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
-  if (!isTv) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: child,
-    );
-  }
-  return TvFocusable(
-    variant: TvFocusVariant.box,
-    scale: 1.0,
-    semanticLabel: semanticLabel,
+  return InkWell(
     onTap: onTap,
+    borderRadius: BorderRadius.circular(10),
     child: child,
   );
 }

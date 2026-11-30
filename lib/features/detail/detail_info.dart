@@ -57,7 +57,7 @@ class _CreditLine extends StatelessWidget {
               ),
           ],
         ),
-        maxLines: _windowsDesktopUi ? 1 : 2,
+        maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
     );
@@ -102,7 +102,7 @@ class _Description extends StatelessWidget {
           Text(
             text,
             style: AppText.body,
-            maxLines: _windowsDesktopUi ? 2 : 3,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
           const SizedBox(height: 6),
@@ -149,63 +149,36 @@ class _IconAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = active ? AppColors.accent : AppColors.textPrimary;
-    if (_windowsDesktopUi) {
-      return Tooltip(
-        message: tooltip,
-        child: Material(
-          color: active
-              ? AppColors.accent.withValues(alpha: 0.1)
-              : AppColors.surface2,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: BorderSide(
-              color: active
-                  ? AppColors.accent.withValues(alpha: 0.25)
-                  : AppColors.hairline,
-            ),
-          ),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 17, color: color),
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
-                    style: AppText.caption.copyWith(color: color, fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
     return Tooltip(
       message: tooltip,
-      child: InkResponse(
-        onTap: onTap,
-        radius: 34,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 24, color: color),
-              const SizedBox(height: 6),
-              Text(
-                label,
-                style: AppText.caption.copyWith(
-                  color: active ? AppColors.accent : AppColors.textSecondary,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
+      child: Material(
+        color: active
+            ? AppColors.accent.withValues(alpha: 0.1)
+            : AppColors.surface2,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(
+            color: active
+                ? AppColors.accent.withValues(alpha: 0.25)
+                : AppColors.hairline,
+          ),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 17, color: color),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: AppText.caption.copyWith(color: color, fontSize: 12),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -213,18 +186,14 @@ class _IconAction extends StatelessWidget {
   }
 }
 
-/// Wraps compact desktop actions while retaining evenly spaced mobile actions.
+/// Wraps the compact desktop actions.
 class _DetailActionRow extends StatelessWidget {
   const _DetailActionRow({required this.children});
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => _windowsDesktopUi
-      ? Wrap(spacing: 8, runSpacing: 8, children: children)
-      : Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: children,
-        );
+  Widget build(BuildContext context) =>
+      Wrap(spacing: 8, runSpacing: 8, children: children);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

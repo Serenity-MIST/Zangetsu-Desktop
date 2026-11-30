@@ -565,74 +565,39 @@ class _DownloadSheetState extends State<_DownloadSheet> {
                     ),
             ),
 
-            if (_windowsDesktopUi && _selectedServer != null && count > 0)
+            if (_selectedServer != null && count > 0)
               DownloadSizePreview(source: _selectedServer!, quality: _quality, count: count,
                 runtimeMinutes: _seasonEps.firstOrNull?.runtimeMinutes),
 
             // ── Download button ────────────────────────────────────────────
             const SizedBox(height: 16),
-            if (sl<AppMode>().isTv)
-              TvFocusable(
-                autofocus: true,
+            // Download button (TV focus variant removed: Windows is never TV).
+            Material(
+              color: count == 0 ? AppColors.surface2 : AppColors.accent,
+              borderRadius: BorderRadius.circular(10),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
                 onTap: count == 0 || _downloadBusy
-                    ? () {}
+                    ? null
                     : () => _popDownload(_selectedEpisodes),
-                semanticLabel: count == 0
-                    ? context.l10n.selectEpisodes
-                    : context.l10n.downloadCountEpisodes(count),
-                child: Material(
-                  color: count == 0 ? AppColors.surface2 : AppColors.accent,
-                  borderRadius: BorderRadius.circular(10),
-                  clipBehavior: Clip.antiAlias,
-                  child: SizedBox(
-                    height: 50,
-                    width: double.infinity,
-                    child: Center(
-                      // Excluded — semanticLabel above already announces
-                      // this same text.
-                      child: ExcludeSemantics(
-                        child: Text(
-                          count == 0
-                              ? context.l10n.selectEpisodes
-                              : context.l10n.downloadCountEpisodes(count),
-                          style: AppText.button.copyWith(
-                            color: count == 0
-                                ? AppColors.textTertiary
-                                : Colors.white,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              )
-            else
-              Material(
-                color: count == 0 ? AppColors.surface2 : AppColors.accent,
-                borderRadius: BorderRadius.circular(10),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: count == 0 || _downloadBusy
-                      ? null
-                      : () => _popDownload(_selectedEpisodes),
-                  child: SizedBox(
-                    height: 50,
-                    width: double.infinity,
-                    child: Center(
-                      child: Text(
-                        count == 0
-                            ? context.l10n.selectEpisodes
-                            : context.l10n.downloadCountEpisodes(count),
-                        style: AppText.button.copyWith(
-                          color: count == 0
-                              ? AppColors.textTertiary
-                              : Colors.white,
-                        ),
+                child: SizedBox(
+                  height: 50,
+                  width: double.infinity,
+                  child: Center(
+                    child: Text(
+                      count == 0
+                          ? context.l10n.selectEpisodes
+                          : context.l10n.downloadCountEpisodes(count),
+                      style: AppText.button.copyWith(
+                        color: count == 0
+                            ? AppColors.textTertiary
+                            : Colors.white,
                       ),
                     ),
                   ),
                 ),
               ),
+            ),
           ],
         ),
       ),
@@ -1098,7 +1063,7 @@ class _DownloadSheetState extends State<_DownloadSheet> {
             ),
             Center(child: _sizeLine(count, centered: true)),
             const SizedBox(height: 12),
-            if (_windowsDesktopUi && _selectedServer != null && count > 0)
+            if (_selectedServer != null && count > 0)
               DownloadSizePreview(source: _selectedServer!, quality: _quality, count: count,
                 runtimeMinutes: _seasonEps.firstOrNull?.runtimeMinutes),
             Row(
@@ -1177,20 +1142,6 @@ class _DownloadSheetState extends State<_DownloadSheet> {
         ),
       ),
     );
-    if (sl<AppMode>().isTv) {
-      return TvFocusable(
-        onTap: () => _setCategory(c),
-        semanticLabel: c == 'dub' ? context.l10n.dub : context.l10n.sub,
-        child: Material(
-          color: selected ? AppColors.accent : AppColors.surface2,
-          borderRadius: BorderRadius.circular(8),
-          clipBehavior: Clip.antiAlias,
-          // label is shared with the phone branch below — exclude it here
-          // instead of touching it, so semanticLabel is the only announcement.
-          child: ExcludeSemantics(child: label),
-        ),
-      );
-    }
     return Material(
       color: selected ? AppColors.accent : AppColors.surface2,
       borderRadius: BorderRadius.circular(8),
@@ -1277,32 +1228,6 @@ class _DownloadSheetState extends State<_DownloadSheet> {
         ],
       ],
     );
-    if (sl<AppMode>().isTv) {
-      // Match the Sub/Dub chip: a clean Material with NO own border, and the
-      // 8px gap OUTSIDE TvFocusable so its focus ring hugs the row (was offset
-      // by an inner margin + fought the row's own border — the "misaligned,
-      // day-and-night" highlight testers reported). Selection = accent fill +
-      // checked radio; focus = TvFocusable's ring.
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: TvListFocusable(
-          // full-width row — scaling overflows the sheet edges
-          onTap: onTap,
-          semanticLabel: hasQuality ? '$label, ${s.quality!.trim()}' : label,
-          child: Material(
-            color: sel ? AppColors.accentSoft : AppColors.surface2,
-            borderRadius: BorderRadius.circular(10),
-            clipBehavior: Clip.antiAlias,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              // content is shared with the phone branch below — exclude it
-              // here instead of touching it.
-              child: ExcludeSemantics(child: content),
-            ),
-          ),
-        ),
-      );
-    }
     final visual = Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -1360,20 +1285,6 @@ class _DownloadSheetState extends State<_DownloadSheet> {
       ),
     );
 
-    if (sl<AppMode>().isTv) {
-      return TvFocusable(
-        onTap: openPicker,
-        semanticLabel: context.l10n.seasonNumber(_season),
-        child: Material(
-          color: AppColors.surface2,
-          borderRadius: BorderRadius.circular(10),
-          clipBehavior: Clip.antiAlias,
-          // visual is shared with the phone branch below — exclude it here
-          // instead of touching it.
-          child: ExcludeSemantics(child: visual),
-        ),
-      );
-    }
     return Material(
       color: AppColors.surface2,
       borderRadius: BorderRadius.circular(10),
@@ -1475,40 +1386,10 @@ class _DownloadSheetState extends State<_DownloadSheet> {
         ],
       ),
     );
-    if (sl<AppMode>().isTv) {
-      return TvFocusable(
-        onTap: onTap,
-        semanticLabel: hasTitle
-            ? context.l10n.episodeSemanticWithTitle(epNum, title)
-            : context.l10n.episodeSemantic(epNum),
-        // card is shared with the phone branch below — exclude it here
-        // instead of touching it.
-        child: ExcludeSemantics(child: card),
-      );
-    }
     return GestureDetector(onTap: onTap, child: card);
   }
 
   Widget _textBtn(String label, VoidCallback onTap) {
-    if (sl<AppMode>().isTv) {
-      return TvFocusable(
-        onTap: onTap,
-        semanticLabel: label,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          // Excluded — semanticLabel above already announces this text.
-          child: ExcludeSemantics(
-            child: Text(
-              label,
-              style: AppText.caption.copyWith(
-                color: AppColors.accent,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ),
-      );
-    }
     return TextButton(
       onPressed: onTap,
       style: TextButton.styleFrom(

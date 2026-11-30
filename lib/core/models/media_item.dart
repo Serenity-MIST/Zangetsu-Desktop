@@ -1,5 +1,4 @@
 import 'package:equatable/equatable.dart';
-import 'package:flutter/foundation.dart';
 import 'package:json_annotation/json_annotation.dart';
 
 import 'media_detail.dart';
@@ -372,15 +371,13 @@ MediaItem? bestTitleMatch(
       if (m.malId != null && m.malId == wantedMalId) return m;
     }
   }
-  // Windows: prefer exact season/part identities before permissive alias
-  // matching.
-  if (defaultTargetPlatform == TargetPlatform.windows) {
-    for (final m in results) {
-      if (titleIdentityMatches(m, wanted) ||
-          (altTitle != null && titleIdentityMatches(m, altTitle)) ||
-          metadataAliases.any((alias) => titleIdentityMatches(m, alias))) {
-        return m;
-      }
+  // Prefer exact season/part identities before permissive alias matching
+  // (this was Windows-only; the app is Windows-only now).
+  for (final m in results) {
+    if (titleIdentityMatches(m, wanted) ||
+        (altTitle != null && titleIdentityMatches(m, altTitle)) ||
+        metadataAliases.any((alias) => titleIdentityMatches(m, alias))) {
+      return m;
     }
   }
   for (final m in results) {

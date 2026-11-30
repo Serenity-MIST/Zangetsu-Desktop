@@ -223,15 +223,12 @@ class DetailCubit extends Cubit<DetailState> {
     }
   }
 
-  /// Windows only: the detail page follows the app-wide connection state, so
-  /// a fetch never sits on its skeleton after the network is gone, and a page
-  /// that failed because it was offline reloads by itself once it is back.
-  static bool get _followsConnection =>
-      defaultTargetPlatform == TargetPlatform.windows;
+  /// The detail page follows the app-wide connection state, so a fetch never
+  /// sits on its skeleton after the network is gone, and a page that failed
+  /// because it was offline reloads by itself once it is back.
   VoidCallback? _reconnectListener;
 
   void _listenForReconnect() {
-    if (!_followsConnection) return;
     final net = BootConnectivity.instance.offline;
     _reconnectListener = () {
       if (!net.value && !isClosed &&
@@ -243,9 +240,8 @@ class DetailCubit extends Cubit<DetailState> {
   }
 
   /// Fails [work] with [_AppOffline] the moment the app is (or goes) offline,
-  /// instead of waiting out every source's own timeout. Windows only.
+  /// instead of waiting out every source's own timeout.
   Future<T> _unlessOffline<T>(Future<T> work) {
-    if (!_followsConnection) return work;
     final net = BootConnectivity.instance.offline;
     if (net.value) {
       work.ignore();
@@ -416,10 +412,9 @@ class DetailCubit extends Cubit<DetailState> {
       // Pick the URL up from the same latch Home reads — only when nothing
       // useful actually came back, so a genuinely empty (if odd) title never
       // gets mistaken for a block.
-      // Windows limits the latch to novels so a manga/anime page with an
-      // empty title is never mistaken for a novel block; elsewhere upstream.
-      final latched = (defaultTargetPlatform != TargetPlatform.windows ||
-                  detail.type == ProviderType.novel) &&
+      // The latch is limited to novels so a manga/anime page with an empty
+      // title is never mistaken for a novel block.
+      final latched = detail.type == ProviderType.novel &&
               detail.title.isEmpty
           ? NovelCloudflare.pendingUrl
           : null;
@@ -546,8 +541,7 @@ class DetailCubit extends Cubit<DetailState> {
       if (stale()) return;
       // Same novel-latch fallback as load() — a swallowed fetch failure
       // surfaces as an empty detail, not an exception.
-      final latched = (defaultTargetPlatform != TargetPlatform.windows ||
-                  fresh.type == ProviderType.novel) &&
+      final latched = fresh.type == ProviderType.novel &&
               fresh.title.isEmpty
           ? NovelCloudflare.pendingUrl
           : null;
@@ -1042,11 +1036,10 @@ bool showSubDubFor(MediaDetail detail) {
   if (detail.type != ProviderType.anime) return false;
   final hasSub = (detail.subCount ?? 0) > 0;
   final hasDub = (detail.dubCount ?? 0) > 0;
-  if (defaultTargetPlatform == TargetPlatform.windows) return hasSub || hasDub;
-  return hasSub && hasDub;
+  return hasSub || hasDub;
 }
 
-/// The app's connection monitor says the network is gone (Windows only).
+/// The app's connection monitor says the network is gone.
 class _AppOffline implements Exception {
   const _AppOffline();
   @override

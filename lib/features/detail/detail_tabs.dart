@@ -135,19 +135,12 @@ class _CastTab extends StatelessWidget {
       physics: nested ? const NeverScrollableScrollPhysics() : null,
       padding: padding,
       // Cap faces by the actual detail-pane width, not three phone columns.
-      gridDelegate: _windowsDesktopUi
-          ? const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 160,
-              mainAxisSpacing: 16,
-              crossAxisSpacing: 12,
-              childAspectRatio: 0.66,
-            )
-          : const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              mainAxisSpacing: 16,
-              crossAxisSpacing: 12,
-              childAspectRatio: 0.66,
-            ),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 160,
+        mainAxisSpacing: 16,
+        crossAxisSpacing: 12,
+        childAspectRatio: 0.66,
+      ),
       itemCount: members.length,
       itemBuilder: (_, i) {
         final m = members[i];
@@ -226,7 +219,6 @@ class _RelationsTab extends StatelessWidget {
     required this.relations,
     required this.onOpen,
     this.seasons = const [],
-    this.tvFocus = false,
     this.forcePortraitPosters = false,
   });
   final List<MediaRelation> relations;
@@ -239,10 +231,6 @@ class _RelationsTab extends StatelessWidget {
   /// See [_CastTab.loading] — same request, same reason.
   final bool loading;
 
-  /// When true, each card is wrapped in [TvFocusable] so D-pad can navigate
-  /// and select relation cards on TV.  Defaults to false — no phone caller
-  /// passes this flag, so the phone render is byte-identical to the original.
-  final bool tvFocus;
   final bool forcePortraitPosters;
 
   /// A season drawn as a relation card. Reusing [MediaRelation] is the whole
@@ -285,7 +273,7 @@ class _RelationsTab extends StatelessWidget {
 
   SliverGridDelegate _grid(BuildContext context) =>
       SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: posterGridColumns(context, tabletFit: !tvFocus),
+        crossAxisCount: posterGridColumns(context, tabletFit: true),
         mainAxisSpacing: 16,
         crossAxisSpacing: 12,
         childAspectRatio: posterLayout(context) == PosterCardLayout.wide
@@ -404,18 +392,8 @@ class _RelationsTab extends StatelessWidget {
           ),
         ],
       );
-      // TV path: D-pad-navigable TvFocusable wrapper.
-      if (tvFocus) {
-        final hasRelationTag = r.relation != null && r.relation!.isNotEmpty;
-        return TvFocusable(
-          key: ValueKey('tv-rel-$i'),
-          onTap: () => onOpen(r),
-          semanticLabel: hasRelationTag ? '${r.relation}, ${r.title}' : r.title,
-          // visual is shared with the phone branch below — exclude it here
-          // instead of touching it.
-          child: ExcludeSemantics(child: visual),
-        );
-      }
+      // [i] is unused now that the TV focus wrapper is gone; kept so the
+      // in-file callers stay unchanged.
       return _PressableCard(onTap: () => onOpen(r), child: visual);
     }
   }
@@ -587,11 +565,8 @@ class _DetailsTab extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           // Windows (show-11): the full synopsis can be selected and copied
-          // with the mouse / Ctrl+C. Phones keep the plain text.
-          if (_windowsDesktopUi)
-            SelectionArea(child: Text(desc, style: AppText.body))
-          else
-            Text(desc, style: AppText.body),
+          // with the mouse / Ctrl+C.
+          SelectionArea(child: Text(desc, style: AppText.body)),
         ],
       ],
     );
@@ -845,20 +820,14 @@ class _MetaBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        // Windows keeps its muted badge; phone and TV use the brighter one.
-        border: Border.all(
-          color: _windowsDesktopUi
-              ? AppColors.textTertiary
-              : AppColors.textSecondary,
-        ),
+        // The muted Windows badge.
+        border: Border.all(color: AppColors.textTertiary),
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
         text,
         style: AppText.caption.copyWith(
-          color: _windowsDesktopUi
-              ? AppColors.textTertiary
-              : AppColors.textPrimary,
+          color: AppColors.textTertiary,
           fontSize: 11,
           fontWeight: FontWeight.w700,
         ),

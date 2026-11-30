@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, ValueListenable, defaultTargetPlatform;
+    show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -247,9 +247,8 @@ class _DesktopBatchDownloadDialogState
     // Whole current season preselected, like the phone sheet's default.
     _selectedIds.addAll(_seasonEps.map((e) => e.id));
     _resetRangeFields();
-    if (defaultTargetPlatform == TargetPlatform.windows) {
-      _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
-    }
+    // Windows-only app: the lifecycle listener is always attached.
+    _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
     _resolveSources();
     _loadDownloaded();
     _loadFreeBytes();

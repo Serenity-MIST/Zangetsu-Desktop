@@ -18,12 +18,7 @@ class _Hero extends StatelessWidget {
     this.onTapFullscreen,
     this.tint,
     this.imageDecodeWidth = 800,
-    this.pull,
   });
-
-  /// How far the page is being pulled down past its top. The picture (and the
-  /// trailer) zoom with it; the buttons on top do not.
-  final ValueListenable<double>? pull;
 
   /// The title shown with the hero, and what tapping it does (Windows layout).
   final String title;
@@ -76,73 +71,32 @@ class _Hero extends StatelessWidget {
             ColoredBox(color: AppColors.surface2),
       );
     }
-    if (_windowsDesktopUi) {
-      // The Windows card gets landscape art (desktopHeroArt), so it fills the
-      // card like the phone hero instead of letterboxing a poster.
-      return CachedNetworkImage(
-        imageUrl: coverUrl,
-        httpHeaders: coverHeaders,
-        fit: BoxFit.cover,
-        memCacheWidth: imageDecodeWidth,
-        placeholder: (c, u) => ColoredBox(color: AppColors.surface2),
-        errorWidget: (c, u, e) => ColoredBox(color: AppColors.surface2),
-      );
-    }
-    return _FocusedCover(url: coverUrl, headers: coverHeaders);
+    // The Windows card gets landscape art (desktopHeroArt), so it fills the
+    // card instead of letterboxing a poster.
+    return CachedNetworkImage(
+      imageUrl: coverUrl,
+      httpHeaders: coverHeaders,
+      fit: BoxFit.cover,
+      memCacheWidth: imageDecodeWidth,
+      placeholder: (c, u) => ColoredBox(color: AppColors.surface2),
+      errorWidget: (c, u, e) => ColoredBox(color: AppColors.surface2),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_windowsDesktopUi) {
-      // The desktop card is exclusively media. Title/metadata are rendered
-      // beneath it by the detail page instead of narrowing the trailer.
-      return ClipRRect(
-        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(12)),
-        child: ColoredBox(
-          color: AppColors.surface2,
-          // The trailer id arrives through the shared lookup future.
-          child: FutureBuilder<String?>(
-            future: trailer,
-            builder: (context, snapshot) {
-              final id = snapshot.data;
-              if (id == null || id.isEmpty) return _coverBackdrop();
-              return _HeroTrailer(
-                videoId: id,
-                collapsed: collapsed,
-                onTapFullscreen: onTapFullscreen == null
-                    ? null
-                    : () => onTapFullscreen!(id),
-                placeholder: _coverBackdrop(),
-              );
-            },
-          ),
-        ),
-      );
-    }
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // Backdrop: autoplaying trailer once an id resolves, else the cover
-        // image. The cover image always sits underneath as placeholder/fallback
-        // so there's never a blank/black flash.
-        FutureBuilder<String?>(
+    // The desktop card is exclusively media. Title/metadata are rendered
+    // beneath it by the detail page instead of narrowing the trailer.
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(bottom: Radius.circular(12)),
+      child: ColoredBox(
+        color: AppColors.surface2,
+        // The trailer id arrives through the shared lookup future.
+        child: FutureBuilder<String?>(
           future: trailer,
           builder: (context, snapshot) {
             final id = snapshot.data;
-            if (id == null || id.isEmpty) {
-              return _Zoom(pull: pull, child: _coverBackdrop());
-            }
-            if (defaultTargetPlatform == TargetPlatform.android) {
-              return _NativeHeroTrailer(
-                videoId: id,
-                collapsed: collapsed,
-                onTapFullscreen: onTapFullscreen == null
-                    ? null
-                    : () => onTapFullscreen!(id),
-                placeholder: _coverBackdrop(),
-                pull: pull,
-              );
-            }
+            if (id == null || id.isEmpty) return _coverBackdrop();
             return _HeroTrailer(
               videoId: id,
               collapsed: collapsed,
@@ -150,11 +104,10 @@ class _Hero extends StatelessWidget {
                   ? null
                   : () => onTapFullscreen!(id),
               placeholder: _coverBackdrop(),
-              pull: pull,
             );
           },
         ),
-      ],
+      ),
     );
   }
 }
@@ -202,10 +155,7 @@ class _HeroTrailer extends StatefulWidget {
     required this.collapsed,
     required this.placeholder,
     this.onTapFullscreen,
-    this.pull,
   });
-
-  final ValueListenable<double>? pull;
 
   final String videoId;
   final bool collapsed;
@@ -257,15 +207,13 @@ class _HeroTrailerState extends State<_HeroTrailer> with RouteAware {
   void initState() {
     super.initState();
     _paused = !sl<PlaybackPrefs>().autoplayTrailer;
-    if (_windowsDesktopUi) {
-      // Pause on minimise / focus loss and resume when the window is back.
-      _lifecycleListener = AppLifecycleListener(
-        onStateChange: (state) =>
-            _setDesktopHold(appInactive: state != AppLifecycleState.resumed),
-      );
-      final state = WidgetsBinding.instance.lifecycleState;
-      _appInactive = state != null && state != AppLifecycleState.resumed;
-    }
+    // Pause on minimise / focus loss and resume when the window is back.
+    _lifecycleListener = AppLifecycleListener(
+      onStateChange: (state) =>
+          _setDesktopHold(appInactive: state != AppLifecycleState.resumed),
+    );
+    final state = WidgetsBinding.instance.lifecycleState;
+    _appInactive = state != null && state != AppLifecycleState.resumed;
     _resolveAndOpen();
   }
 
@@ -276,12 +224,10 @@ class _HeroTrailerState extends State<_HeroTrailer> with RouteAware {
     // can pause instead of decoding video behind the player or a stacked title.
     final route = ModalRoute.of(context);
     if (route is PageRoute) appRouteObserver.subscribe(this, route);
-    if (_windowsDesktopUi) {
-      // Rebuilds whenever any route (dialog, menu, docked panel) is pushed
-      // above or popped off this page, so popups pause the trailer too.
-      final isCurrent = ModalRoute.isCurrentOf(context) ?? true;
-      _setDesktopHold(popupCovered: !isCurrent);
-    }
+    // Rebuilds whenever any route (dialog, menu, docked panel) is pushed
+    // above or popped off this page, so popups pause the trailer too.
+    final isCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    _setDesktopHold(popupCovered: !isCurrent);
   }
 
   /// Updates the Windows holds and pauses / resumes the existing player.
@@ -577,24 +523,21 @@ class _HeroTrailerState extends State<_HeroTrailer> with RouteAware {
       fit: StackFit.expand,
       children: [
         // Cover image underneath as placeholder + permanent fallback.
-        _Zoom(pull: widget.pull, child: widget.placeholder),
+        widget.placeholder,
         // The native player, cover-fitted to fill the hero. Faded in once it's
         // actually playing; hidden entirely if extraction/playback errored.
         if (controller != null && !_errored)
           Positioned.fill(
-            child: _Zoom(
-              pull: widget.pull,
-              child: IgnorePointer(
-                child: AnimatedOpacity(
-                  opacity: _ready ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 350),
-                  curve: Curves.easeOut,
-                  child: Video(
-                    controller: controller,
-                    controls: NoVideoControls,
-                    fit: BoxFit.cover,
-                    fill: Colors.transparent,
-                  ),
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: _ready ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 350),
+                curve: Curves.easeOut,
+                child: Video(
+                  controller: controller,
+                  controls: NoVideoControls,
+                  fit: BoxFit.cover,
+                  fill: Colors.transparent,
                 ),
               ),
             ),
@@ -690,7 +633,6 @@ class _HeroCircleButton extends StatelessWidget {
       ),
     );
     final label = semanticLabel;
-    if (!_windowsDesktopUi) return button;
     // Windows (show-12): a hand cursor and a hover tooltip, so the round
     // icon-only buttons say what they do. The tooltip's own semantics are
     // excluded because the Semantics label above already names the button.
@@ -779,10 +721,10 @@ class _PlayButton extends StatelessWidget {
     // Windows (show-12): while episodes load and the button can't act yet,
     // show a spinner and a slightly faded button so an early click doesn't
     // look like a silent dead click. Phones keep the full-bright look.
-    final busy = _windowsDesktopUi && loading && !enabled;
+    final busy = loading && !enabled;
     final radius = detailHeroButtonRadius(
       pill: pill,
-      windows: _windowsDesktopUi,
+      windows: true,
     );
     return Opacity(
       opacity: busy ? 0.7 : (enabled || loading ? 1.0 : 0.4),
@@ -793,7 +735,7 @@ class _PlayButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(radius),
           onTap: onPressed,
           child: SizedBox(
-            height: _windowsDesktopUi ? 40 : 52,
+            height: 40,
             width: double.infinity,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -804,7 +746,7 @@ class _PlayButton extends StatelessWidget {
                   Icon(
                     icon,
                     color: Colors.black,
-                    size: _windowsDesktopUi ? 20 : 26,
+                    size: 20,
                   ),
                 const SizedBox(width: 8),
                 Flexible(
@@ -878,8 +820,8 @@ class _DownloadButton extends StatelessWidget {
       );
     }
     // Windows (show-12): spinner + faded while episodes load (see _PlayButton).
-    final busy = _windowsDesktopUi && loading && onPressed == null;
-    final radius = detailHeroButtonRadius(windows: _windowsDesktopUi);
+    final busy = loading && onPressed == null;
+    final radius = detailHeroButtonRadius(windows: true);
     return Opacity(
       opacity: busy ? 0.7 : (onPressed != null || loading ? 1.0 : 0.4),
       child: Material(
@@ -889,7 +831,7 @@ class _DownloadButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(radius),
           onTap: onPressed,
           child: SizedBox(
-            height: _windowsDesktopUi ? 40 : 52,
+            height: 40,
             width: double.infinity,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -916,30 +858,6 @@ class _DownloadButton extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Zooms its child a little as the page is pulled down, from the middle.
-/// Only the picture and video use it; the buttons over them stay full size.
-class _Zoom extends StatelessWidget {
-  const _Zoom({required this.pull, required this.child});
-
-  final ValueListenable<double>? pull;
-  final Widget child;
-
-  /// Scale added per pixel pulled: a 160px pull zooms the picture 25%.
-  static const double _perPx = 0.25 / 160;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = pull;
-    if (p == null) return child;
-    return ValueListenableBuilder<double>(
-      valueListenable: p,
-      builder: (context, pull, child) =>
-          Transform.scale(scale: 1 + pull * _perPx, child: child),
-      child: child,
     );
   }
 }
@@ -1015,108 +933,6 @@ class _HeroFade extends StatelessWidget {
           builder: (context, page, _) => _layer(page ?? AppColors.bg),
         ),
       ),
-    );
-  }
-}
-
-/// The cover backdrop. A wide one in this tall hero is framed on where its
-/// subject is rather than always the middle. The picture is never held back for
-/// that (Detail opens over a preview showing the same picture, and a gap there
-/// reads as a blink): it shows at once, framed from the cache when the focus is
-/// known, and otherwise eases into its framing once that is worked out.
-class _FocusedCover extends StatefulWidget {
-  const _FocusedCover({required this.url, required this.headers});
-
-  final String url;
-  final Map<String, String>? headers;
-
-  @override
-  State<_FocusedCover> createState() => _FocusedCoverState();
-}
-
-class _FocusedCoverState extends State<_FocusedCover> {
-  BackdropFocus? _focus;
-
-  /// The hero's resting shape, kept from the first layout: the box grows and
-  /// shrinks with a pull or a scroll, and neither the framing nor the decode
-  /// size may follow that (a new size would decode the picture again).
-  double _boxAspect = 0;
-  int _decodeWidth = 0;
-  int _decodeHeight = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _load(widget.url);
-  }
-
-  @override
-  void didUpdateWidget(_FocusedCover old) {
-    super.didUpdateWidget(old);
-    if (old.url != widget.url) _load(widget.url);
-  }
-
-  void _load(String url) {
-    _focus = backdropFocusCached(url);
-    if (_focus != null) return;
-    backdropFocusFor(
-      CachedNetworkImageProvider(url, headers: widget.headers),
-      key: url,
-    ).then((focus) {
-      if (!mounted || widget.url != url || focus == null) return;
-      setState(() => _focus = focus);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, c) {
-        if (_boxAspect == 0 && c.maxHeight > 0) {
-          final dpr = MediaQuery.devicePixelRatioOf(context);
-          _boxAspect = c.maxWidth / c.maxHeight;
-          _decodeWidth = (c.maxWidth * dpr).round();
-          _decodeHeight = (c.maxHeight * dpr * 1.15).round();
-        }
-        final bias = _focus?.biasFor(_boxAspect) ?? 0.0;
-        // Decoded to fit the hero in both directions, so a tall picture cannot
-        // cost more than the hero itself needs.
-        final image = heroImage(
-          CachedNetworkImageProvider(widget.url, headers: widget.headers),
-          screenWidth: _decodeWidth,
-          cardHeight: _decodeHeight,
-        );
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            ColoredBox(color: AppColors.surface2),
-            // The TMDB backdrop upgrade swaps the url in after the hero is
-            // already showing AniList's banner — keep that on screen and
-            // crossfade to the new one instead of dropping to the placeholder.
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 300),
-              layoutBuilder: (current, previous) => Stack(
-                fit: StackFit.expand,
-                children: [...previous, ?current],
-              ),
-              child: TweenAnimationBuilder<double>(
-                key: ValueKey(widget.url),
-                tween: Tween<double>(end: bias),
-                duration: const Duration(milliseconds: 300),
-                curve: Curves.easeOut,
-                builder: (context, x, _) => Image(
-                  image: image,
-                  fit: BoxFit.cover,
-                  alignment: Alignment(x, 0),
-                  frameBuilder: imageFadeIn,
-                  gaplessPlayback: true,
-                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
     );
   }
 }

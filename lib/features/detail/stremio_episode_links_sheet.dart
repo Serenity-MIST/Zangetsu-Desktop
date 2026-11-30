@@ -1,14 +1,11 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:zangetsu_source_bridge/stremio.dart';
 
-import '../../core/app_mode.dart';
 import '../../core/ui/copy_playback_link.dart';
-import '../../core/di/injector.dart';
 import '../../core/models/video_source.dart';
 import '../../core/stremio/stremio_link_session.dart';
 import '../../core/stremio/stremio_manager.dart';
@@ -293,8 +290,9 @@ class _StremioLinksSheetState extends State<_StremioLinksSheet> {
     }
   }
 
-  bool get _allowTorrent =>
-      Platform.isAndroid && !(sl.isRegistered<AppMode>() && sl<AppMode>().isTv);
+  /// Torrent links play only in the Android phone player, so on Windows
+  /// they are never offered (this was `Platform.isAndroid && !isTv`).
+  bool get _allowTorrent => false;
 
   void _choose(StremioLinkChoice choice) {
     if (_picked || _dismissed) return;

@@ -6,13 +6,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/desktop/desktop_focus_repair.dart';
-import '../../core/app_mode.dart';
 import '../../core/desktop/desktop_sheet.dart';
 import '../../core/desktop/desktop_undo_toast.dart';
 import '../../core/di/injector.dart';
 import '../../core/playback/source_health_store.dart';
 import '../../core/ui/desktop_docked_panel.dart';
-import '../../core/tv/tv_focusable.dart';
 import '../../core/ui/app_toast.dart';
 import '../../core/models/media_item.dart';
 import '../../core/repository/source_repository.dart';
@@ -209,32 +207,12 @@ class _MatchLineState extends State<MatchLine> {
     );
   }
 
-  bool get _isTv => sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
-
-  /// Source dropdown and "Wrong title?" are separate D-pad targets on TV.
-  /// Phone keeps InkWell.
+  /// A plain InkWell tap target (the TV D-pad variant never runs on Windows).
   Widget _tappable({
     required VoidCallback onTap,
     required Widget child,
-    required String semanticLabel,
     Key? key,
-    double borderRadius = 8,
   }) {
-    if (_isTv) {
-      return TvFocusable(
-        key: key,
-        onTap: onTap,
-        // Both actions open a sheet that autofocuses a TvFocusable. KeyDown
-        // open + KeyUp on that first item would pick/dismiss instantly —
-        // same race waitForKeyUp documents on TvFocusable.
-        waitForKeyUp: true,
-        variant: TvFocusVariant.float,
-        scale: 1.02,
-        borderRadius: borderRadius,
-        semanticLabel: semanticLabel,
-        child: ExcludeSemantics(child: child),
-      );
-    }
     return InkWell(key: key, onTap: onTap, child: child);
   }
 
@@ -313,8 +291,6 @@ class _MatchLineState extends State<MatchLine> {
                             child: _tappable(
                               key: const ValueKey('stop-auto-resolve'),
                               onTap: _cubit.stopAutoResolve,
-                              semanticLabel: l10n.cancel,
-                              borderRadius: 24,
                               child: SizedBox(
                                 width: 44,
                                 height: 44,
@@ -361,17 +337,10 @@ class _MatchLineState extends State<MatchLine> {
           final autoHint = state.auto && selectedId != null
               ? sl<SourceRepository>().taggedName(selectedId)
               : null;
-          final semanticLabel = state.auto
-              ? (autoHint == null ? 'Auto Resolve' : 'Auto Resolve ($autoHint)')
-              : selectedId == null
-              ? l10n.checkedTopSources
-              : sl<SourceRepository>().taggedName(selectedId);
           // Sized and filled like _DownloadButton directly above, so Play,
           // Download and Source read as one stack. The row body opens the
           // picker; the trailing icons act on the SELECTED source and are
           // outside that tap target so they never double as a row tap.
-          // On TV the full gray dropdown pill is one TvFocusable; "Wrong
-          // title?" is a second — D-pad can land on each independently.
           final labelRow = Row(
             children: [
               // Glyph so the pill reads as "this picks your source" on
@@ -433,42 +402,14 @@ class _MatchLineState extends State<MatchLine> {
           // Its own side padding, because detail_screen.dart pads each button
           // individually rather than wrapping the Column — this line sits as a
           // plain last child and has to bring its own, or it runs to the edge
-          // while Play and Download above it stay inset. TV lays the row out
-          // itself and wants the full width.
+          // while Play and Download above it stay inset.
           return Padding(
-            padding: _isTv || widget.compact
+            padding: widget.compact
                 ? EdgeInsets.zero
                 : const EdgeInsets.fromLTRB(16, 10, 16, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                if (_isTv)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _tappable(
-                          key: const ValueKey('tv-match-source'),
-                          onTap: () => _pickSource(state),
-                          semanticLabel: semanticLabel,
-                          child: Material(
-                            color: AppColors.surface2,
-                            borderRadius: BorderRadius.circular(8),
-                            child: SizedBox(
-                              height: 52,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                ),
-                                child: labelRow,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (selectedId != null) _rowActions(context, selectedId),
-                    ],
-                  )
-                else
                   Material(
                     color: AppColors.surface2,
                     borderRadius: BorderRadius.circular(
@@ -509,9 +450,7 @@ class _MatchLineState extends State<MatchLine> {
                 if (selectedId != null)
                   Padding(
                     // Lined up with the pill's text, clear of its rounded ends.
-                    padding: _isTv
-                        ? EdgeInsets.zero
-                        : const EdgeInsetsDirectional.only(
+                    padding: const EdgeInsetsDirectional.only(
                             start: 18,
                             end: 8,
                             top: 4,
@@ -546,8 +485,6 @@ class _MatchLineState extends State<MatchLine> {
                         _tappable(
                           key: const ValueKey('tv-match-wrong-title'),
                           onTap: () => _fix(selectedId),
-                          semanticLabel: l10n.wrongTitle,
-                          borderRadius: 14,
                           child: Padding(
                             // Windows: a bigger target for the mouse.
                             padding: desktopPanelsEnabled
@@ -1076,7 +1013,6 @@ class _Results extends StatelessWidget {
         wide: posterLayout(context) == PosterCardLayout.wide,
       ),
     );
-    final isTv = sl<AppMode>().isTv;
     if (state.results.isEmpty) {
       if (state.loading) {
         return Padding(
@@ -1117,7 +1053,7 @@ class _Results extends StatelessWidget {
         // cell. Marking the one already pinned stops it being re-picked as
         // though it were a different show.
         final isCurrent = currentUrl != null && r.url == currentUrl;
-        Widget cell = PosterCard(
+        final cell = PosterCard(
           title: r.title,
           logoItem: r,
           surface: CustomPosterSurface.details,
@@ -1130,27 +1066,11 @@ class _Results extends StatelessWidget {
           qualityBadge: r.quality,
           dubBadge: r.dubBadge,
           tags: isCurrent ? [l10n.currentMatchBadge] : const [],
-          // On TV the TvFocusable below owns OK, so the card must not also
-          // claim the tap — see the TV rails for the same pairing.
-          onTap: isTv ? null : () => onPick(r),
+          onTap: () => onPick(r),
         );
-        if (isTv) {
-          // PosterCard is a bare GestureDetector, which the D-pad cannot
-          // reach. The ListTile this replaced was focusable for free, so
-          // without this the sheet is unusable on TV — and TV's Detail
-          // screen does show "Wrong title?".
-          cell = TvFocusable(
-            autofocus: i == 0,
-            variant: TvFocusVariant.float,
-            scale: 1.06,
-            onTap: () => onPick(r),
-            semanticLabel: r.title,
-            child: cell,
-          );
-        }
         // The same staggered entrance My List uses, so a sheetful of posters
         // cascades in instead of appearing as one block. Self-gating: returns
-        // the child untouched on TV or with list animations off.
+        // the child untouched with list animations off.
         return RevealItem(index: i, child: cell);
       },
     );
