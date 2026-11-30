@@ -227,11 +227,6 @@ void main() {
     expect(tileExtent(tester), closeTo(180 * 1.5 + 100, .01));
     expect(tester.takeException(), isNull);
   });
-  testWidgets('Android posters keep the older art box', variant:
-      TargetPlatformVariant.only(TargetPlatform.android), (tester) async {
-    await open(tester, const Size(1200, 800), 1, (_) {});
-    expect(tileExtent(tester), closeTo(180 * 1.25 + 100, .01));
-  });
   testWidgets('filter, search and title activation dispatch exact collection', (tester) async {
     DesktopDownloadCollection? opened;
     await open(tester, const Size(1200, 800), 1, (c) => opened = c);

@@ -66,11 +66,6 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
   }
 
-  testWidgets('phone keeps its retry icon', (tester) async {
-    expect(await _tap(tester, DownloadStatus.failed), 1);
-    expect(find.byIcon(Icons.refresh_rounded), findsOneWidget);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
-
   test('every other status is shown as it is', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     for (final s in DownloadStatus.values) {

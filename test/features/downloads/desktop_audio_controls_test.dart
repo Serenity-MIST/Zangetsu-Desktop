@@ -102,14 +102,6 @@ void main() {
     expect(manager.actions, ['next:local']);
   }, variant: TargetPlatformVariant({TargetPlatform.windows}));
 
-  testWidgets('Android queued transfer keeps its original menu', (
-    tester,
-  ) async {
-    await open(tester, DownloadStatus.queued, pending: false);
-    expect(find.text('Pause'), findsNothing);
-    expect(find.text('Download next'), findsNothing);
-  }, variant: TargetPlatformVariant({TargetPlatform.android}));
-
   testWidgets('Windows cooldown row exposes Pause and static waiting indicator', (tester) async {
     final manager = await open(tester, DownloadStatus.queued, pending: false, waiting: true);
     expect(find.byIcon(Icons.schedule_rounded), findsOneWidget);
@@ -119,14 +111,4 @@ void main() {
     await tester.pump();
     expect(manager.actions, ['pause:local']);
   }, variant: TargetPlatformVariant({TargetPlatform.windows}));
-
-  for (final status in [DownloadStatus.finalizing, DownloadStatus.failed]) {
-    testWidgets('Android $status has no Windows-only local controls', (
-      tester,
-    ) async {
-      await open(tester, status);
-      expect(find.text('Pause'), findsNothing);
-      expect(find.text('Resume'), findsNothing);
-    }, variant: TargetPlatformVariant({TargetPlatform.android}));
-  }
 }

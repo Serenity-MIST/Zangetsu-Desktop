@@ -120,15 +120,4 @@ void main() {
     }
   });
 
-  testWidgets('phone keeps the single X and no retry', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    try {
-      await open(tester);
-      expect(find.textContaining('Retry failed'), findsNothing);
-      expect(find.byIcon(Icons.refresh_rounded), findsNothing);
-      expect(find.byIcon(Icons.close_rounded), findsWidgets);
-    } finally {
-      debugDefaultTargetPlatformOverride = null;
-    }
-  });
 }

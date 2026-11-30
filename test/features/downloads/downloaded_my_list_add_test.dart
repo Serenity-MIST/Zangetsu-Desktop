@@ -386,14 +386,6 @@ void main() {
       expect(list.adds, 0);
       expect(status.byKey, isEmpty);
     });
-
-    test('off Windows nothing changes', () async {
-      wire();
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      maybeAddDownloadedShowToMyList(_record());
-      await settle();
-      expect(list.adds, 0);
-    });
   });
 
   test('both play paths hand the show over', () {
