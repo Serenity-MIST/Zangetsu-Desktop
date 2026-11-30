@@ -8,7 +8,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:intl/intl.dart';
 
-import '../../core/app_mode.dart';
 import '../../core/desktop/desktop_chrome_colors.dart';
 import '../../core/desktop/desktop_context_menu.dart';
 import '../../core/desktop/desktop_shortcuts.dart';
@@ -33,7 +32,6 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../home/search_screen.dart';
 import 'schedule_cubit.dart';
-import 'schedule_screen_tv.dart';
 import '../../l10n/l10n.dart';
 
 // The Windows desktop week view lives in its own file but shares this
@@ -48,12 +46,11 @@ class ScheduleScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tv = sl<AppMode>().isTv;
-    // Windows (not TV) gets the desktop week view plus its data extras: a
-    // saved offline copy (track-5 B), tracker lists re-read on refresh
-    // (track-11 A) and after in-app status edits (track-11 B). Phone and TV
-    // build the cubit exactly as before.
-    final windows = !tv && defaultTargetPlatform == TargetPlatform.windows;
+    // Windows gets the desktop week view plus its data extras: a saved
+    // offline copy (track-5 B), tracker lists re-read on refresh (track-11 A)
+    // and after in-app status edits (track-11 B). The platform check stays so
+    // widget tests (a non-Windows target) still build ScheduleBody.
+    final windows = defaultTargetPlatform == TargetPlatform.windows;
     return BlocProvider(
       create: (_) => ScheduleCubit(
         sl<AiringService>(),
@@ -66,9 +63,7 @@ class ScheduleScreen extends StatelessWidget {
             : null,
         reloadTrackersOnRefresh: windows,
       )..load(),
-      child: tv
-          ? const ScheduleScreenTv()
-          : windows
+      child: windows
           ? const ScheduleDesktopView()
           : const ScheduleBody(),
     );

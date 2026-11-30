@@ -19,7 +19,6 @@ import '../../core/desktop/desktop_undo_toast.dart';
 import '../../core/zmode/zmode_module.dart';
 import '../../core/zmode/zmode_ids.dart';
 import '../../core/zmode/metadata_filters.dart';
-import '../../core/app_mode.dart';
 import '../../core/di/injector.dart';
 import '../../core/mode/content_mode.dart';
 import '../../core/mode/content_mode_cubit.dart';
@@ -65,7 +64,6 @@ import '../detail/detail_screen.dart';
 import '../player/episode_player_route.dart';
 import '../player/player_screen.dart';
 import '../sources/zangetsu_sources_screen.dart';
-import 'search_screen_tv.dart';
 import 'see_all_screen.dart';
 import '../search/bloc/search_bloc.dart';
 import '../search/bloc/search_event.dart';
@@ -194,43 +192,24 @@ class _SearchScreenState extends State<SearchScreen> {
         if (q != null && q.isNotEmpty) bloc.add(SearchRunRequested(q));
         return bloc;
       },
-      // On Android TV, hand off to the D-pad-optimised layout. The
-      // BlocProvider above is still the provider for both paths —
-      // SearchScreenTv reads the same SearchBloc from context, so no
-      // duplication of bloc creation.
-      child: sl<AppMode>().isTv
-          ? SearchScreenTv(
-              initialQuery: widget.initialQuery,
-              history: sl<SearchHistory>(),
-              scope: scope,
-              forceMode: widget.forceMode,
-              fixedSourceId: widget.fixedSourceId,
-              fixedSourceName: widget.fixedSourceId == null
-                  ? null
-                  : sl<SourceRepository>().displayName(widget.fixedSourceId!),
-            )
-          : _SearchView(
-              initialQuery: widget.initialQuery,
-              showBack: widget.showBack,
-              focusSignal: widget.focusSignal,
-              scope: scope,
-              forceMode: widget.forceMode,
-              fixedSourceId: widget.fixedSourceId,
-              initialFilters: widget.initialFilters,
-            ),
+      // Windows has no TV mode, so this is always the regular search view.
+      child: _SearchView(
+        initialQuery: widget.initialQuery,
+        showBack: widget.showBack,
+        focusSignal: widget.focusSignal,
+        scope: scope,
+        forceMode: widget.forceMode,
+        fixedSourceId: widget.fixedSourceId,
+        initialFilters: widget.initialFilters,
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    // Phone: reactive to ZModePrefs.revision so a mode-bar pick (Sources vs a
+    // Reactive to ZModePrefs.revision so a mode-bar pick (Sources vs a
     // content mode) rebuilds this with the right derived scope, recreating
     // the bloc via the ValueKey below — same pattern as HomeSourceSwitcherSlot.
-    // TV: skip that listen. The rail toggle bumps the same notifier, and
-    // rebuilding the offstage Search tab (results grid + bloc tree) while
-    // Home is visible is a multi-second hitch. [SearchScreenTv] skips
-    // stream-kind rebuilds unless the Search shell tab is active.
-    if (sl<AppMode>().isTv) return _searchTree(_scope);
     return ValueListenableBuilder<int>(
       valueListenable: ZModePrefs.revision,
       builder: (context, _, _) => _searchTree(_scope),
@@ -304,8 +283,7 @@ class _SearchViewState extends State<_SearchView>
       _windowsField &&
       !widget.showBack &&
       widget.fixedSourceId == null &&
-      (widget.initialQuery?.trim().isNotEmpty ?? false) &&
-      !sl<AppMode>().isTv;
+      (widget.initialQuery?.trim().isNotEmpty ?? false);
 
   /// Suggestion row picked with Up/Down on Windows; -1 = none (search-7).
   final ValueNotifier<int> _suggestionHighlight = ValueNotifier(-1);

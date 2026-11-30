@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, listEquals;
+    show listEquals;
 import 'package:flutter/material.dart';
 
 import '../../core/di/injector.dart';
@@ -23,7 +23,6 @@ import '../../core/poster_source/custom_poster_prefs.dart';
 import '../../core/ui/row_skeleton.dart';
 import '../detail/detail_screen.dart';
 import '../search/browse_source_screen.dart' show canonicalTargetFor;
-import '../sources/providers_hub_screen.dart';
 import '../sources/sources_screen.dart' show SourcesScreen;
 import '../sources/stremio_sources_screen.dart';
 import 'cubit/home_rows_composer.dart' show providerRowSections;
@@ -481,10 +480,9 @@ class SourceCatalogueHomeContentState
 
   /// The sections listed as rows. On Windows Home (a [sectionBuilder] is
   /// given) the hero absorbs the first section, so [providerRowSections]
-  /// drops it as on the Windows desktop app; phone and TV list them all.
+  /// drops it; without a [sectionBuilder] every section is listed.
   List<HomeSection> _rowSections(List<HomeSection> sections) =>
-      defaultTargetPlatform == TargetPlatform.windows &&
-          widget.sectionBuilder != null
+      widget.sectionBuilder != null
       ? providerRowSections(sections, isTv: false)
       : sections;
 
@@ -675,11 +673,9 @@ class SourceCatalogueHomeContentState
 
   void _openSources() => Navigator.of(context).push(
     MaterialPageRoute<void>(
-      // Windows opens the Providers hub in the desktop look (the same page
-      // as Settings > Sources); every other platform keeps the plain hub.
-      builder: (_) => defaultTargetPlatform == TargetPlatform.windows
-          ? const SourcesScreen()
-          : const ProvidersHubScreen(),
+      // Opens the Providers hub in the desktop look (the same page as
+      // Settings > Sources).
+      builder: (_) => const SourcesScreen(),
     ),
   );
 }

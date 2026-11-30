@@ -1,8 +1,5 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../../core/app_mode.dart';
-import '../../core/di/injector.dart';
 import '../../core/models/media_item.dart';
 import '../../core/playback/playback_prefs.dart';
 import '../../core/stremio/stremio_poster_shape.dart';
@@ -17,7 +14,6 @@ import '../../core/zmode/zmode_ids.dart';
 import '../../l10n/l10n.dart';
 import '../search/meta_filter_sheet.dart';
 import '../search/search_page_keys.dart';
-import 'see_all_screen_tv.dart';
 
 /// Full-grid view of a single home row ("See All"). Reuses the home's tap /
 /// long-press handlers so an item opens the same Detail / info card.
@@ -118,9 +114,6 @@ class _SeeAllScreenState extends State<SeeAllScreen> {
   /// duplicates can't loop forever (search-2).
   bool _lastAddedFresh = true;
 
-  /// New desktop behaviour is Windows-only; phone keeps today's flow.
-  bool get _windows => defaultTargetPlatform == TargetPlatform.windows;
-
   /// Whether the grid grows on scroll: a pager, a search, or a fixed row
   /// revealed in batches.
   bool get _paginating =>
@@ -155,7 +148,7 @@ class _SeeAllScreenState extends State<SeeAllScreen> {
   /// page right away. Scroll notifications never fire on a list that fits,
   /// so without this a maximised window looked complete when it wasn't.
   void _scheduleFill() {
-    if (!_windows || !_paginating) return;
+    if (!_paginating) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _loading || _end || _pageFailed || _queryFailed) return;
       if (!_lastAddedFresh || !_controller.hasClients) return;
@@ -204,19 +197,15 @@ class _SeeAllScreenState extends State<SeeAllScreen> {
         next = widget.items.skip(_items.length).take(_lazyBatch).toList();
       }
     } catch (_) {
-      if (!_windows) {
-        next = const [];
-      } else {
-        if (!mounted || generation != _queryGeneration) return;
-        // Windows: a failed request is not a successful empty page. Keep the
-        // same page number and expose a retry instead of ending the list.
-        setState(() {
-          _loading = false;
-          _pageFailed = true;
-          _showNextPage = true;
-        });
-        return;
-      }
+      if (!mounted || generation != _queryGeneration) return;
+      // A failed request is not a successful empty page. Keep the same page
+      // number and expose a retry instead of ending the list.
+      setState(() {
+        _loading = false;
+        _pageFailed = true;
+        _showNextPage = true;
+      });
+      return;
     }
     if (!mounted || generation != _queryGeneration) return;
     final fresh = <MediaItem>[];
@@ -305,11 +294,9 @@ class _SeeAllScreenState extends State<SeeAllScreen> {
     // Windows: the page's key listener (SearchPageKeys) already holds focus
     // in this route, and autofocus never steals focus from a focused scope,
     // so put the cursor in the new field explicitly once it is built.
-    if (_windows) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _searching) _fieldFocus.requestFocus();
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _searching) _fieldFocus.requestFocus();
+    });
   }
 
   void _toggleSearch() {
@@ -320,18 +307,14 @@ class _SeeAllScreenState extends State<SeeAllScreen> {
     // On Windows Esc may already have cleared the text, so also look at the
     // query that is actually on screen before deciding to reset the grid.
     final hadQuery = _queryController.text.trim().isNotEmpty ||
-        (_windows && _lastQuery.isNotEmpty);
+        _lastQuery.isNotEmpty;
     _queryController.clear();
-    if (_windows) {
-      // Hand focus back to what had it before the field (the page's key
-      // listener), so Ctrl+F / Esc keep working after the search closes.
-      // Unfocusing the whole scope would leave the page deaf to keys.
-      _fieldFocus.unfocus(
-        disposition: UnfocusDisposition.previouslyFocusedChild,
-      );
-    } else {
-      FocusScope.of(context).unfocus();
-    }
+    // Hand focus back to what had it before the field (the page's key
+    // listener), so Ctrl+F / Esc keep working after the search closes.
+    // Unfocusing the whole scope would leave the page deaf to keys.
+    _fieldFocus.unfocus(
+      disposition: UnfocusDisposition.previouslyFocusedChild,
+    );
     setState(() => _searching = false);
     if (hadQuery) _runQuery('');
   }
@@ -358,9 +341,8 @@ class _SeeAllScreenState extends State<SeeAllScreen> {
     return true;
   }
 
-  /// One poster cell. [height] is the phone per-card height; null on
-  /// Windows, where the grid delegate sizes the cell itself.
-  Widget _cell(int i, double cellW, double? aspect, double? height) {
+  /// One poster cell; the desktop grid delegate sizes the cell itself.
+  Widget _cell(int i, double cellW, double? aspect) {
     final item = _items[i];
     final card = PosterCard(
       title: item.title,
@@ -383,72 +365,24 @@ class _SeeAllScreenState extends State<SeeAllScreen> {
           ? null
           : () => widget.onLongPress!(item),
     );
-    // Windows: the card fills its delegate-sized cell, the same way the
-    // source browser's desktop grid lays PosterCards out.
-    if (height == null) return RevealItem(index: i, child: card);
-    return RevealItem(
-      index: i,
-      child: Align(
-        alignment: Alignment.topLeft,
-        child: SizedBox(height: height, child: card),
-      ),
-    );
+    // The card fills its delegate-sized cell, the same way the source
+    // browser's desktop grid lays PosterCards out.
+    return RevealItem(index: i, child: card);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (sl<AppMode>().isTv) {
-      return SeeAllScreenTv(
-        title: widget.title,
-        items: widget.items,
-        onTap: widget.onTap,
-        onLongPress: widget.onLongPress,
-        tagsFor: widget.tagsFor,
-        onLoadMore: widget.onLoadMore,
-        onSearch: widget.onSearch,
-        filterKind: widget.filterKind,
-        initialFilters: widget.initialFilters,
-        surface: widget.surface,
-      );
-    }
     final cellW = posterGridCellWidth(context);
-    final windows = _windows;
     final landscape = posterLayout(context) == PosterCardLayout.wide;
-    // search-12 Option B: on Windows the desktop grid delegate sizes every
-    // cell itself, so the per-card aspect/height pass over ALL items (which
-    // re-ran on every page and setState) is skipped; each built cell works
-    // out its own aspect lazily in the item builder instead.
-    final aspects = windows
-        ? const <double?>[]
-        : [
-            for (final item in _items)
-              stremioPosterAspect(item, landscape: landscape),
-          ];
-    final heights = windows
-        ? const <double>[]
-        : [
-            for (var i = 0; i < aspects.length; i++)
-              aspects[i] == null
-                  ? cellW / posterGridAspect(context)
-                  : posterCellHeight(
-                      cellW,
-                      artAspectRatio: aspects[i],
-                      textScaler: MediaQuery.textScalerOf(context),
-                      titleInside: posterTitleInside(
-                        context,
-                        wide: aspects[i]! > 1,
-                        item: _items[i],
-                      ),
-                    ),
-          ];
-    final gridHeight = heights.fold<double>(0, (a, b) => a > b ? a : b);
+    // search-12 Option B: the desktop grid delegate sizes every cell itself,
+    // so each built cell works out its own aspect lazily in the item builder.
 
     final paginating = _paginating;
     // A trailing spinner cell spanning the full row while a page is loading.
     final showSpinner = paginating && _loading;
     // search-2 Option B (Windows): a 'Load more' fallback whenever the list
     // can still page, in case auto-fill / scrolling didn't trigger.
-    final showLoadMore = windows && paginating && !_end && _items.isNotEmpty;
+    final showLoadMore = paginating && !_end && _items.isNotEmpty;
     final scaffold = Scaffold(
       backgroundColor: AppColors.bg,
       appBar: AppBar(
@@ -496,7 +430,7 @@ class _SeeAllScreenState extends State<SeeAllScreen> {
                 ),
               ],
       ),
-      body: windows && _queryFailed && _items.isEmpty && !_loading
+      body: _queryFailed && _items.isEmpty && !_loading
           // search-8 Option B (Windows): the same EmptyState error panel the
           // source page uses, with Retry, instead of a misleading
           // "No results".
@@ -532,27 +466,14 @@ class _SeeAllScreenState extends State<SeeAllScreen> {
               controller: paginating ? _controller : null,
               padding: const EdgeInsets.all(16),
               cacheExtent: 800,
-              // Windows keeps the adaptive desktop delegate; elsewhere use
-              // upstream's per-item artwork height.
-              gridDelegate: windows
-                  ? posterGridDelegate(context)
-                  : SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: posterGridColumns(context),
-                      childAspectRatio: gridHeight > 0
-                          ? cellW / gridHeight
-                          : posterGridAspect(context),
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 16,
-                    ),
+              // The adaptive desktop delegate sizes every cell.
+              gridDelegate: posterGridDelegate(context),
               itemCount: _items.length,
-              itemBuilder: (context, i) => windows
-                  ? _cell(
-                      i,
-                      cellW,
-                      stremioPosterAspect(_items[i], landscape: landscape),
-                      null,
-                    )
-                  : _cell(i, cellW, aspects[i], heights[i]),
+              itemBuilder: (context, i) => _cell(
+                i,
+                cellW,
+                stremioPosterAspect(_items[i], landscape: landscape),
+              ),
             ),
       // Bottom loading indicator while the next page is in flight. Only rendered
       // in the paginating configuration, so non-paginating callers are unchanged.

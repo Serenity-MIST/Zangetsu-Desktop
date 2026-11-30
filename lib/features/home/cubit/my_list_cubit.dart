@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/models/media_item.dart';
@@ -129,65 +127,9 @@ class MyListCubit extends Cubit<List<MyListEntry>> {
       for (final m in _store.all()) MyListEntry(m, _status.statusOf(m)),
     ];
     // Windows keeps one flat card per title (no series stacks).
-    final next = defaultTargetPlatform == TargetPlatform.windows
-        ? flat
-        : _collapseGroups(flat);
+    final next = flat;
     if (_unchanged(state, next)) return;
     emit(next);
-  }
-
-  /// Replaces every grouped entry's run with one [SeriesCardEntry], keeping
-  /// ungrouped entries exactly where they were. Each group appears once, at
-  /// the position of its first member in [flat].
-  List<MyListEntry> _collapseGroups(List<MyListEntry> flat) {
-    final groups = _series.all();
-    if (groups.isEmpty) return flat;
-    final byKey = {for (final e in flat) '${e.item.sourceId}::${e.item.id}': e};
-    final consumed = <String>{};
-    final out = <MyListEntry>[];
-    for (final e in flat) {
-      final key = '${e.item.sourceId}::${e.item.id}';
-      if (consumed.contains(key)) continue;
-      final group = _series.groupOf(key);
-      if (group == null) {
-        out.add(e);
-        continue;
-      }
-      final memberEntries = [
-        for (final k in group.memberKeys)
-          if (byKey[k] != null) byKey[k]!,
-      ];
-      if (memberEntries.isEmpty) continue;
-      consumed.addAll(group.memberKeys);
-      final cover = switch (group.coverMode) {
-        SeriesCoverMode.entry =>
-          byKey[group.coverMemberKey]?.item ?? memberEntries.first.item,
-        SeriesCoverMode.custom => memberEntries.first.item,
-        SeriesCoverMode.auto => memberEntries.first.item,
-      };
-      final latest = memberEntries.reduce(
-        (a, b) =>
-            (b.updatedAt ??
-                    DateTime.fromMillisecondsSinceEpoch(b.item.savedAtMs ?? 0))
-                .isAfter(
-                  a.updatedAt ??
-                      DateTime.fromMillisecondsSinceEpoch(
-                        a.item.savedAtMs ?? 0,
-                      ),
-                )
-            ? b
-            : a,
-      );
-      out.add(
-        SeriesCardEntry(
-          group: group,
-          memberItems: [for (final m in memberEntries) m.item],
-          displayItem: cover.copyWith(title: group.title),
-          status: latest.status,
-        ),
-      );
-    }
-    return out;
   }
 
   static bool _unchanged(List<MyListEntry> a, List<MyListEntry> b) {

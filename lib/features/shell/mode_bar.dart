@@ -1,6 +1,4 @@
-import '../../core/ui/adaptive_layout.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 
 import '../../core/mode/content_mode.dart';
 import '../../core/ui/frosted_surface.dart';
@@ -100,25 +98,14 @@ class ModeBar extends StatelessWidget {
         child: AnimatedOpacity(
           opacity: open ? 1 : 0,
           duration: const Duration(milliseconds: 200),
-          child: defaultTargetPlatform == TargetPlatform.windows
-              // The desktop window centres a 440-wide selector over the dock.
-              ? Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: ((MediaQuery.sizeOf(context).width - 440) / 2)
-                        .clamp(16.0, double.infinity),
-                  ),
-                  child: selector,
-                )
-              // Same width as the dock on a tablet (520 + its 16 side
-              // padding); a phone gets the very same Padding as before.
-              : tabletColumn(
-                  context,
-                  maxWidth: 552,
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: selector,
-                  ),
-                ),
+          // The desktop window centres a 440-wide selector over the dock.
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: ((MediaQuery.sizeOf(context).width - 440) / 2)
+                  .clamp(16.0, double.infinity),
+            ),
+            child: selector,
+          ),
         ),
       ),
     );
@@ -144,8 +131,8 @@ class _Choice extends StatelessWidget {
       borderRadius: BorderRadius.circular(14),
       onTap: onTap,
       child: Container(
-        // Slimmed from 9/21/4 and a 13pt caption. The layout is unchanged —
-        // icon over label, four across — it just stops eating so much of the
+        // Slimmed from 9/21/4 and a 13pt caption. The layout is unchanged â€”
+        // icon over label, four across â€” it just stops eating so much of the
         // screen while it is open.
         padding: const EdgeInsets.symmetric(vertical: 6),
         decoration: BoxDecoration(
@@ -174,7 +161,7 @@ class _Choice extends StatelessWidget {
   }
 }
 
-/// The fixed centre button. Rotates to a ✕ while the bar is open.
+/// The fixed centre button. Rotates to a âœ• while the bar is open.
 class ModeFab extends StatelessWidget {
   const ModeFab({
     super.key,

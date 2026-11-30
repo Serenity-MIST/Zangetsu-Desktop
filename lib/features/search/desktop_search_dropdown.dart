@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -43,8 +42,8 @@ const int kDesktopQuickSearchMinChars = 2;
 ///   gains focus with old text), closes when the box loses focus, and closes
 ///   on Esc, on a pick and on "See all".
 ///
-/// Off Windows, or without a [controller] / [focusNode], [child] is
-/// returned untouched, so phone and TV keep their search exactly as before.
+/// When [enabled] is false, or without a [controller] / [focusNode], [child]
+/// is returned untouched.
 class DesktopSearchDropdown extends StatefulWidget {
   const DesktopSearchDropdown({
     super.key,
@@ -76,7 +75,7 @@ class DesktopSearchDropdown extends StatefulWidget {
   /// The lookup to use. Null builds the real one ([defaultQuickSearch]).
   final DesktopQuickSearch? quickSearch;
 
-  /// Forces the dropdown on or off; null means "Windows only".
+  /// Forces the dropdown on or off; null means on.
   final bool? enabled;
 
   @override
@@ -134,7 +133,8 @@ class _DesktopSearchDropdownState extends State<DesktopSearchDropdown> {
 
   /// Whether the dropdown is active at all on this platform.
   bool get _active =>
-      (widget.enabled ?? defaultTargetPlatform == TargetPlatform.windows) &&
+      // Windows-only app: the platform default is always "on".
+      (widget.enabled ?? true) &&
       widget.controller != null &&
       widget.focusNode != null;
 

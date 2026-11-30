@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -10,8 +9,6 @@ import '../../core/desktop/source_timeout.dart'
     show isSourceTimeout, sourceFailureMessage;
 import '../../core/ui/app_toast.dart';
 import '../../core/di/injector.dart';
-import '../../core/mihon/mihon_extension_service.dart';
-import '../../core/mangayomi/mangayomi_cloudflare.dart';
 import '../../core/models/home_section.dart';
 import '../../core/models/media_item.dart';
 import '../../core/stremio/stremio_ref.dart';
@@ -145,9 +142,7 @@ class BrowseSourceScreen extends StatelessWidget {
           sourceAvailable: () => sl<SourceRepository>().hasSource(sourceId),
           inventoryChanges: sourceInventoryEvents(sourceId),
           // Windows: room for a request plus a verified-browser replay.
-          timeout: defaultTargetPlatform == TargetPlatform.windows
-              ? desktopCatalogueTimeout
-              : const Duration(seconds: 40))
+          timeout: desktopCatalogueTimeout)
           ..load(),
     child: _BrowseSourceView(sourceId: sourceId, title: title),
   );
@@ -256,8 +251,6 @@ class _BrowseSourceViewState extends State<_BrowseSourceView> {
     widget.sourceId,
   );
 
-  /// New desktop behaviour is Windows-only; phone keeps today's flow.
-  bool get _windows => defaultTargetPlatform == TargetPlatform.windows;
 
   /// Windows only: scroller of the search-results grid, so a first page
   /// that fits a large window can keep loading until it scrolls (search-2).
@@ -450,11 +443,8 @@ class _BrowseSourceViewState extends State<_BrowseSourceView> {
           title: section.title,
           items: section.items,
           onTap: (item) { if (current()) _openDetail(context, item); },
-          // search-5: right-click a poster for the info card (Windows only;
-          // phone keeps no long-press here, as before).
-          onLongPress: _windows
-              ? (item) { if (current()) _showInfo(item); }
-              : null,
+          // search-5: right-click a poster for the info card.
+          onLongPress: (item) { if (current()) _showInfo(item); },
           onLoadMore: section.more == null ? null : (page) =>
               loadCurrentSourcePage(isCurrent: current,
                 load: () => repository.browseMore(section.more!, page)),
@@ -488,48 +478,29 @@ class _BrowseSourceViewState extends State<_BrowseSourceView> {
       widget.sourceId,
     );
     if (target == null || target.isEmpty) return;
-    if (defaultTargetPlatform == TargetPlatform.windows) {
-      if (!mounted) return;
-      // Windows: one verifier for every ecosystem (mg: included) that
-      // reports a browser which failed to open instead of reloading straight
-      // back into the same Cloudflare error, so desktop CloudStream uses its
-      // own session.
-      final verified = await source_actions.verifySourceChallengeWithFeedback(
-        context,
-        widget.sourceId,
-        target,
-      );
-      if (!mounted || !verified) return;
-      // Continue should retry the exact failed operation without making the
-      // user leave verification and then press a second Retry button.
-      final cubit = context.read<BrowseSourceCubit>();
-      final state = cubit.state;
-      if (_controller.text.trim().isNotEmpty) {
-        await cubit.search(_controller.text);
-      } else if (state.searchFailed && state.query.isNotEmpty) {
-        await cubit.search(state.query);
-      } else if (state.filtersJson.isNotEmpty) {
-        await cubit.applyFilters(state.filtersJson);
-      } else {
-        await cubit.load();
-      }
-      return;
-    }
-    if (widget.sourceId.startsWith('mg:')) {
-      await MangayomiCloudflare.solve(target);
+    if (!mounted) return;
+    // Windows: one verifier for every ecosystem (mg: included) that
+    // reports a browser which failed to open instead of reloading straight
+    // back into the same Cloudflare error, so desktop CloudStream uses its
+    // own session.
+    final verified = await source_actions.verifySourceChallengeWithFeedback(
+      context,
+      widget.sourceId,
+      target,
+    );
+    if (!mounted || !verified) return;
+    // Continue should retry the exact failed operation without making the
+    // user leave verification and then press a second Retry button.
+    final cubit = context.read<BrowseSourceCubit>();
+    final state = cubit.state;
+    if (_controller.text.trim().isNotEmpty) {
+      await cubit.search(_controller.text);
+    } else if (state.searchFailed && state.query.isNotEmpty) {
+      await cubit.search(state.query);
+    } else if (state.filtersJson.isNotEmpty) {
+      await cubit.applyFilters(state.filtersJson);
     } else {
-      await MihonExtensionService.solveCloudflare(target);
-    }
-    if (widget.sourceId.startsWith('mg:') && mounted) {
-      final cubit = context.read<BrowseSourceCubit>();
-      final state = cubit.state;
-      if (state.searchFailed && state.query.isNotEmpty) {
-        await cubit.search(state.query);
-      } else if (state.searchFailed && state.filtersJson.isNotEmpty) {
-        await cubit.applyFilters(state.filtersJson);
-      } else {
-        await cubit.load();
-      }
+      await cubit.load();
     }
   }
 
@@ -841,7 +812,7 @@ class _BrowseSourceViewState extends State<_BrowseSourceView> {
                 // src-11 (Windows): a catalogue load that timed out says
                 // so; Retry stays the same.
                 final timedOut =
-                    _windows && state.failed && isSourceTimeout(state.loadError);
+                    state.failed && isSourceTimeout(state.loadError);
                 return EmptyState(
                   icon: blocked
                       ? Icons.shield_outlined
@@ -890,11 +861,8 @@ class _BrowseSourceViewState extends State<_BrowseSourceView> {
                       scoreBadge: items[j].score,
                       dubBadge: items[j].dubBadge,
                       onTap: () => _openDetail(context, items[j]),
-                      // search-5: PosterCard turns this into right-click on
-                      // Windows. Phone keeps no long-press action here.
-                      onLongPress: _windows
-                          ? () => _showInfo(items[j])
-                          : null,
+                      // search-5: PosterCard turns this into right-click.
+                      onLongPress: () => _showInfo(items[j]),
                     ),
                   );
                 },
@@ -919,91 +887,20 @@ class _BrowseSourceViewState extends State<_BrowseSourceView> {
       }
       // search-8 Option B (Windows): the same EmptyState error panel the
       // catalogue uses, with Retry / Solve Cloudflare, instead of bare text.
-      if (_windows) return _failurePanel(context, state, more: false);
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-            context.l10n.somethingWentWrong,
-            style: AppText.caption,
-            textAlign: TextAlign.center,
-          ),
-        ),
-      );
+      return _failurePanel(context, state, more: false);
     }
     final results = state.searchResults ?? const [];
-    if (results.isEmpty && _windows) {
+    if (results.isEmpty) {
       // search-11 (Windows): offer the same query across every source
       // instead of leaving "No titles" as a dead end.
       return _desktopNoResults(context, state);
     }
-    if (_windows) return _desktopResults(context, state, results);
-    if (results.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-            context.l10n.noTitlesInThisList,
-            style: AppText.caption,
-            textAlign: TextAlign.center,
-          ),
-        ),
-      );
-    }
-    final cubit = context.read<BrowseSourceCubit>();
-    return NotificationListener<ScrollNotification>(
-      // Keep paging as you scroll, the way the extensions' own browse does.
-      // Fires a screen early so the next page is usually there before you
-      // reach the bottom; the cubit ignores the call while one is in flight
-      // or once the source stops returning anything new.
-      onNotification: (n) {
-        if (n.metrics.pixels >=
-            n.metrics.maxScrollExtent - n.metrics.viewportDimension) {
-          cubit.loadMore();
-        }
-        return false;
-      },
-      child: GridView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        gridDelegate: posterGridDelegate(context),
-        // One trailing cell for the spinner while the next page is coming.
-        itemCount: results.length + (state.loadingMore ? 1 : 0),
-        itemBuilder: (_, i) {
-          if (i >= results.length) {
-            return Center(
-              child: SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: AppColors.accent,
-                ),
-              ),
-            );
-          }
-          final item = results[i];
-          return PosterCard(
-            title: item.title,
-            logoItem: item,
-            surface: CustomPosterSurface.collections,
-            imageUrl: item.cover,
-            wideImageUrl: item.banner,
-            genres: item.genres,
-            isAdult: item.isAdult,
-            headers: item.coverHeaders,
-            qualityBadge: item.quality,
-            scoreBadge: item.score,
-            dubBadge: item.dubBadge,
-            cellWidth: posterGridCellWidth(context),
-            onTap: () => _openDetail(context, item),
-          );
-        },
-      ),
-    );
+    // Windows only: the desktop results grid (the phone grid is gone).
+    return _desktopResults(context, state, results);
   }
 
   /// One search-result poster on Windows, with the right-click info card
-  /// (search-5). Same card fields as the phone grid above.
+  /// (search-5).
   Widget _desktopResultCard(BuildContext context, MediaItem item) => PosterCard(
     title: item.title,
     logoItem: item,
@@ -1131,7 +1028,7 @@ class _BrowseSourceViewState extends State<_BrowseSourceView> {
   }) {
     final blocked = CfSolveNeeded.sourceFlagged(widget.sourceId);
     // src-11 (Windows): a source that timed out says so, with the same Retry.
-    final timedOut = _windows && isSourceTimeout(state.searchError);
+    final timedOut = isSourceTimeout(state.searchError);
     return EmptyState(
       key: ValueKey(more ? 'browse-source-more-failed' : 'browse-source-failed'),
       icon: blocked
@@ -1139,12 +1036,10 @@ class _BrowseSourceViewState extends State<_BrowseSourceView> {
           : timedOut
           ? Icons.hourglass_disabled_rounded
           : Icons.cloud_off_rounded,
-      message: _windows
-          ? sourceFailureMessage(
-              state.searchError,
-              context.l10n.somethingWentWrong,
-            )
-          : context.l10n.somethingWentWrong,
+      message: sourceFailureMessage(
+        state.searchError,
+        context.l10n.somethingWentWrong,
+      ),
       actionLabel: blocked
           ? context.l10n.solveCloudflare
           : context.l10n.retry,

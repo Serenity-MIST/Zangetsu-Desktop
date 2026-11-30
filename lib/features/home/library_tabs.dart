@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -28,9 +27,8 @@ class LibraryTab {
   final bool Function(MyListEntry) test;
   final VoidCallback? onLongPress;
 
-  /// Windows (home-3): right-click on the tab, with the global pointer
-  /// position, so the owner can open a context menu at the cursor. Null means
-  /// the tab has no menu. Phone ignores it and keeps the long-press.
+  /// Right-click on the tab, with the global pointer position, so the owner
+  /// can open a context menu at the cursor. Null means the tab has no menu.
   final ValueChanged<Offset>? onContextMenu;
 }
 
@@ -186,10 +184,9 @@ class LibraryTabsState extends State<LibraryTabs>
       height: 42,
       child: GestureDetector(
         onLongPress: t.onLongPress,
-        // Windows only: right-click opens the tab's menu at the cursor.
-        onSecondaryTapUp:
-            defaultTargetPlatform == TargetPlatform.windows &&
-                t.onContextMenu != null
+        // Right-click opens the tab's menu at the cursor (the Windows-only
+        // platform check is gone: this app only runs on Windows).
+        onSecondaryTapUp: t.onContextMenu != null
             ? (details) => t.onContextMenu!(details.globalPosition)
             : null,
         child: Row(

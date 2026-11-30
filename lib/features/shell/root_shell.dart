@@ -33,7 +33,6 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../search/browse_sources_screen.dart';
 import '../home/home_catalogue_prefs.dart';
-import '../../core/app_mode.dart';
 import '../../core/di/injector.dart';
 import '../../core/playback/my_list.dart';
 import '../../core/playback/category_store.dart';
@@ -70,16 +69,13 @@ import '../settings/settings_screen.dart';
 import 'dock_icons.dart';
 import 'mode_bar.dart';
 import '../../core/ui/dock_visibility.dart';
-import 'root_shell_tv.dart';
 
-/// Main pages for [RootShellTv]'s navigation rail.
+/// The shell's main pages: Home, Search, My List and Settings.
 ///
-/// [searchFocusSignal] is bumped each time the Search rail item is
-/// (re)selected on TV so the embedded search screen can auto-focus its
-/// field.
+/// [searchFocusSignal] is bumped when Search should auto-focus its field.
 ///
-/// [searchFixedSourceId] pins the Search page to one source catalogue. TV
-/// leaves it null; the phone dock passes [dockSearchFixedSourceId].
+/// [searchFixedSourceId] pins the Search page to one source catalogue
+/// (see [dockSearchFixedSourceId]).
 List<Widget> buildShellPages(
   ValueNotifier<int>? searchFocusSignal, {
   bool homeIsActive = true,
@@ -384,7 +380,7 @@ class _RootShellState extends State<RootShell>
     _switch = CurvedAnimation(parent: _switchCtrl, curve: Curves.easeOutCubic);
     _navPrefs.addListener(_onTabsChanged);
     ZModePrefs.revision.addListener(_onZMode);
-    if (_windowsUi && !(sl.isRegistered<AppMode>() && sl<AppMode>().isTv)) {
+    if (_windowsUi) {
       // shell-7: app-wide shortcuts.
       DesktopWindow.setAppActions(_desktopAppActions());
       // Profile page buttons: Settings opens as a full page over the shell,
@@ -405,13 +401,12 @@ class _RootShellState extends State<RootShell>
   }
 
   void _onProfileChanged() {
-    if (!mounted || (sl.isRegistered<AppMode>() && sl<AppMode>().isTv)) return;
+    if (!mounted) return;
     setState(() {});
   }
 
   void _onProfileContextChanged() {
-    // RootShellTv owns these listeners when the TV shell is active.
-    if (!mounted || (sl.isRegistered<AppMode>() && sl<AppMode>().isTv)) return;
+    if (!mounted) return;
     final profileId = sl<ViewerProfileStore>().activeId;
     if (sl.isRegistered<HomeCubit>()) {
       unawaited(sl<HomeCubit>().reloadAfterProfileChange());
@@ -453,10 +448,6 @@ class _RootShellState extends State<RootShell>
   /// any tab that somehow stopped being visible.
   void _onZMode() {
     if (!mounted) return;
-    // TV returns [RootShellTv] from [build], but this State is still the
-    // parent. setState here rebuilds every tab (two 10-foot Homes + Search +
-    // Schedule) and freezes the UI for seconds even on a HomeCubit cache hit.
-    if (sl.isRegistered<AppMode>() && sl<AppMode>().isTv) return;
     setState(() {
       _modeBarOpen = false;
       final visible = _visibleTabs();
@@ -795,9 +786,6 @@ class _RootShellState extends State<RootShell>
   @override
   Widget build(BuildContext context) {
     final deferContent = ProfileShellScope.shouldDeferContent(context);
-    if (sl<AppMode>().isTv) {
-      return deferContent ? const SizedBox.expand() : const RootShellTv();
-    }
     if (deferContent) {
       return ColoredBox(color: AppColors.bg, child: const SizedBox.expand());
     }

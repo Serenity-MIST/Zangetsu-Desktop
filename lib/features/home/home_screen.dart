@@ -17,15 +17,12 @@ import '../../core/boot_network.dart';
 import '../../core/download/chapter_download_store.dart';
 import '../../core/download/download_manager.dart';
 
-import 'dart:io';
 
-import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
-import '../../core/app_mode.dart';
 import '../../core/di/injector.dart';
 import '../../core/stremio/stremio_poster_shape.dart';
 import '../../core/stremio/stremio_ref.dart';
@@ -33,7 +30,6 @@ import '../../core/metadata/streaming_service.dart';
 import '../../core/metadata/streaming_providers.dart';
 import '../../core/ui/streaming_prefs.dart';
 import '../../core/zmode/tmdb_catalogue.dart';
-import '../../core/platform/apple_tv.dart';
 import '../../core/mihon/mihon_extension_service.dart';
 import '../../core/mode/content_mode.dart';
 import '../../core/ui/nav_prefs.dart';
@@ -122,7 +118,6 @@ import '../../core/zmode/zmode_ids.dart';
 import 'streaming_services_row.dart';
 import 'cubit/home_cubit.dart';
 import 'cubit/home_rows_composer.dart';
-import 'home_screen_tv.dart';
 import 'search_screen.dart';
 import 'cubit/tracker_home_rows.dart' show releasedCount;
 import 'see_all_screen.dart';
@@ -186,7 +181,7 @@ abstract final class AppLaunchChecks {
   /// Starts the checks against [host] (its context shows the dialogs) unless
   /// they already started. Returns true when this call started them.
   static bool runOnce(State host) {
-    if (_started || isAppleTv) return false;
+    if (_started) return false;
     _started = true;
     final override = debugRunOverride;
     if (override != null) {
@@ -217,9 +212,9 @@ abstract final class AppLaunchChecks {
   static Future<void> _checkSourceUpdates(State host) async {
     final prefs = sl<PlaybackPrefs>();
     final autoUpdate = prefs.autoUpdateExtensions;
-    // The read-only notify path below is Android-only; keep that gate unless
-    // we're auto-updating (JS providers auto-update on any platform).
-    if (!autoUpdate && !Platform.isAndroid) return;
+    // Windows only runs the auto-update path (the read-only notify path was
+    // Android-only), so nothing to do when auto-update is off.
+    if (!autoUpdate) return;
     await Future<void>.delayed(const Duration(seconds: 4));
     if (!host.mounted) return;
 
@@ -455,7 +450,6 @@ class _HomeViewState extends State<_HomeView> {
   @override
   void initState() {
     super.initState();
-    _listenForWidgetResume();
     _sourceCatalogueSelection = HomeCataloguePrefs.sourceSelection;
     _sourceCatalogueSelection.addListener(_onSourceCatalogueSelectionChanged);
     HomeCataloguePrefs.revision.addListener(_onCatalogueRevision);
@@ -479,14 +473,8 @@ class _HomeViewState extends State<_HomeView> {
     ThemeController.revision.addListener(_onThemeRevision);
     // The splash usually pre-warms the rows; only fetch here if it didn't
     // (e.g. first run right after onboarding, or a source with no warm yet).
-    // tvOS: provider JS loads AFTER the splash (runDeferredAppleTvBootTasks).
-    // load() here races that step and wedges QuickJS on the first RootShell
-    // frame — looks stuck on the splash after a cloud restore (onboarded=true
-    // pushes Home immediately; fresh installs see Onboarding first and miss it).
-    if (!isAppleTv) {
-      final cubit = context.read<HomeCubit>();
-      if (cubit.state.sections == null && !cubit.state.loading) cubit.load();
-    }
+    final cubit = context.read<HomeCubit>();
+    if (cubit.state.sections == null && !cubit.state.loading) cubit.load();
     _maybeStartLaunchChecks();
   }
 
@@ -506,7 +494,7 @@ class _HomeViewState extends State<_HomeView> {
       AppLaunchChecks.runOnce(this);
       return;
     }
-    if (widget.deferStartupPrompts || _updateChecked || isAppleTv) return;
+    if (widget.deferStartupPrompts || _updateChecked) return;
     _updateChecked = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
@@ -564,7 +552,6 @@ class _HomeViewState extends State<_HomeView> {
 
   @override
   void dispose() {
-    _widgetLinkSub?.cancel();
     _sourceCatalogueModeSubscription?.cancel();
     _sourceCatalogueSelection.removeListener(
       _onSourceCatalogueSelectionChanged,
@@ -675,9 +662,9 @@ class _HomeViewState extends State<_HomeView> {
   Future<void> _checkSourceUpdates() async {
     final prefs = sl<PlaybackPrefs>();
     final autoUpdate = prefs.autoUpdateExtensions;
-    // The read-only notify path below is Android-only; keep that gate unless
-    // we're auto-updating (JS providers auto-update on any platform).
-    if (!autoUpdate && !Platform.isAndroid) return;
+    // Windows only runs the auto-update path (the read-only notify path was
+    // Android-only), so nothing to do when auto-update is off.
+    if (!autoUpdate) return;
     await Future<void>.delayed(const Duration(seconds: 4));
     if (!mounted) return;
 
@@ -1030,7 +1017,6 @@ class _HomeViewState extends State<_HomeView> {
     await Navigator.push(
       context,
       episodePlayerRoute(
-        nativeHandoff: _nativePlayerHandoff,
         builder: (_) => PlayerScreen(
           sourceId: item.sourceId,
           episodesResolver: () =>
@@ -1057,58 +1043,6 @@ class _HomeViewState extends State<_HomeView> {
     if (mounted) setState(() {});
   }
 
-  /// True when PlayerScreen will hand off to the native ExoPlayer activity.
-  /// The route must then paint nothing (like Detail's handoff) so the grey
-  /// loading skeleton never flashes before the Activity takes over. No seed
-  /// or override here, so the choice is exactly [PlaybackPrefs]'s package.
-  bool get _nativePlayerHandoff =>
-      Platform.isAndroid &&
-      sl<PlaybackPrefs>().externalPlayerPackage ==
-          PlaybackPrefs.androidPlayerId;
-
-  // The Continue Watching widget opens zangetsu://resume?s=<source>&id=<show>.
-  // Handled here because this is where Home's own resume lives, so a widget
-  // tap runs the very same path as tapping the card.
-  static bool _widgetInitialHandled = false;
-  static String? _lastWidgetLink;
-  static DateTime _lastWidgetAt = DateTime.fromMillisecondsSinceEpoch(0);
-  StreamSubscription<Uri>? _widgetLinkSub;
-
-  void _listenForWidgetResume() {
-    if (!Platform.isAndroid) return;
-    final links = AppLinks();
-    _widgetLinkSub = links.uriLinkStream.listen(_onWidgetLink, onError: (_) {});
-    // The launch link is remembered by the plugin and would be handed to every
-    // Home that gets rebuilt later (profile or mode switch), resuming again.
-    if (_widgetInitialHandled) return;
-    _widgetInitialHandled = true;
-    links
-        .getInitialLink()
-        .then((u) {
-          if (u != null) _onWidgetLink(u);
-        })
-        .catchError((_) {});
-  }
-
-  void _onWidgetLink(Uri uri) {
-    if (uri.scheme != 'zangetsu' || uri.host != 'resume' || !mounted) return;
-    // The launch link can arrive on both the stream and getInitialLink.
-    final now = DateTime.now();
-    if (_lastWidgetLink == '$uri' &&
-        now.difference(_lastWidgetAt) < const Duration(seconds: 3)) {
-      return;
-    }
-    _lastWidgetLink = '$uri';
-    _lastWidgetAt = now;
-    final source = uri.queryParameters['s'];
-    final show = uri.queryParameters['id'];
-    final entry = sl<WatchHistory>()
-        .all()
-        .where((e) => e.sourceId == source && e.showId == show)
-        .firstOrNull;
-    if (entry != null) unawaited(_resume(entry));
-  }
-
   /// Resume from Continue Watching. Navigates to the player INSTANTLY; the
   /// player resolves the episode list behind its own branded loader (no blocking
   /// pre-navigation spinner).
@@ -1132,7 +1066,6 @@ class _HomeViewState extends State<_HomeView> {
     await Navigator.push(
       context,
       episodePlayerRoute(
-        nativeHandoff: _nativePlayerHandoff,
         builder: (_) => PlayerScreen(
           sourceId: e.sourceId,
           episodesResolver: () => _repo.episodes(
@@ -2867,7 +2800,6 @@ class _HomeViewState extends State<_HomeView> {
 
   @override
   Widget build(BuildContext context) {
-    if (sl<AppMode>().isTv) return const HomeScreenTv();
     // Local Continue Watching/Reading stays visible signed out; cloud sync
     // still needs an account.
     final authState = context.watch<AuthCubit>().state;
@@ -2886,255 +2818,8 @@ class _HomeViewState extends State<_HomeView> {
         // immediately (skeletons), even if the new source's home is slow.
         context.read<HomeCubit>().load(reset: true);
       },
-      // Windows: the desktop Home layout; every other platform keeps this
-      // Scaffold unchanged.
-      child: _isDesktop
-          ? _buildNewDesktopHome()
-          : Scaffold(
-        backgroundColor: AppColors.bg,
-        // Extend content behind the status bar; the floating header handles
-        // its own SafeArea(bottom: false).
-        body: Stack(
-          children: [
-            // Adaptive colour: poster-tinted wash behind everything, only
-            // while the setting is on (Theme & colour → Adaptive colour).
-            if (ThemeController.adaptiveColour)
-              PosterTintLayer(notifier: _heroTint),
-            RefreshIndicator(
-              color: AppColors.accent,
-              onRefresh: () {
-                // Pull-to-refresh is the user saying "try again", so it also
-                // re-tests a session the startup check only assumed was dead
-                // (the "Reconnect to sync" banner). force: it must not sit out
-                // the cool-off when someone deliberately pulled.
-                if (sl.isRegistered<AuthCubit>()) {
-                  unawaited(sl<AuthCubit>().revalidateIfFlagged(force: true));
-                }
-                if (_sourceCatalogueSelected) {
-                  return _sourceCatalogueController.refresh();
-                }
-                return context.read<HomeCubit>().load();
-              },
-              child: BlocBuilder<HomeCubit, HomeState>(
-                builder: (context, state) {
-                  final sections = state.sections ?? const <HomeSection>[];
-                  // Which sections render as rows (the phone drops a
-                  // non-repeating first section so the hero isn't duplicated
-                  // right below itself) is decided by the cubit's merge now —
-                  // providerRowSections in home_rows_composer.dart, moved
-                  // verbatim from here. This build only branches on whether a
-                  // load finished at all.
-                  final showSkeletons = state.loading && sections.isEmpty;
-                  // The load finished but the source returned no rows — almost
-                  // always a dead/blocked site (or a search-only source). Show a
-                  // clear message instead of a blank screen.
-                  final loadedEmpty =
-                      !state.loading &&
-                      state.sections != null &&
-                      state.sections!.isEmpty;
-                  // Manga/novel with nothing installed: the mode-switch fallback
-                  // sets a matching source when one exists, so a reading mode
-                  // still on a non-matching (usually stale anime) active id means
-                  // nothing's installed for it — show the install guide and drop
-                  // the leaking anime rows/hero. Cheap DI-free prefix check, so
-                  // it's safe to run every build (unlike categorizedSources()).
-                  // Anime's own zero-source case (skipped setup) has no source to
-                  // load and flows through `loadedEmpty` → HomeLoadedEmptyView.
-                  // Z Mode manga/novel rows come from AniList, not an installed
-                  // `mihon:`/`lnr:` source, so the active-source prefix check
-                  // would wrongly call a fetch that just succeeded "no sources".
-                  final activeId = context.read<ActiveSourceCubit>().state;
-                  final noSourceForMode =
-                      _sourceCatalogueSelected || ZModePrefs.enabled
-                      ? false
-                      : switch (sl<ContentModeCubit>().state) {
-                          ContentMode.manga => !sourceIdMatchesContentMode(
-                            activeId,
-                            ContentMode.manga,
-                          ),
-                          ContentMode.novel => !sourceIdMatchesContentMode(
-                            activeId,
-                            ContentMode.novel,
-                          ),
-                          ContentMode.anime => false,
-                        };
-                  return CustomScrollView(
-                    slivers: [
-                      // ── Hero + floating header (first sliver) ─────────────────
-                      SliverToBoxAdapter(
-                        child: Builder(
-                          builder: (context) {
-                            final heroItems = _sourceCatalogueSelected
-                                ? _sourceCatalogueHeroItems
-                                : state.heroItems;
-                            final hasHero = heroItems.isNotEmpty;
-                            if (hasHero) _prewarmHeroMeta(heroItems);
-                            // No hero (loading / empty / no source): clear any
-                            // wash left over from the last poster.
-                            if (!hasHero || noSourceForMode) {
-                              _clearHeroTintSoon();
-                            }
-
-                            return HomeBannerHeader(
-                              bannerStyle: BannerStyle.current,
-                              hasHero: hasHero && !noSourceForMode,
-                              loading:
-                                  showSkeletons &&
-                                  !noSourceForMode &&
-                                  !_sourceCatalogueSelected,
-                              bannerBuilder: (bannerId) {
-                                final activeDockTab = widget.activeDockTab;
-                                if (activeDockTab == null) {
-                                  return _featuredBanner(
-                                    bannerId,
-                                    heroItems,
-                                    widget.isTabActive,
-                                  );
-                                }
-                                return ValueListenableBuilder<DockTab>(
-                                  valueListenable: activeDockTab,
-                                  builder: (_, tab, _) => _featuredBanner(
-                                    bannerId,
-                                    heroItems,
-                                    tab == DockTab.home,
-                                  ),
-                                );
-                              },
-                              headerBuilder: (edgeBanner) =>
-                                  _buildHeader(edgeBanner: edgeBanner),
-                            );
-                          },
-                        ),
-                      ),
-
-                      // ── Reconnect banner (session lapsed → sync is off) ───────
-                      if (needsReconnect)
-                        SliverToBoxAdapter(child: _reconnectBanner()),
-
-                      // ── The arrangement ─────────────────────────────────────
-                      // state.rows is the merged view of this load: the local
-                      // Continue row, the tracker rows the user enabled, and the
-                      // provider sections, in the saved order (Settings →
-                      // Interface → Appearance → Home rows). ContinueSection renders wherever
-                      // the layout puts it — the same widgets as before, just
-                      // arranged. Before the first merge lands (rows null), the
-                      // ContinueSection keeps its old spot above the skeletons
-                      // so the loading screen is exactly today's.
-                      if (state.rows case final rows?)
-                        if (_sourceCatalogueSelected)
-                          ..._sourceCatalogueHomeSlivers(rows)
-                        else
-                          ...homeRowsSlivers(
-                            rows,
-                            rowBuilder: _homeRowContent,
-                            continueBuilder: () =>
-                                _homeRowSliver(const LocalContinueHomeRow()),
-                          )
-                      else ...[
-                        ContinueSection(
-                          onResume: _resume,
-                          onLongPress: _showContinueInfo,
-                          onSeeAll: _openHistory,
-                          onResumeReading: _resumeReading,
-                          onLongPressReading: _showContinueReadingInfo,
-                          exitingIds: {
-                            ..._exitingWatch.keys,
-                            ..._exitingReading.keys,
-                          },
-                          ghostWatch: _exitingWatch.values.toList(),
-                          ghostReading: _exitingReading.values.toList(),
-                          hiddenIds: _goneContinue,
-                          pendingIds: _pendingContinue.keys.toSet(),
-                          onExited: _commitContinueExit,
-                        ),
-                        if (_sourceCatalogueSelected)
-                          _sourceCatalogueHomeSliver(),
-                      ],
-
-                      // ── Skeletons while the first load runs / empty states ───
-                      // The provider rows themselves are part of state.rows
-                      // above; this branch only owns the loading placeholders
-                      // and the "nothing came back" views.
-                      if (!_sourceCatalogueSelected &&
-                          showSkeletons &&
-                          !noSourceForMode)
-                        ...List.generate(
-                          3,
-                          (_) => const SliverToBoxAdapter(child: RowSkeleton()),
-                        )
-                      else if (!_sourceCatalogueSelected &&
-                          (noSourceForMode || loadedEmpty))
-                        SliverFillRemaining(
-                          hasScrollBody: false,
-                          child: HomeLoadedEmptyView(
-                            offline: state.offline,
-                            mode: sl<ContentModeCubit>().state,
-                            // Name whatever ACTUALLY answered: in Z Mode the
-                            // rows come from AniList/MAL/TMDB/Simkl, not the
-                            // active source, so blaming the source was simply
-                            // pointing at the wrong thing. The router hands
-                            // back the right name in either mode.
-                            sourceName: _repo.displayName(_repo.sourceId),
-                            // A metadata catalogue, not an installed source —
-                            // the "switch source at the top" advice does not
-                            // apply to it.
-                            isMetadataProvider:
-                                _repo.sourceId == ZmodeIds.sourceId,
-                            rateLimitedSeconds: state.rateLimitedSeconds,
-                            onRetry: () =>
-                                context.read<HomeCubit>().load(reset: true),
-                            // No-source guide points at the Providers hub (all
-                            // ecosystems); the source-returned-nothing case
-                            // (_SourceUnavailable) keeps its retry.
-                            onInstallSources: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                // src-3: desktop settings look on Windows
-                                // (pass-through elsewhere).
-                                builder: (_) => const DesktopProviderScope(
-                                  child: ProvidersHubScreen(),
-                                ),
-                              ),
-                            ),
-                            // Cloudflare-blocked source: solve, then reload after
-                            // the user closes the WebView.
-                            cloudflareUrl: state.cloudflareUrl,
-                            onSolveCloudflare: state.cloudflareUrl == null
-                                ? null
-                                : () async {
-                                    if (_repo.sourceId.startsWith('mg:')) {
-                                      await MangayomiCloudflare.solve(
-                                        state.cloudflareUrl!,
-                                      );
-                                    } else {
-                                      await MihonExtensionService.solveCloudflare(
-                                        state.cloudflareUrl!,
-                                      );
-                                    }
-                                    if (context.mounted) {
-                                      context.read<HomeCubit>().load(
-                                        reset: true,
-                                      );
-                                    }
-                                  },
-                          ),
-                        ),
-
-                      // ── Bottom padding ────────────────────────────────────────
-                      // Clear the floating dock, which overlays content (the
-                      // shell's extendBody reserves it no space of its own).
-                      SliverToBoxAdapter(
-                        child: SizedBox(
-                          height: MediaQuery.paddingOf(context).bottom,
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
+      // Windows: the desktop Home layout.
+      child: _buildNewDesktopHome(),
     );
   }
 }
@@ -3217,12 +2902,8 @@ class HomeSearchAction extends StatelessWidget {
 
 ButtonStyle _edgeHeaderButtonStyle() => IconButton.styleFrom(
   backgroundColor: Colors.black.withValues(alpha: 0.5),
-  // A hairline keeps the dark circle readable when the artwork behind it is
-  // pale, without turning the header into a row of outlined buttons.
-  // Windows keeps its plain dark circle.
-  side: Platform.isWindows
-      ? null
-      : BorderSide(color: Colors.white.withValues(alpha: 0.16)),
+  // Windows keeps its plain dark circle (no hairline border).
+  side: null,
   shape: const CircleBorder(),
 );
 

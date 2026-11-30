@@ -46,10 +46,6 @@ const _muted = Color(0xFFADB2BE);
 /// Home accent, read live from Theme & colour (never a fixed red).
 Color get _accent => AppColors.accent;
 
-/// True on the Windows desktop build. Every newer Home behaviour (cursor
-/// menus, shelf arrows, banner controls, shortcuts) is gated on it; it reads
-/// the target platform, not dart:io, so phone and tests keep today's Home.
-bool get _windows => defaultTargetPlatform == TargetPlatform.windows;
 
 /// How long each featured title stays in the banner before auto-advancing.
 const desktopHomeBannerInterval = Duration(seconds: 8);
@@ -502,10 +498,8 @@ class DesktopHomePage extends StatefulWidget {
 class _DesktopHomePageState extends State<DesktopHomePage>
     with WidgetsBindingObserver {
   /// Windows: wheel turns glide to their target instead of jumping a whole
-  /// notch at once. Other platforms keep the plain controller.
-  late final ScrollController _scroll = _windows
-      ? DesktopSmoothScrollController()
-      : ScrollController();
+  /// notch at once.
+  late final ScrollController _scroll = DesktopSmoothScrollController();
 
   /// Index of the featured title in the banner. Only the banner listens to
   /// it, so the auto-rotate no longer rebuilds every shelf on the page.
@@ -537,7 +531,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   bool _refreshing = false;
 
   /// Windows: builds the shelves further down while Home is quiet, and keeps
-  /// them built, so scrolling never has to build one. Null elsewhere.
+  /// them built, so scrolling never has to build one.
   DesktopHomeWarmup? _warmup;
 
   /// Windows, more than 8 GB: loads the next banner and the pictures one
@@ -569,29 +563,25 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   @override
   void initState() {
     super.initState();
-    if (_windows) {
-      _warmup = DesktopHomeWarmup(
-        initialExtent: desktopHomeCacheExtent,
-        mayRun: _mayWarm,
-        position: () => _scroll.hasClients ? _scroll.position : null,
-        cap: _warmCap,
-        logosWaiting: () => sl.isRegistered<TitleLogoService>()
-            ? sl<TitleLogoService>().posterLogosWaiting
-            : 0,
-        onFinished: _warmPictures,
-      );
-      DesktopFloatingPlayer.instance.addListener(_resumeWarmup);
-      _continueWarmup();
-    }
+    _warmup = DesktopHomeWarmup(
+      initialExtent: desktopHomeCacheExtent,
+      mayRun: _mayWarm,
+      position: () => _scroll.hasClients ? _scroll.position : null,
+      cap: _warmCap,
+      logosWaiting: () => sl.isRegistered<TitleLogoService>()
+          ? sl<TitleLogoService>().posterLogosWaiting
+          : 0,
+      onFinished: _warmPictures,
+    );
+    DesktopFloatingPlayer.instance.addListener(_resumeWarmup);
+    _continueWarmup();
     // R1: lost focus (a text field left, a tab switch) comes back here.
     DesktopFocusRepair.register(_pageFocus);
-    if (_windows) {
-      WidgetsBinding.instance.addObserver(this);
-      final state = WidgetsBinding.instance.lifecycleState;
-      _windowActive = state == null || state == AppLifecycleState.resumed;
-      _scheduleRotate();
-      _requestHeroBackdrops();
-    }
+    WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _windowActive = state == null || state == AppLifecycleState.resumed;
+    _scheduleRotate();
+    _requestHeroBackdrops();
   }
 
   @override
@@ -599,23 +589,19 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     super.didUpdateWidget(oldWidget);
     // A new featured list (reload, catalogue switch) restarts the clock, and
     // stops it when fewer than two titles remain.
-    if (_windows &&
-        (oldWidget.featured.length != widget.featured.length ||
-            oldWidget.offline != widget.offline)) {
+    if (oldWidget.featured.length != widget.featured.length ||
+        oldWidget.offline != widget.offline) {
       _scheduleRotate();
     }
-    if (_windows &&
-        (!identical(oldWidget.featured, widget.featured) ||
-            oldWidget.offline != widget.offline)) {
+    if (!identical(oldWidget.featured, widget.featured) ||
+        oldWidget.offline != widget.offline) {
       _requestHeroBackdrops();
     }
     // More (or different) rows may have arrived: build those ahead too.
-    if (_windows) {
-      _continueWarmup();
-      if (!identical(oldWidget.sections, widget.sections) ||
-          oldWidget.rows?.length != widget.rows?.length) {
-        _picturesDue = true;
-      }
+    _continueWarmup();
+    if (!identical(oldWidget.sections, widget.sections) ||
+        oldWidget.rows?.length != widget.rows?.length) {
+      _picturesDue = true;
     }
   }
 
@@ -824,7 +810,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   void _scheduleRotate({Duration after = desktopHomeBannerInterval}) {
     _rotate?.cancel();
     _rotate = null;
-    if (!_windows || widget.offline || widget.featured.length < 2) return;
+    if (widget.offline || widget.featured.length < 2) return;
     _rotate = Timer(after, _autoAdvance);
   }
 
@@ -991,7 +977,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       PlaybackPrefs.posterRevision,
     ]),
     builder: (context, _) =>
-        _windows ? _withShortcuts(_page(context)) : _page(context),
+        _withShortcuts(_page(context)),
   );
 
   /// Windows Home keys (home-9): F5 / Ctrl+R refresh, Home / End jump to the
@@ -1061,27 +1047,24 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           ),
         ),
         _windowsLayer(LayoutBuilder(builder: _content)),
-        if (_windows)
-          _RouteProbe(
-            onRoute: (route) {
-              _route = route;
-              // Covered or shown again: the idle work looks once more.
-              _continueWarmup();
-            },
-          ),
+        _RouteProbe(
+          onRoute: (route) {
+            _route = route;
+            // Covered or shown again: the idle work looks once more.
+            _continueWarmup();
+          },
+        ),
       ],
     );
   }
 
-  /// Windows: puts [child] in its own paint layer. Elsewhere it is returned
-  /// as is, so phone and tests keep the same tree.
-  Widget _windowsLayer(Widget child) =>
-      _windows ? RepaintBoundary(child: child) : child;
+  /// Windows: puts [child] in its own paint layer.
+  Widget _windowsLayer(Widget child) => RepaintBoundary(child: child);
 
   /// Windows: remembers when the page last scrolled, so the banner can hold
   /// still while the user scrolls. Never stops the notification.
   bool _noteScroll(ScrollNotification n) {
-    if (_windows && n is ScrollUpdateNotification) {
+    if (n is ScrollUpdateNotification) {
       _lastScrollAt = DateTime.now();
       _warmup?.noteScroll();
     }
@@ -1134,27 +1117,25 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     );
     var restart = false;
     final kept = <String, _KeptShelf>{};
-    if (_windows) {
-      final sizes = (
-        page: width,
-        pixelRatio: MediaQuery.devicePixelRatioOf(context),
-        shelf: desktopShelfGeometry(context, width - 32),
-      );
-      // Resizing the window lays out every built shelf at each step.
-      restart = _pictureSizes != null && _pictureSizes != sizes;
-      _pictureSizes = sizes;
-      final revisions = (
-        ThemeController.revision.value,
-        AppFontPrefs.revision.value,
-        PlaybackPrefs.posterRevision.value,
-      );
-      if (_keptRevisions != revisions) {
-        restart = restart || _keptRevisions != null;
-        _keptRevisions = revisions;
-        _keptShelves = {};
-      }
-      _requestShelfBackdrops(sizes.shelf.wide, revisions);
+    final sizes = (
+      page: width,
+      pixelRatio: MediaQuery.devicePixelRatioOf(context),
+      shelf: desktopShelfGeometry(context, width - 32),
+    );
+    // Resizing the window lays out every built shelf at each step.
+    restart = _pictureSizes != null && _pictureSizes != sizes;
+    _pictureSizes = sizes;
+    final revisions = (
+      ThemeController.revision.value,
+      AppFontPrefs.revision.value,
+      PlaybackPrefs.posterRevision.value,
+    );
+    if (_keptRevisions != revisions) {
+      restart = restart || _keptRevisions != null;
+      _keptRevisions = revisions;
+      _keptShelves = {};
     }
+    _requestShelfBackdrops(sizes.shelf.wide, revisions);
     final rows = <Widget>[];
     var shelfIndex = 0, newShelves = 0, customRows = 0;
     // How many rows with the same title came before, so those keep separate
@@ -1211,30 +1192,18 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           ifAbsent: () => 0,
         );
         name = 'poster|$nth|${section.title}';
-        if (_windows) {
-          final before = _keptShelves[name];
-          final shelf = before != null && before.takes(row, ranked: ranked)
-              ? before
-              : _KeptShelf(
-                  this,
-                  row,
-                  ranked: ranked,
-                  storageId: _shelfId('poster', '$nth|${section.title}'),
-                );
-          if (!identical(shelf, before)) newShelves++;
-          kept[name] = shelf;
-          child = shelf.widget;
-        } else {
-          child = _RankedPosterShelf(
-            section: section,
-            onAll: row.onAll ?? () => widget.onSection(section),
-            onOpen: row.onOpen ?? widget.onOpen,
-            onMenu: row.onMenu ?? widget.onMenu,
-            tagsFor: row.tagsFor,
-            progressFor: row.progressFor,
-            ranked: ranked,
-          );
-        }
+        final before = _keptShelves[name];
+        final shelf = before != null && before.takes(row, ranked: ranked)
+            ? before
+            : _KeptShelf(
+                this,
+                row,
+                ranked: ranked,
+                storageId: _shelfId('poster', '$nth|${section.title}'),
+              );
+        if (!identical(shelf, before)) newShelves++;
+        kept[name] = shelf;
+        child = shelf.widget;
       }
       if (child == null) continue;
       if (rows.isNotEmpty) {
@@ -1242,14 +1211,12 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       }
       rows.add(_row(name, child));
     }
-    if (_windows) {
-      // Several shelves with other titles at once (a refreshed catalogue), or
-      // none left (offline): never build the whole page in one frame, neither
-      // now nor when the shelves come back.
-      if (kept.isEmpty || newShelves > _maxNewShelves) restart = true;
-      _keptShelves = kept;
-      if (restart) _restartWarmup();
-    }
+    // Several shelves with other titles at once (a refreshed catalogue), or
+    // none left (offline): never build the whole page in one frame, neither
+    // now nor when the shelves come back.
+    if (kept.isEmpty || newShelves > _maxNewShelves) restart = true;
+    _keptShelves = kept;
+    if (restart) _restartWarmup();
     // Made here, outside the build-ahead builder below, so growing the
     // build-ahead hands Flutter the very same rows and rebuilds none of them.
     final slivers = <Widget>[
@@ -1346,8 +1313,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       // this far before they scroll into view, so the pictures are decoded
       // before they appear instead of landing mid-scroll. It starts at 900
       // pixels and grows to the whole page while Home is quiet, after which
-      // no shelf is thrown away or built again. Elsewhere Flutter's default
-      // stays. (The newer scrollCacheExtent form does not build with the
+      // no shelf is thrown away or built again. (The newer scrollCacheExtent
+      // form does not build with the
       // test compiler here, so this uses the same older setting as My List.)
       // ignore: deprecated_member_use
       cacheExtent: extent,
@@ -1374,11 +1341,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   }
 
   /// Windows: names a row of the page, so that a row arriving, leaving or
-  /// moving keeps every other row (and all its cards) as it is. Elsewhere the
-  /// row is returned as is.
-  Widget _row(String name, Widget child) => _windows
-      ? KeyedSubtree(key: ValueKey('desktop-home-row|$name'), child: child)
-      : child;
+  /// moving keeps every other row (and all its cards) as it is.
+  Widget _row(String name, Widget child) =>
+      KeyedSubtree(key: ValueKey('desktop-home-row|$name'), child: child);
 
   /// Windows: how many shelves may be new (or changed) in one rebuild before
   /// only the ones near the screen are built at once.
@@ -1386,8 +1351,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
 
   /// Windows: the name a shelf's sideways position is remembered under. The
   /// page's own key carries the mode and catalogue, so those never share.
-  String? _shelfId(String kind, String name) =>
-      _windows ? '${widget.key}|$kind|$name' : null;
+  String? _shelfId(String kind, String name) => '${widget.key}|$kind|$name';
 
   /// The featured banner for [hero] with its controls. Built from the
   /// featured-index listener only, so changing title leaves the shelves alone.
@@ -1404,7 +1368,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             item: hero,
             // Windows: the widest picture for the banner, its own or the same
             // show's from catalogue data already held; null means only the
-            // portrait cover exists. Elsewhere the banner field as before.
+            // portrait cover exists.
             wideArt: _heroWideArt(hero),
             meta: widget.meta(hero),
             height: scaled ? 520 : ((width - 32) * .226).clamp(280, 350),
@@ -1417,16 +1381,14 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                 : null,
             // Windows only (home-5): Previous, position dots and
             // the header Refresh (home-4's Home part).
-            onPrevious: _windows && widget.featured.length > 1
+            onPrevious: widget.featured.length > 1
                 ? () =>
                       _showFeature(_featuredIndex - 1 + widget.featured.length)
                 : null,
             index: _featuredIndex % widget.featured.length,
             count: widget.featured.length,
-            onSelect: _windows && widget.featured.length > 1
-                ? _showFeature
-                : null,
-            onRefresh: _windows ? () => unawaited(_refresh()) : null,
+            onSelect: widget.featured.length > 1 ? _showFeature : null,
+            onRefresh: () => unawaited(_refresh()),
             refreshing: _refreshing || widget.loading,
           ),
         ),
@@ -1441,7 +1403,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   /// picture other than the one loaded ahead. Only a wide picture is kept: a
   /// title still on its cover looks again on the next build.
   String? _heroWideArt(MediaItem hero) {
-    if (!_windows) return hero.banner;
     final key = _heroPinKey(hero);
     final pinned = _heroArtPins[key];
     if (pinned != null) return pinned;
@@ -1472,7 +1433,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   /// first one first, so most are known before they come round in the
   /// banner.
   void _requestHeroBackdrops() {
-    if (!_windows || widget.offline) return;
+    if (widget.offline) return;
     final service = desktopTmdbPictures();
     if (service == null) return;
     // The newest ask is looked up first.
@@ -1487,7 +1448,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   /// Windows banner input (home-5): hover and focus pause auto-rotate, and
   /// Left / Right step through the featured titles while focus is inside it.
   Widget _bannerControls(Widget banner) {
-    if (!_windows) return banner;
     final many = widget.featured.length > 1;
     return MouseRegion(
       onEnter: (_) => _holdBanner(hovered: true),
@@ -1690,7 +1650,7 @@ desktopHeroArtwork(
 }) {
   // Windows, no wide picture at all: the cover stands whole on the right
   // (see _CinematicHero).
-  if (wideArt == null && _windows && item.cover != null) {
+  if (wideArt == null && item.cover != null) {
     return (
       url: item.cover,
       headers: item.coverHeaders,
@@ -1803,7 +1763,7 @@ class _CinematicHero extends StatelessWidget {
       builder: (context, bounds) => Stack(
         fit: StackFit.expand,
         children: [
-          if (wideArt == null && _windows && item.cover != null)
+          if (wideArt == null && item.cover != null)
             // Windows, no wide picture at all: stretching the small portrait
             // cover across the whole panel made it look blurry and zoomed
             // in. The cover is shown whole on the right instead, over a soft
@@ -2083,7 +2043,7 @@ class _ResumeShelf extends StatelessWidget {
               // Windows: the row always comes to rest on whole cards, so its
               // right end never shows a half card running up to the "New
               // from your list" panel beside it.
-              snapToCards: _windows,
+              snapToCards: true,
               builder: (index) {
                 final entry = items[index];
                 return DesktopMediaSurface(
@@ -2101,24 +2061,12 @@ class _ResumeShelf extends StatelessWidget {
                           children: [
                             // Windows: the wide picture first (episode
                             // still, then the show's backdrop, see
-                            // [_ResumeArt]); elsewhere the entry's own
-                            // picture as before.
-                            if (_windows)
-                              _ResumeArt(
-                                entry: entry,
-                                known: known,
-                                width: width,
-                              )
-                            else
-                              DesktopMediaArtwork(
-                                url: entry.image,
-                                headers: entry.headers,
-                                width: width,
-                                // Landscape card: TMDB art uses the
-                                // wide-image sizes (TMDB serves them for
-                                // posters too).
-                                backdrop: true,
-                              ),
+                            // [_ResumeArt]).
+                            _ResumeArt(
+                              entry: entry,
+                              known: known,
+                              width: width,
+                            ),
                             if (entry.remaining != null)
                               Positioned(
                                 top: 6,
@@ -2361,9 +2309,8 @@ class _LibraryReleasePanel extends StatelessWidget {
   final VoidCallback onAll;
   @override
   Widget build(BuildContext context) {
-    // Windows shows up to five rows plus a "+N more" count (home-7); the
-    // other platforms keep the original three.
-    final limit = _windows ? desktopHomeReleaseRows : 3;
+    // Windows shows up to five rows plus a "+N more" count (home-7).
+    const limit = desktopHomeReleaseRows;
     final more = items.length - limit;
     return Padding(
       padding: const EdgeInsets.only(left: 12),
@@ -2385,7 +2332,7 @@ class _LibraryReleasePanel extends StatelessWidget {
               child: _releaseRow(item),
             ),
           // Windows: how many more releases See all would show.
-          if (_windows && more > 0)
+          if (more > 0)
             InkWell(
               key: const ValueKey('desktop-home-releases-more'),
               onTap: onAll,
@@ -2408,7 +2355,7 @@ class _LibraryReleasePanel extends StatelessWidget {
   Widget _releaseRow(DesktopHomeRelease item) {
     Widget row = InkWell(
       onTap: item.open,
-      onSecondaryTap: _windows ? item.menu : null,
+      onSecondaryTap: item.menu,
       borderRadius: BorderRadius.circular(8),
       child: Row(
         children: [
@@ -2453,8 +2400,6 @@ class _LibraryReleasePanel extends StatelessWidget {
         ],
       ),
     );
-    // Phone keeps the plain row.
-    if (!_windows) return row;
     // Windows: Enter opens and the Menu key / Shift+F10 opens the row menu
     // while the row has keyboard focus (home-7 / home-9).
     row = DesktopCardKeys(onOpen: item.open, onMenu: item.menu, child: row);
@@ -2523,7 +2468,7 @@ class _RankedPosterShelf extends StatelessWidget {
               );
               // Windows landscape cards still on the portrait poster take
               // their TMDB backdrop as soon as it is found.
-              if (!_windows || !geometry.wide) return card(context);
+              if (!geometry.wide) return card(context);
               return DesktopBackdropWatch(
                 item: item,
                 headers: item.coverHeaders,
@@ -2701,11 +2646,9 @@ class _DownloadsShelf extends StatelessWidget {
   final VoidCallback? onAll;
 
   /// "See all" target. Windows always goes somewhere (home-12 B): the
-  /// page's own handler, else the Downloads page pushed directly. Other
-  /// platforms keep the original behaviour.
+  /// page's own handler, else the Downloads page pushed directly.
   VoidCallback _seeAll(BuildContext context) {
     if (onAll != null) return onAll!;
-    if (!_windows) return () {};
     return () => Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => const DownloadsScreen()));
@@ -2790,9 +2733,7 @@ class _HorizontalShelf extends StatefulWidget {
 /// Disposes the shelf controller independently from the vertical Home scroller.
 class _HorizontalShelfState extends State<_HorizontalShelf> {
   /// Windows: Shift+wheel glides the shelf sideways like the page scrolls.
-  final _scroll = _windows
-      ? DesktopSmoothScrollController()
-      : ScrollController();
+  final _scroll = DesktopSmoothScrollController();
 
   /// Waits a moment after the last scroll before settling on a card edge, so
   /// a wheel glide or drag is never fought while it is still moving.
@@ -2866,7 +2807,7 @@ class _HorizontalShelfState extends State<_HorizontalShelf> {
   Widget build(BuildContext context) {
     final storageId = widget.storageId;
     final list = ListView.separated(
-      key: _windows && storageId != null
+      key: storageId != null
           ? PageStorageKey<String>('desktop-home-shelf:$storageId')
           : null,
       controller: _scroll,
@@ -2896,14 +2837,12 @@ class _HorizontalShelfState extends State<_HorizontalShelf> {
           },
         ),
         // Windows (home-2): hover arrows at both ends page the shelf, each
-        // hidden at its end of the row. Pass-through elsewhere.
-        child: _windows
-            ? DesktopRowScroller(
-                controller: _scroll,
-                stride: widget.snapToCards ? _stride : null,
-                child: row,
-              )
-            : row,
+        // hidden at its end of the row.
+        child: DesktopRowScroller(
+          controller: _scroll,
+          stride: widget.snapToCards ? _stride : null,
+          child: row,
+        ),
       ),
     );
   }
@@ -3251,16 +3190,13 @@ class _HomeFeedback extends StatelessWidget {
 ///
 /// Windows (home-1 A): a compact context menu right where the user clicked,
 /// with the same actions. A keyboard-opened card menu (Menu key / Shift+F10)
-/// opens at the card's centre instead. Other platforms keep the centred
-/// dialog. [title] only heads that dialog; context menus carry no title.
+/// opens at the card's centre instead. [title] is unused: context menus
+/// carry no title (it headed the old centred dialog of other platforms).
 Future<void> showDesktopHomeMenu(
   BuildContext context, {
   required String title,
   required List<({String label, String icon, VoidCallback run})> actions,
 }) {
-  if (!_windows) {
-    return _showHomeMenuDialog(context, title: title, actions: actions);
-  }
   // Read synchronously: the keyboard origin is only set during this call.
   // Otherwise the most recent click (left or right) places the menu, so a
   // menu opened from a left-click link never jumps to an old right-click.
@@ -3298,68 +3234,6 @@ IconData? desktopHomeMenuIcon(String name) => switch (name) {
   'arrow-right' || 'chevron-right' => Icons.arrow_forward_rounded,
   _ => null,
 };
-
-/// The original centred dialog menu, kept for non-Windows platforms.
-Future<void> _showHomeMenuDialog(
-  BuildContext context, {
-  required String title,
-  required List<({String label, String icon, VoidCallback run})> actions,
-}) => showDialog<void>(
-  context: context,
-  builder: (dialogContext) => Dialog(
-    backgroundColor: const Color(0xFF151A20),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-      side: const BorderSide(color: Color(0xFF353C46)),
-    ),
-    child: ConstrainedBox(
-      constraints: BoxConstraints(
-        maxWidth: 420,
-        maxHeight: MediaQuery.sizeOf(context).height * .8,
-      ),
-      child: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(10),
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              for (final action in actions)
-                TextButton(
-                  onPressed: () {
-                    Navigator.of(dialogContext).pop();
-                    action.run();
-                  },
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.all(14),
-                  ),
-                  child: Row(
-                    children: [
-                      DesktopHomeIcon(action.icon, color: _muted),
-                      const SizedBox(width: 14),
-                      Expanded(child: Text(action.label)),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  ),
-);
 
 /// Secondary routes stay reachable without restoring the old oversized cards.
 class DesktopHomeUtilities extends StatelessWidget {

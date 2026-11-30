@@ -1,9 +1,6 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -19,11 +16,11 @@ import '../home/desktop_continue_store.dart' show readEntryMarkedRead;
 import '../../core/aniyomi/aniyomi_image_provider.dart';
 import '../../core/di/injector.dart';
 import '../../core/models/episode.dart';
-import '../../core/models/media_detail.dart';
+
 import '../../core/models/media_item.dart';
 import '../../core/models/provider_info.dart';
 import '../../core/playback/my_list.dart';
-import '../../core/playback/playback_prefs.dart';
+
 import '../../core/playback/resume_store.dart';
 import '../../core/playback/watch_history.dart';
 import '../../core/reading/read_history.dart';
@@ -33,7 +30,7 @@ import '../../core/theme/app_text.dart';
 import '../../l10n/l10n.dart';
 import '../../core/ui/app_dialog.dart';
 import '../../core/ui/list_status_sheet.dart';
-import '../../core/ui/media_info_sheet.dart';
+
 import '../detail/detail_screen.dart';
 import '../home/home_screen.dart' show readerFor;
 import '../player/episode_player_route.dart';
@@ -159,14 +156,6 @@ class _HistoryScreenState extends State<HistoryScreen>
     sourceId: e.sourceId,
   );
 
-  Future<MediaDetail?> _detailOf(String url, String sourceId) async {
-    try {
-      return await _repo.detail(url, sourceId: sourceId);
-    } catch (_) {
-      return null;
-    }
-  }
-
   void _openDetail(MediaItem item) {
     Navigator.push(
       context,
@@ -174,45 +163,8 @@ class _HistoryScreenState extends State<HistoryScreen>
     ).then((_) => _reloadAnime());
   }
 
-  /// Long-press info sheet — mirrors the Home Continue Watching card
-  /// (Resume, progress, add-to-list, open detail, remove).
-  void _showInfo(HistoryEntry e) {
-    final stub = _stub(e);
-    final pct = (e.progress * 100).round();
-    showMediaInfoSheet(
-      context,
-      title: e.showTitle,
-      cover: e.cover,
-      headers: e.coverHeaders,
-      detail: _detailOf(e.showUrl, e.sourceId),
-      inMyList: _myList.contains(stub),
-      playLabel: context.l10n.resume,
-      progress: e.progress,
-      progressLabel: e.episodeNumber != null
-          ? context.l10n.episodeWatchedPct(e.episodeNumber!.toInt(), pct)
-          : context.l10n.percentWatched(pct),
-      onPlay: () => _resume(e),
-      onOpenDetail: () => _openDetail(stub),
-      onToggleMyList: () async {
-        await showListStatusSheet(
-          context,
-          item: stub,
-          onChanged: () {
-            if (mounted) setState(() {});
-          },
-        );
-        return _myList.contains(stub);
-      },
-      onRemoveFromContinue: () async {
-        await _watch.remove(e.sourceId, e.showId);
-        _reloadAnime();
-      },
-    );
-  }
-
   Future<void> _resume(HistoryEntry e) async {
-    // Windows: a downloaded episode resumes from the saved file (works
-    // offline). Other platforms always return false here.
+    // A downloaded episode resumes from the saved file (works offline).
     final local = await resumeFromDownload(
       context,
       e,
@@ -224,11 +176,9 @@ class _HistoryScreenState extends State<HistoryScreen>
     if (!local) {
       await Navigator.push(
         context,
+        // Windows always plays in-app, so the route never hands off to a
+        // native (Android) player.
         episodePlayerRoute(
-          nativeHandoff:
-              Platform.isAndroid &&
-              sl<PlaybackPrefs>().externalPlayerPackage ==
-                  PlaybackPrefs.androidPlayerId,
           builder: (_) => PlayerScreen(
             sourceId: e.sourceId,
             episodesResolver: () => _repo.episodes(
@@ -263,16 +213,14 @@ class _HistoryScreenState extends State<HistoryScreen>
     _reloadAnime();
     // Windows (track-9): one click on X used to lose the resume point for
     // good. Undo puts the exact entry back (episode + position).
-    if (_isWindows) {
-      showUndoToast(
-        context,
-        message: context.l10n.removedFromHistory(e.showTitle),
-        onUndo: () => unawaited(() async {
-          await _watch.restore(e);
-          if (mounted) _reloadAnime();
-        }()),
-      );
-    }
+    showUndoToast(
+      context,
+      message: context.l10n.removedFromHistory(e.showTitle),
+      onUndo: () => unawaited(() async {
+        await _watch.restore(e);
+        if (mounted) _reloadAnime();
+      }()),
+    );
   }
 
   /// Windows (track-10 C): marks the history row's episode as fully watched
@@ -348,16 +296,14 @@ class _HistoryScreenState extends State<HistoryScreen>
     if (!mounted) return;
     _reloadReading();
     // Windows (track-9): Undo puts the entry (chapter + position) back.
-    if (_isWindows) {
-      showUndoToast(
-        context,
-        message: context.l10n.removedFromHistory(e.title),
-        onUndo: () => unawaited(() async {
-          await _read.save(e, flush: true);
-          if (mounted) _reloadReading();
-        }()),
-      );
-    }
+    showUndoToast(
+      context,
+      message: context.l10n.removedFromHistory(e.title),
+      onUndo: () => unawaited(() async {
+        await _read.save(e, flush: true);
+        if (mounted) _reloadReading();
+      }()),
+    );
   }
 
   /// Windows (track-10 C): marks the row's chapter as read.
@@ -392,47 +338,6 @@ class _HistoryScreenState extends State<HistoryScreen>
     ).then((_) => _reloadReading());
   }
 
-  /// Long-press info sheet for a manga/novel row — the reading twin of
-  /// [_showInfo] (cover hero, synopsis, Resume, My List, Details, Remove).
-  void _showReadInfo(ReadEntry e) {
-    final stub = _readStub(e);
-    final hasProgress = e.total > 0;
-    final progress = hasProgress ? (e.pos / e.total).clamp(0.0, 1.0) : 0.0;
-    final l10n = context.l10n;
-    final chap = e.chapterNumber != null
-        ? l10n.chapterLabel(e.chapterNumber!.toInt())
-        : null;
-    final pctLabel = hasProgress
-        ? l10n.percentRead((progress * 100).round())
-        : null;
-    showMediaInfoSheet(
-      context,
-      title: e.title,
-      cover: e.cover,
-      typeLabel: e.type == ProviderType.manga ? l10n.modeManga : l10n.modeNovel,
-      detail: _detailOf(e.showId, e.sourceId),
-      inMyList: _myList.contains(stub),
-      playLabel: l10n.resume,
-      progress: hasProgress ? progress : null,
-      progressLabel: [?chap, ?pctLabel].join('  ·  '),
-      onPlay: () => _resumeRead(e),
-      onOpenDetail: () => _openReadDetail(stub),
-      onToggleMyList: () async {
-        await showListStatusSheet(
-          context,
-          item: stub,
-          onChanged: () {
-            if (mounted) setState(() {});
-          },
-        );
-        return _myList.contains(stub);
-      },
-      onRemoveFromContinue: () async {
-        await _read.remove(e.sourceId, e.showId);
-        _reloadReading();
-      },
-    );
-  }
 
   // ── Clear-all (acts on the active tab only) ───────────────────────────────
 
@@ -469,10 +374,7 @@ class _HistoryScreenState extends State<HistoryScreen>
     }
   }
 
-  // ── Windows: desktop context menu instead of the phone info sheet ─────────
-
-  /// Windows build: right-click/More menu and desktop header styling.
-  bool get _isWindows => defaultTargetPlatform == TargetPlatform.windows;
+  // ── Windows: desktop context menu ─────────────────────────────────────────
 
   /// Windows: the shared graphite context menu at [position] (global) with
   /// the phone info sheet's actions — resume, details, My List (track-10 C),
@@ -634,12 +536,12 @@ class _HistoryScreenState extends State<HistoryScreen>
     ),
   );
 
-  /// The tab strip, shared by the phone and desktop headers.
-  /// [desktop] packs the tabs to the start at their content width.
-  TabBar _tabBar({bool desktop = false}) => TabBar(
+  /// The desktop header's tab strip: the tabs are packed to the start at
+  /// their content width.
+  TabBar _tabBar() => TabBar(
     controller: _tab,
-    isScrollable: desktop,
-    tabAlignment: desktop ? TabAlignment.start : null,
+    isScrollable: true,
+    tabAlignment: TabAlignment.start,
     // Drop the default full-width hairline under the bar — that's the
     // "divider" that read badly; the sliding underline is the indicator.
     dividerColor: Colors.transparent,
@@ -678,7 +580,8 @@ class _HistoryScreenState extends State<HistoryScreen>
   /// Clear-all action for the active tab, shared by both headers.
   List<Widget> _actions() => [
     // Windows (track-10 A): filter the tab on screen by title.
-    if (_isWindows) ...[Center(child: _searchBox()), const SizedBox(width: 4)],
+    Center(child: _searchBox()),
+    const SizedBox(width: 4),
     if (_activeNotEmpty)
       IconButton(
         key: const ValueKey('history-clear-all'),
@@ -686,22 +589,19 @@ class _HistoryScreenState extends State<HistoryScreen>
         icon: const Icon(Icons.delete_sweep_outlined),
         onPressed: _clearActiveTab,
       ),
-    if (_isWindows) const SizedBox(width: 12),
+    const SizedBox(width: 12),
   ];
-
-  /// Whether the graphite desktop header shows its rounded back button.
-  /// A pushed History (Settings, Home, profile fallback) asks for it with
-  /// [HistoryScreen.showBack]. On Windows the in-frame shell page (Profile
-  /// page button / Ctrl+H) passes `showBack: false` but still needs a way
-  /// out, so Windows always shows it: there `maybePop()` reaches RootShell's
-  /// PopScope, whose Back handler closes the frame page and returns to the
-  /// page underneath (the same thing Esc does).
-  bool get _desktopBack => widget.showBack || _isWindows;
 
   /// Windows History header, used at every entry point (Settings, Profile
   /// page, Ctrl+H, Home): the same graphite bar every other desktop settings
   /// page uses (rounded back button, 23px title, 0xFF101114), with the
   /// compact Streaming/Manga/Novel tabs centred underneath it.
+  ///
+  /// The rounded back button always shows, whatever [HistoryScreen.showBack]
+  /// says: the in-frame shell page (Profile page button / Ctrl+H) passes
+  /// `showBack: false` but still needs a way out, and there `maybePop()`
+  /// reaches RootShell's PopScope, whose Back handler closes the frame page
+  /// and returns to the page underneath (the same thing Esc does).
   PreferredSizeWidget _desktopAppBar() => AppBar(
     key: const ValueKey('history-desktop-header'),
     backgroundColor: DesktopChrome.frame, // set-9: themed frame
@@ -709,23 +609,21 @@ class _HistoryScreenState extends State<HistoryScreen>
     elevation: 0,
     scrolledUnderElevation: 0,
     automaticallyImplyLeading: false,
-    titleSpacing: _desktopBack ? 10 : 24,
-    leading: _desktopBack
-        ? Padding(
-            padding: const EdgeInsets.all(6),
-            child: IconButton(
-              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-              onPressed: () => Navigator.of(context).maybePop(),
-              style: IconButton.styleFrom(
-                backgroundColor: const Color(0xFF24252D),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              icon: const Icon(Icons.arrow_back_rounded, size: 20),
-            ),
-          )
-        : null,
+    titleSpacing: 10,
+    leading: Padding(
+      padding: const EdgeInsets.all(6),
+      child: IconButton(
+        tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+        onPressed: () => Navigator.of(context).maybePop(),
+        style: IconButton.styleFrom(
+          backgroundColor: const Color(0xFF24252D),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+        icon: const Icon(Icons.arrow_back_rounded, size: 20),
+      ),
+    ),
     title: Text(
       context.l10n.history,
       maxLines: 1,
@@ -742,19 +640,10 @@ class _HistoryScreenState extends State<HistoryScreen>
         // Windows: the compact Streaming / Manga / Novel group sits in the
         // horizontal centre of the page (user request). It keeps its content
         // width (the scrollable TabBar shrink-wraps inside the Align), so the
-        // tabs are centred, not stretched across the window. Other desktop
-        // hosts of this header keep the original left-aligned placement.
-        alignment: _isWindows
-            ? Alignment.center
-            : AlignmentDirectional.centerStart,
-        // Left-aligned, content-width tabs read as desktop navigation rather
-        // than three phone tabs stretched across a wide window. The start
-        // inset only applies to that left-aligned case; centred tabs get
-        // none so the group stays exactly in the middle.
-        child: Padding(
-          padding: EdgeInsetsDirectional.only(start: _isWindows ? 0 : 12),
-          child: _tabBar(desktop: true),
-        ),
+        // tabs are centred, not stretched across the window, with no start
+        // inset so the group stays exactly in the middle.
+        alignment: Alignment.center,
+        child: _tabBar(),
       ),
     ),
   );
@@ -764,22 +653,10 @@ class _HistoryScreenState extends State<HistoryScreen>
     // Every Windows entry point (Settings, Profile page, Ctrl+H, Home) uses
     // the same graphite header with centred compact tabs as the
     // Settings-hosted History, so History looks the same wherever it opens.
-    // The settings scope still selects it too; phone keeps its own AppBar.
-    final desktop = _isWindows || DesktopSettingsScope.contains(context);
-    // Windows: the row actions open a desktop context menu, not the sheet.
-    final windows = _isWindows;
+    // The row actions open a desktop context menu.
     final scaffold = Scaffold(
-      backgroundColor: desktop ? DesktopChrome.frame : AppColors.bg, // set-9
-      appBar: desktop
-          ? _desktopAppBar()
-          : AppBar(
-              automaticallyImplyLeading: widget.showBack,
-              backgroundColor: AppColors.bg,
-              surfaceTintColor: Colors.transparent,
-              title: Text(context.l10n.history),
-              actions: _actions(),
-              bottom: _tabBar(),
-            ),
+      backgroundColor: DesktopChrome.frame, // set-9
+      appBar: _desktopAppBar(),
       body: TabBarView(
         controller: _tab,
         children: [
@@ -792,9 +669,8 @@ class _HistoryScreenState extends State<HistoryScreen>
             row: (e) => _HistoryRow(
               entry: e,
               onTap: () => _resume(e),
-              onLongPress: () => _showInfo(e),
               onRemove: () => _remove(e),
-              onMenu: windows ? (at) => _animeMenu(e, at) : null,
+              onMenu: (at) => _animeMenu(e, at),
             ),
             empty: _EmptyState(
               icon: Icons.history_rounded,
@@ -811,9 +687,8 @@ class _HistoryScreenState extends State<HistoryScreen>
             row: (e) => _ReadRow(
               entry: e,
               onTap: () => _resumeRead(e),
-              onLongPress: () => _showReadInfo(e),
               onRemove: () => _removeRead(e),
-              onMenu: windows ? (at) => _readMenu(e, at) : null,
+              onMenu: (at) => _readMenu(e, at),
             ),
             empty: _EmptyState(
               icon: Icons.auto_stories_outlined,
@@ -830,9 +705,8 @@ class _HistoryScreenState extends State<HistoryScreen>
             row: (e) => _ReadRow(
               entry: e,
               onTap: () => _resumeRead(e),
-              onLongPress: () => _showReadInfo(e),
               onRemove: () => _removeRead(e),
-              onMenu: windows ? (at) => _readMenu(e, at) : null,
+              onMenu: (at) => _readMenu(e, at),
             ),
             empty: _EmptyState(
               icon: Icons.menu_book_outlined,
@@ -843,7 +717,6 @@ class _HistoryScreenState extends State<HistoryScreen>
         ],
       ),
     );
-    if (!windows) return scaffold;
     // Windows (track-10 A): Ctrl+F (lists.search) jumps into the search box.
     // The page focus node receives keys before any row has been clicked.
     final bindings = DesktopShortcuts.bindings({'lists.search': _focusSearch});
@@ -990,18 +863,16 @@ class _HistoryRow extends StatelessWidget {
   const _HistoryRow({
     required this.entry,
     required this.onTap,
-    required this.onLongPress,
     required this.onRemove,
-    this.onMenu,
+    required this.onMenu,
   });
 
   final HistoryEntry entry;
   final VoidCallback onTap;
-  final VoidCallback onLongPress;
   final VoidCallback onRemove;
 
-  /// Windows only: opens the desktop context menu at a global position.
-  final ValueChanged<Offset>? onMenu;
+  /// Opens the desktop context menu at a global position.
+  final ValueChanged<Offset> onMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -1021,7 +892,6 @@ class _HistoryRow extends StatelessWidget {
       headers: e.coverHeaders,
       progress: e.progress,
       onTap: onTap,
-      onLongPress: onLongPress,
       onRemove: onRemove,
       onMenu: onMenu,
     );
@@ -1032,18 +902,16 @@ class _ReadRow extends StatelessWidget {
   const _ReadRow({
     required this.entry,
     required this.onTap,
-    required this.onLongPress,
     required this.onRemove,
-    this.onMenu,
+    required this.onMenu,
   });
 
   final ReadEntry entry;
   final VoidCallback onTap;
-  final VoidCallback onLongPress;
   final VoidCallback onRemove;
 
-  /// Windows only: opens the desktop context menu at a global position.
-  final ValueChanged<Offset>? onMenu;
+  /// Opens the desktop context menu at a global position.
+  final ValueChanged<Offset> onMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -1066,7 +934,6 @@ class _ReadRow extends StatelessWidget {
       headers: null,
       progress: progress,
       onTap: onTap,
-      onLongPress: onLongPress,
       onRemove: onRemove,
       onMenu: onMenu,
     );
@@ -1084,8 +951,7 @@ class _RowShell extends StatelessWidget {
     required this.progress,
     required this.onTap,
     required this.onRemove,
-    this.onLongPress,
-    this.onMenu,
+    required this.onMenu,
   });
 
   final String title;
@@ -1095,11 +961,9 @@ class _RowShell extends StatelessWidget {
   final double progress;
   final VoidCallback onTap;
   final VoidCallback onRemove;
-  final VoidCallback? onLongPress;
 
-  /// Windows: desktop context menu (right-click, long-press, More button)
-  /// replacing the phone info sheet. Null keeps the phone behaviour.
-  final ValueChanged<Offset>? onMenu;
+  /// Windows: desktop context menu (right-click, long-press, More button).
+  final ValueChanged<Offset> onMenu;
 
   /// Global centre of [context]'s box, where a keyboard/long-press menu opens.
   static Offset _centerOf(BuildContext context) {
@@ -1113,10 +977,8 @@ class _RowShell extends StatelessWidget {
     final menu = onMenu;
     return InkWell(
       onTap: onTap,
-      onLongPress: menu == null ? onLongPress : () => menu(_centerOf(context)),
-      onSecondaryTapUp: menu == null
-          ? null
-          : (details) => menu(details.globalPosition),
+      onLongPress: () => menu(_centerOf(context)),
+      onSecondaryTapUp: (details) => menu(details.globalPosition),
       splashColor: AppColors.accent.withValues(alpha: 0.08),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
@@ -1151,19 +1013,18 @@ class _RowShell extends StatelessWidget {
               ),
             ),
             // Windows: a visible way into the row menu for mouse users.
-            if (menu != null)
-              Builder(
-                builder: (buttonContext) => IconButton(
-                  key: const ValueKey('history-row-more'),
-                  tooltip: context.l10n.more,
-                  icon: const Icon(
-                    Icons.more_horiz_rounded,
-                    color: AppColors.textTertiary,
-                    size: 20,
-                  ),
-                  onPressed: () => menu(_centerOf(buttonContext)),
+            Builder(
+              builder: (buttonContext) => IconButton(
+                key: const ValueKey('history-row-more'),
+                tooltip: context.l10n.more,
+                icon: const Icon(
+                  Icons.more_horiz_rounded,
+                  color: AppColors.textTertiary,
+                  size: 20,
                 ),
+                onPressed: () => menu(_centerOf(buttonContext)),
               ),
+            ),
             IconButton(
               tooltip: context.l10n.remove,
               icon: const Icon(

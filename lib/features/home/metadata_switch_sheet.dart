@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../../core/di/injector.dart';
@@ -106,8 +105,7 @@ Future<HomeCatalogueSelection?> showMetadataSwitchSheet(
       ),
   ];
 
-  // The choices themselves, shared by the phone sheet and the Windows dialog
-  // so both always offer exactly the same options.
+  // The choices themselves, built with the dialog's context.
   List<Widget> choices(BuildContext sheet) => [
     if (animeFirst) ...[
       ...animeSection(sheet),
@@ -179,10 +177,9 @@ Future<HomeCatalogueSelection?> showMetadataSwitchSheet(
     ),
   ];
 
-  // Windows: a centred, bounded dialog in the desktop settings style, with a
-  // title and close button instead of a drag handle. Phone keeps the sheet.
-  final picked = defaultTargetPlatform == TargetPlatform.windows
-      ? await showDialog<Object>(
+  // A centred, bounded dialog in the desktop settings style, with a
+  // title and close button instead of a drag handle.
+  final picked = await showDialog<Object>(
           context: context,
           builder: (dialog) => Dialog(
             key: const ValueKey('metadata-switch-dialog'),
@@ -239,48 +236,6 @@ Future<HomeCatalogueSelection?> showMetadataSwitchSheet(
               ),
             ),
           ),
-        )
-      : await showModalBottomSheet<Object>(
-          context: context,
-          backgroundColor: AppColors.surface,
-          // Both sections in one sheet clear the default half-height cap;
-          // without this the Column below overflows on phones (and with the
-          // MAL warning).
-          isScrollControlled: true,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-          ),
-          builder: (sheet) {
-            final maxHeight = MediaQuery.sizeOf(sheet).height * 0.9;
-            return SafeArea(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: maxHeight),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const SizedBox(height: 10),
-                      Center(
-                        child: Container(
-                          width: 38,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: AppColors.textTertiary.withValues(
-                              alpha: 0.5,
-                            ),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                      ),
-                      ...choices(sheet),
-                      const SizedBox(height: 10),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
         );
 
   if (picked == null) return null;

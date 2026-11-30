@@ -1,11 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../../core/app_mode.dart';
-import '../../core/di/injector.dart';
 import '../../core/metadata/streaming_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
-import '../../core/tv/tv_focusable.dart';
 import 'streaming_logo_tint.dart';
 
 /// One service card.
@@ -52,8 +49,6 @@ class _StreamingServiceCardState extends State<StreamingServiceCard> {
   /// later is the flash that made loading look cheap.
   bool _ready = false;
 
-  bool get _isTv => sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
-
   @override
   void initState() {
     super.initState();
@@ -89,26 +84,6 @@ class _StreamingServiceCardState extends State<StreamingServiceCard> {
       curve: Curves.easeOut,
       child: _card(highlighted: false),
     );
-    if (_isTv) {
-      // TV still needs a highlight — it is the only thing saying where the
-      // D-pad is. TvFocusable owns it.
-      return TvFocusable(
-        key: ValueKey('tv-service-rail-${widget.service.id}'),
-        autofocus: widget.autofocus,
-        variant: TvFocusVariant.float,
-        scale: 1.06,
-        borderRadius: 18,
-        semanticLabel: widget.service.name,
-        onTap: widget.onTap,
-        onLongPress: widget.onLongPress,
-        builder: (focused) => AnimatedOpacity(
-          opacity: _ready ? 1 : 0,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
-          child: _card(highlighted: focused),
-        ),
-      );
-    }
     return Semantics(
       label: widget.service.name,
       button: true,

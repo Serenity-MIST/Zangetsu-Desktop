@@ -5,7 +5,6 @@ import 'package:dio/dio.dart';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 
 import 'package:flutter/services.dart';
 
@@ -177,8 +176,6 @@ class _GenresScreenState extends State<GenresScreen> {
   /// Genres in on-screen order, for Shift ranges and Ctrl+A.
   List<String> _ordered = const [];
 
-  bool get _windows => defaultTargetPlatform == TargetPlatform.windows;
-
   void _selectionChanged() {
     if (mounted) setState(() {});
   }
@@ -304,8 +301,7 @@ class _GenresScreenState extends State<GenresScreen> {
     final genres = GenreCatalog.genresFor(kind, adult: _adultAllowed);
     final art = {..._artByGenre(kind), kAdultGenre: ?_adultArt};
     _ordered = genres;
-    final windows = _windows;
-    final selectedCount = windows ? _selectedGenres.length : 0;
+    final selectedCount = _selectedGenres.length;
     final scaffold = Scaffold(
       backgroundColor: AppColors.bg,
       appBar: AppBar(
@@ -324,34 +320,26 @@ class _GenresScreenState extends State<GenresScreen> {
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
         itemCount: genres.length,
         // Genres stay short, readable tiles instead of two enormous banners.
-        gridDelegate: defaultTargetPlatform == TargetPlatform.windows
-            ? const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 300,
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 2.9,
-              )
-            : const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 2.9,
-              ),
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 300,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 2.9,
+        ),
         itemBuilder: (_, i) {
           final g = genres[i];
           return _GenreTile(
             genre: g,
             kind: kind,
             art: art[g],
-            selected: windows && _selection.isSelected(g),
-            onSelectClick: windows ? _onSelectClick : null,
+            selected: _selection.isSelected(g),
+            onSelectClick: _onSelectClick,
           );
         },
       ),
     );
     // Windows keys for the selection: Esc clears it (before Esc goes back),
-    // Ctrl+A picks every genre, Enter browses the picked ones. Off Windows
-    // this returns the scaffold untouched.
+    // Ctrl+A picks every genre, Enter browses the picked ones.
     return DesktopSelectionShortcuts<String>(
       selection: _selection,
       orderedKeys: () => _ordered,
@@ -440,7 +428,7 @@ class _GenreTile extends StatelessWidget {
   final bool selected;
 
   /// Windows multi-select: called for a Ctrl/Shift-click instead of opening.
-  /// Null (phone/TV) keeps the single-genre tap exactly as before.
+  /// Null keeps a plain single-genre tap.
   final void Function(String genre, {required bool ctrl, required bool shift})?
   onSelectClick;
 
@@ -456,8 +444,7 @@ class _GenreTile extends StatelessWidget {
     // search-10 (Windows): Ctrl/Shift-click adds this genre to the selection
     // bar instead of opening it. A plain click still opens one genre.
     final onSelectClick = this.onSelectClick;
-    if (onSelectClick != null &&
-        defaultTargetPlatform == TargetPlatform.windows) {
+    if (onSelectClick != null) {
       final keyboard = HardwareKeyboard.instance;
       final ctrl = keyboard.isControlPressed || keyboard.isMetaPressed;
       final shift = keyboard.isShiftPressed;

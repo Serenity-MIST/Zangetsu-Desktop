@@ -48,15 +48,12 @@ class ContentModeCubit extends Cubit<ContentMode> {
     return sl<SourceRepository>().loadedSources.any((s) => s.id == id);
   }
 
-  /// True on the Windows desktop build, which keeps its own mode-switch rules.
-  static bool get _isWindows => defaultTargetPlatform == TargetPlatform.windows;
 
   /// Cheap ID-only mode check; Mangayomi's key encodes its declared type.
-  /// On Windows, JS sources also consult the provider registry's declared
+  /// JS sources also consult the provider registry's declared
   /// type so a JS manga/novel source lands in its reading mode.
   static bool _sourceInMode(String id, ContentMode m) {
-    if (_isWindows &&
-        sl.isRegistered<ProviderRegistry>() &&
+    if (sl.isRegistered<ProviderRegistry>() &&
         id.startsWith('js:')) {
       final type = sl<ProviderRegistry>().typeOf(id);
       if (type != null) {
@@ -107,10 +104,9 @@ class ContentModeCubit extends Cubit<ContentMode> {
     // under the OUTGOING mode's key instead of what was really active there.
     final outgoingMode = state;
     final outgoingSource = _active.state;
-    // Windows restores the source before notifying mode listeners; other
-    // platforms update the UI first. Persistence below is fire-and-forget.
-    final windows = _isWindows;
-    if (!windows) emit(m);
+    // The source is restored before mode listeners are notified, so the UI
+    // never sees the new mode with the old mode's source. Persistence below
+    // is fire-and-forget.
 
     // Restore the incoming mode's remembered source — but only if it's still
     // loaded. A stale/uninstalled id would otherwise leave Home silently
@@ -120,7 +116,7 @@ class ContentModeCubit extends Cubit<ContentMode> {
     if (remembered != null &&
         remembered.isNotEmpty &&
         _sourceStillLoaded(remembered) &&
-        (!windows || _windowsRememberedFits(remembered, m))) {
+        _windowsRememberedFits(remembered, m)) {
       _active.setSource(remembered);
     } else {
       // No valid remembered source for this mode — don't strand a reading mode
@@ -128,7 +124,7 @@ class ContentModeCubit extends Cubit<ContentMode> {
       _fallBackToModeSource(m);
     }
 
-    if (windows) emit(m);
+    emit(m);
 
     // Fire-and-forget; Hive serializes writes so ordering is preserved (same
     // rationale as ActiveSourceCubit.setSource). Each write catches its own

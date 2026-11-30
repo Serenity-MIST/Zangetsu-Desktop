@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../../core/lnreader/lnreader_extension_service.dart';
@@ -119,11 +118,9 @@ class BrowseSourcesList extends StatelessWidget {
       // notifying a manager. Observe metadata only: redrawing must not load
       // plugin JS. Startup opens both boxes before the shell; lightweight
       // hosts may omit them.
-      if (defaultTargetPlatform == TargetPlatform.windows &&
-          Hive.isBoxOpen(ProviderRegistry.boxName))
+      if (Hive.isBoxOpen(ProviderRegistry.boxName))
         Hive.box<Map>(ProviderRegistry.boxName).listenable(),
-      if (defaultTargetPlatform == TargetPlatform.windows &&
-          Hive.isBoxOpen(LnReaderExtensionService.boxName))
+      if (Hive.isBoxOpen(LnReaderExtensionService.boxName))
         Hive.box<Map>(LnReaderExtensionService.boxName).listenable(),
       if (sl.isRegistered<MangayomiManager>()) sl<MangayomiManager>(),
       // The language prefs too. Turning a language back on changes which
@@ -516,20 +513,10 @@ class _SourceListViewState extends State<_SourceListView> {
       children: [
         // search-6 Option B (Windows): a real pin button (shown on hover, or
         // always while pinned) instead of the display-only pin icon.
-        if (defaultTargetPlatform == TargetPlatform.windows)
-          _HoverPinButton(
-            pinned: widget.pinnedSet.contains(s.id),
-            onToggle: () => PinnedSources.toggle(s.id),
-          )
-        else if (widget.pinnedSet.contains(s.id))
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: 6),
-            child: Icon(
-              Icons.push_pin,
-              size: 15,
-              color: AppColors.textTertiary,
-            ),
-          ),
+        _HoverPinButton(
+          pinned: widget.pinnedSet.contains(s.id),
+          onToggle: () => PinnedSources.toggle(s.id),
+        ),
         Icon(Icons.chevron_right_rounded, color: AppColors.textTertiary),
       ],
     ),
@@ -630,7 +617,6 @@ class _RowHoverState extends State<_RowHover> {
 
   @override
   Widget build(BuildContext context) {
-    if (defaultTargetPlatform != TargetPlatform.windows) return widget.child;
     return MouseRegion(
       onEnter: (_) => _set(true),
       onExit: (_) => _set(false),

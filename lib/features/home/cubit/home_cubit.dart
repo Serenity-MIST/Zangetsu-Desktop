@@ -1,13 +1,11 @@
 import 'dart:async';
 
 import 'package:equatable/equatable.dart';
-import 'package:flutter/foundation.dart'
-    show debugPrint, ValueNotifier, defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/foundation.dart' show debugPrint, ValueNotifier;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
 
 import '../../../core/anilist/anilist_network_policy.dart';
-import '../../../core/app_mode.dart';
 import '../../../core/di/injector.dart';
 import '../../../core/error/exceptions.dart';
 import '../../../core/error/network_failure.dart';
@@ -17,7 +15,6 @@ import '../../../core/models/home_section.dart';
 import '../../../core/models/media_item.dart';
 import '../../../core/mode/content_mode.dart';
 import '../../../core/mode/content_mode_cubit.dart';
-import '../../../core/platform/apple_tv.dart';
 import '../../../core/repository/catalogue_repository.dart';
 import '../../../core/tracker/tracker.dart';
 import '../../../core/tracker/tracker_hub.dart';
@@ -268,26 +265,15 @@ class HomeCubit extends Cubit<HomeState> {
       }
     }
 
-    if (isAppleTv && !_repo.hasSource(sourceId)) {
-      if (isClosed || gen != _gen) return;
-      emit(const HomeState(sections: [], loading: false, rows: []));
-      return;
-    }
-
     List<HomeSection> sections;
     String? cloudflareUrl;
     var offline = false;
     int? limitedSeconds;
     try {
       final homeFuture = _repo.home();
-      // Windows is bounded too: on a dead network an unbounded fetch left
-      // skeleton rows spinning for as long as the slowest request took to give
-      // up. Phone and Android TV keep the upstream unbounded wait.
-      sections = isAppleTv
-          ? await homeFuture.timeout(const Duration(seconds: 20))
-          : defaultTargetPlatform == TargetPlatform.windows
-          ? await homeFuture.timeout(const Duration(seconds: 25))
-          : await homeFuture;
+      // Bounded: on a dead network an unbounded fetch left skeleton rows
+      // spinning for as long as the slowest request took to give up.
+      sections = await homeFuture.timeout(const Duration(seconds: 25));
     } on TimeoutException catch (_) {
       debugPrint('[home] load timed out · source=$sourceId');
       sections = const <HomeSection>[];
@@ -331,11 +317,8 @@ class HomeCubit extends Cubit<HomeState> {
     // the page was showing, or else the last good load saved on disk, instead of
     // replacing them with an empty "offline" screen. Not when a Cloudflare
     // challenge needs solving: that prompt takes priority over old rows.
-    // Windows only: phone and TV keep showing the empty or offline state.
     var keptOldRows = false;
-    if (defaultTargetPlatform == TargetPlatform.windows &&
-        sections.isEmpty &&
-        cloudflareUrl == null) {
+    if (sections.isEmpty && cloudflareUrl == null) {
       final held = state.sections;
       final keep = (held != null && held.isNotEmpty)
           ? held
@@ -437,8 +420,8 @@ class HomeCubit extends Cubit<HomeState> {
     List<TrackerListItem>? library,
     Tracker? tracker,
   ) {
-    final isTv = _sl.isRegistered<AppMode>() ? _sl<AppMode>().isTv : false;
-    final rowSections = providerRowSections(sections, isTv: isTv);
+    // Windows is never in TV mode.
+    final rowSections = providerRowSections(sections, isTv: false);
     final withTrackerRows = kind != null;
     final layoutKey = _layoutKey;
     final withRail = streamingRailForLayout(layoutKey);
@@ -599,17 +582,12 @@ class HomeCubit extends Cubit<HomeState> {
     final kind = ZModePrefs.streamKind;
     final cached = _cachedRowsForStreamKind(kind);
     if (cached != null) {
-      // Phone Home reads state.sections. TV keeps both catalogues mounted and
-      // swaps on ZModePrefs.revision — emitting there would rebuild the
-      // 10-foot hero and every poster, and freeze for seconds.
-      final tv = sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
-      if (!tv) {
-        emit(state.copyWith(sections: cached, loading: false));
-        // Same reason as applyMetadataCacheIfEmpty: swapping sections without
-        // re-merging leaves state.rows describing the previous set, and the
-        // arrangement's own rows vanish.
-        relayout();
-      }
+      // Home reads state.sections.
+      emit(state.copyWith(sections: cached, loading: false));
+      // Same reason as applyMetadataCacheIfEmpty: swapping sections without
+      // re-merging leaves state.rows describing the previous set, and the
+      // arrangement's own rows vanish.
+      relayout();
       return;
     }
     return load(reset: true);

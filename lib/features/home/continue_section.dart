@@ -22,8 +22,7 @@ import '../../core/ui/placement_slide.dart';
 String watchGhostKey(HistoryEntry e) => '${e.sourceId}::${e.showId}';
 String readGhostKey(ReadEntry e) => '${e.sourceId}::${e.showId}';
 
-/// The entries a Continue row draws. Phone, TV and iOS draw all of [entries]
-/// (cards being removed crumble away, see [DisintegratingPoster]).
+/// The entries a Continue row draws.
 ///
 /// Windows removes a Continue card the way it did before the merge: at once,
 /// with no dissolve. Cards in [exitingIds] are left out and [onExited] is
@@ -36,11 +35,7 @@ List<T> continueRowShown<T>(
   required Set<String> exitingIds,
   required void Function(String key)? onExited,
 }) {
-  if (defaultTargetPlatform != TargetPlatform.windows ||
-      exitingIds.isEmpty ||
-      onExited == null) {
-    return entries;
-  }
+  if (exitingIds.isEmpty || onExited == null) return entries;
   final gone = [
     for (final e in entries)
       if (exitingIds.contains(keyOf(e))) keyOf(e),

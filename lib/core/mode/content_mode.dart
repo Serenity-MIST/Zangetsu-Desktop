@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:zangetsu_source_bridge/zangetsu_source_bridge.dart';
 
@@ -10,8 +9,7 @@ import '../models/provider_info.dart';
 enum ContentMode { anime, manga, novel }
 
 /// Matches stable extension identities to the selected reading/streaming mode.
-/// On Windows, malformed Mangayomi keys fail closed instead of falling into
-/// legacy video.
+/// Malformed Mangayomi keys fail closed instead of falling into legacy video.
 bool sourceIdMatchesContentMode(String sourceId, ContentMode mode) {
   final mangayomiType = mangayomiContentTypeOf(sourceId);
   if (mangayomiType != null) {
@@ -21,10 +19,7 @@ bool sourceIdMatchesContentMode(String sourceId, ContentMode mode) {
       ContentMode.novel => mangayomiType == MangayomiContentType.novel,
     };
   }
-  if (defaultTargetPlatform == TargetPlatform.windows &&
-      sourceId.startsWith('mg:')) {
-    return false;
-  }
+  if (sourceId.startsWith('mg:')) return false;
   return switch (mode) {
     ContentMode.anime =>
       !sourceId.startsWith('mihon:') && !sourceId.startsWith('lnr:'),

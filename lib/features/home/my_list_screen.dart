@@ -3,7 +3,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
+import '../../core/ui/placement_slide.dart';
 import '../../core/zmode/zmode_prefs.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -15,14 +15,12 @@ import '../../core/desktop/desktop_sheet.dart';
 import '../../core/desktop/desktop_shortcuts.dart';
 import '../../core/ui/category_picker_sheet.dart';
 import '../../core/zmode/metadata_provider_prefs.dart';
-import '../../core/app_mode.dart';
 import '../../core/di/injector.dart';
 import '../../core/mode/content_mode.dart';
 import '../../core/mode/content_mode_cubit.dart';
 import '../../core/models/media_item.dart';
 import '../../core/anilist/anilist_service.dart';
 import '../../core/playback/category_store.dart';
-import '../../core/playback/playback_prefs.dart';
 import '../../l10n/ui_strings.dart';
 import '../../core/ui/reveal_item.dart';
 import '../../core/ui/global_messenger.dart';
@@ -43,12 +41,8 @@ import '../../core/tracker/tracker_switch_prefs.dart';
 import 'tracker_switch_popup.dart';
 import '../../core/ui/buttons.dart';
 import '../../core/ui/list_status_sheet.dart';
-import '../../core/ui/placement_slide.dart';
-import 'animated_library_grid.dart';
-import '../../core/ui/disintegrating_poster.dart';
 import '../../core/ui/poster_card.dart';
 import '../../core/poster_source/custom_poster_prefs.dart';
-import '../../core/ui/series_stacked_cover.dart';
 import '../../core/models/provider_info.dart';
 import '../../core/ui/states.dart';
 import '../../core/ui/tracker_entry_sheet.dart';
@@ -57,18 +51,11 @@ import '../auth/auth_cubit.dart';
 import '../auth/auth_screens.dart';
 import '../detail/detail_screen.dart';
 import 'cubit/my_list_cubit.dart';
-import 'series_screen.dart';
 import 'cubit/tracker_list_cubit.dart';
 import 'arrange_tabs_screen.dart';
 import 'library_filter.dart';
 import 'library_tabs.dart';
-import 'my_list_screen_tv.dart';
 import 'search_screen.dart';
-
-/// How much smaller a grouped-series card renders than a normal poster, so
-/// the fanned side peeks have margin to show inside the cell instead of
-/// overflowing it and getting clipped by the grid.
-const double _stackedCoverScale = 0.85;
 
 /// My List — one library the user browses by source (their own saved list plus
 /// each connected tracker) via a segmented control, and by status via tabs.
@@ -187,12 +174,8 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
   /// answers for one kind already.
   ContentMode _localKind = sl<ContentModeCubit>().state;
 
-  /// Enables desktop list preferences only on Windows.
-  bool get _desktop => defaultTargetPlatform == TargetPlatform.windows;
-
   /// Whether this list should follow the dock rather than its local filter.
   bool get _followDock =>
-      _desktop &&
       sl.isRegistered<NavPrefs>() &&
       sl<NavPrefs>().myListStyle == 'new';
 
@@ -212,7 +195,7 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
 
   /// Keys (plain `sourceId::id`) of own-list posters currently crumbling.
   /// The entry stays in the cubit state while it animates and is only
-  /// removed from the store in [_commitExiting] — same shape as Nuvio's
+  /// removed from the store once its dissolve ends — same shape as Nuvio's
   /// exiting-retention, so the ash plays in place instead of the grid
   /// snapping shut under the closing sheet.
   final _exiting = <String>{};
@@ -231,51 +214,6 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
   /// stable string, not the store's profile-scoped key (which would also
   /// drag the service locator into every cell build).
   String _entryKey(MyListEntry e) => '${e.item.sourceId}::${e.item.id}';
-
-  /// Long-press → Remove now plays the Thanos dissolve on the poster, then
-  /// commits the exact removal the sheet used to do immediately.
-  Future<void> _animatedRemove(
-    MyListEntry entry,
-    Future<void> Function() commit,
-  ) async {
-    final key = _entryKey(entry);
-    if (_exiting.contains(key)) {
-      await commit();
-      return;
-    }
-    _exiting.add(key);
-    _pendingCommits[key] = commit;
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _commitExiting(String key) async {
-    // Belt-and-braces against double commits (the store write also syncs to
-    // the tracker over the network): without a pending commit this key
-    // already went through.
-    final commit = _pendingCommits[key];
-    if (commit == null) return;
-    _exiting.remove(key);
-    // Hide the slot NOW — the neighbours glide shut while the store (and
-    // the tracker's network refresh) catch up.
-    _gone.add(key);
-    safeRebuild(this);
-    try {
-      await commit();
-    } catch (e) {
-      // Remote (tracker) removes can fail offline — the entry never left the
-      // store, so it slides back in and the user gets told instead of
-      // watching it vanish and reappear.
-      _gone.remove(key);
-      _pendingCommits.remove(key);
-      if (!mounted) return;
-      safeRebuild(this);
-      showGlobalSnack(context.l10n.removeFailed(e.toString()));
-      return;
-    }
-    _pendingCommits.remove(key);
-    // No rebuild needed: the entry is already hidden by _gone, and the
-    // cubit's reload drops it for good (pruning _gone in _grid on the way).
-  }
 
   ListSort _sortFor({required bool isMyList}) {
     final chosen = _sort;
@@ -311,15 +249,13 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (_desktop) {
-      if (sl.isRegistered<NavPrefs>()) sl<NavPrefs>().addListener(_dockChanged);
-      _modeChanges = sl<ContentModeCubit>().stream.listen(
-        (_) => _dockChanged(),
-      );
-      ZModePrefs.revision.addListener(_dockChanged);
-    }
+    if (sl.isRegistered<NavPrefs>()) sl<NavPrefs>().addListener(_dockChanged);
+    _modeChanges = sl<ContentModeCubit>().stream.listen(
+      (_) => _dockChanged(),
+    );
+    ZModePrefs.revision.addListener(_dockChanged);
     final cats = _cats;
-    if (cats != null && !sl<AppMode>().isTv) {
+    if (cats != null) {
       _categoryCounts = LibraryCategoryCounts(cats);
       cats.revision.addListener(_onCategoriesChanged);
     }
@@ -365,9 +301,6 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    if (sl<AppMode>().isTv) {
-      return MyListScreenTv(initialStatus: widget.initialStatus);
-    }
     // Re-open on the last-picked tracker (preference, unless the viewer
     // picks explicitly this session or the screen was opened for one
     // tracker already). Post-frame: selecting emits, which is not allowed
@@ -421,7 +354,6 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
         ),
       ),
     );
-    if (!_desktop) return scaffold;
     // Windows (home-4): F5 / Ctrl+R refresh the list on screen and Ctrl+F
     // opens the title filter. The page focus node catches the keys even
     // before anything inside has been clicked.
@@ -629,7 +561,7 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
                 children: [
                   // Windows: opened from another page (e.g. Schedule and
                   // lists) there is no system back, so offer one here.
-                  if (_desktop && Navigator.of(context).canPop()) ...[
+                  if (Navigator.of(context).canPop()) ...[
                     _pillIcon(
                       Icons.arrow_back_rounded,
                       MaterialLocalizations.of(context).backButtonTooltip,
@@ -677,7 +609,7 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
                   const SizedBox(width: 8),
                   _libraryOptionsButton(context),
                   // Windows (home-4): a mouse cannot pull to refresh.
-                  if (_desktop) ...[
+                  ...[
                     const SizedBox(width: 8),
                     _refreshing
                         ? const SizedBox(
@@ -790,42 +722,14 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
             );
           },
         ),
-        // Tracker lists only: the own list carries no watched counts,
-        // so there is nothing to count down and the toggle hides itself.
-        // Hidden on Windows: its poster cards never draw the behind chip.
-        if (!isMyList && !_desktop)
-          Builder(
-            builder: (menuContext) {
-              final showBehind = sl<PlaybackPrefs>().posterBehindBadge;
-              return MenuItemButton(
-                onPressed: () => unawaited(
-                  sl<PlaybackPrefs>().setPosterBehindBadge(!showBehind),
-                ),
-                leadingIcon: showBehind
-                    ? Icon(
-                        Icons.check_rounded,
-                        color: AppColors.accent,
-                        size: 18,
-                      )
-                    : const SizedBox(width: 18),
-                child: Text(menuContext.l10n.newEpisodeBadges),
-              );
-            },
-          ),
+        // (No new-episode badge toggle: Windows poster cards never draw
+        // the behind chip.)
         if (isMyList)
           MenuItemButton(
             onPressed: () async {
               final reading = _selectedKind(context).isReading;
-              if (_desktop) {
-                // Windows: a graphite dialog in the Windows settings style.
-                await showArrangeTabsDialog(context, reading: reading);
-              } else {
-                await Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => ArrangeTabsScreen(reading: reading),
-                  ),
-                );
-              }
+              // Windows: a graphite dialog in the Windows settings style.
+              await showArrangeTabsDialog(context, reading: reading);
               if (mounted) setState(() {});
             },
             style: _libraryMenuItemStyle(),
@@ -1280,13 +1184,7 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
           onTap: (item) => _openItem(context, item),
           // Windows (home-3): right-click opens a menu at the cursor; the
           // status editor then opens as a centred dialog.
-          onMore: (entry) => _desktop
-              ? _myListPosterMenu(context, entry)
-              : showListStatusSheet(
-                  context,
-                  item: entry.item,
-                  onRemove: (item, commit) => _animatedRemove(entry, commit),
-                ),
+          onMore: (entry) => _myListPosterMenu(context, entry),
         );
         return RefreshIndicator(
           color: AppColors.accent,
@@ -1312,17 +1210,12 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
         _shuffleAction = null;
         // Windows (home-4): a mouse cannot pull, so say so plainly and give
         // a Refresh button instead.
-        content = _desktop
-            ? EmptyState(
-                icon: Icons.cloud_off_rounded,
-                message: context.l10n.couldntLoadThisList,
-                actionLabel: context.l10n.refresh,
-                onAction: () => unawaited(_refreshShownList()),
-              )
-            : EmptyState(
-                icon: Icons.cloud_off_rounded,
-                message: context.l10n.couldnTLoadPullToRefresh,
-              );
+        content = EmptyState(
+          icon: Icons.cloud_off_rounded,
+          message: context.l10n.couldntLoadThisList,
+          actionLabel: context.l10n.refresh,
+          onAction: () => unawaited(_refreshShownList()),
+        );
       case TrackerListStatus.idle:
       case TrackerListStatus.ready:
         if (tlState.entries.isEmpty) _shuffleAction = null;
@@ -1337,9 +1230,8 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
                 onTap: (item) => _openTrackerItem(context, item),
                 // Windows (home-3): menu at the cursor first; the editor
                 // then opens as a centred dialog.
-                onMore: (entry) => _desktop
-                    ? _trackerPosterMenu(context, tlState, entry)
-                    : _editTrackerEntry(context, tlState, entry),
+                onMore: (entry) =>
+                    _trackerPosterMenu(context, tlState, entry),
               );
     }
 
@@ -1379,9 +1271,7 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
     customLists: entry.customLists,
     isPrivate: entry.isPrivate,
     // Windows removes at once (no dissolve), as before the upstream merge.
-    onRemove: _desktop
-        ? null
-        : (item, commit) => _animatedRemove(entry, commit),
+    onRemove: null,
     onFind: () => _openTrackerItem(context, entry.item),
     onChanged: () => context.read<TrackerListCubit>().refresh(),
   );
@@ -1627,56 +1517,13 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
         }
         // Windows keeps the plain grid it had before the upstream merge:
         // no glide, no dissolve, no series stacks.
-        if (_desktop) {
-          return _desktopGrid(
-            view,
-            shown,
-            onTap: onTap,
-            onMore: onMore,
-            cellW: cellW,
-            isMyList: isMyList,
-          );
-        }
-        // Animated membership: the grid flips to its final layout the moment
-        // the commit lands, and every moved card glides from its old slot —
-        // same-row neighbours slide horizontally, row-boundary ones
-        // diagonally. No exit widget, no fade: a collapsing slot can't move
-        // a full row by itself, and anything visible there read as the card
-        // flashing back. Resorting still snaps — the key below remounts the
-        // grid, exactly like today's instant grid.
-        return AnimatedLibraryGrid<MyListEntry>(
-          key: ValueKey('${view.id}|${_sort?.name}|$_sortDesc'),
-          items: shown,
-          keyOf: _entryKey,
-          // Bottom: clear the floating dock, which overlays content
-          // (extendBody reserves it no space of its own).
-          padding: EdgeInsets.fromLTRB(
-            16,
-            4,
-            16,
-            MediaQuery.paddingOf(context).bottom,
-          ),
-          physics: const AlwaysScrollableScrollPhysics(),
-          // Windows keeps the adaptive desktop poster grid; elsewhere this is
-          // the same fixed-column delegate as before.
-          gridDelegate: posterGridDelegate(context),
-          itemBuilder: (context, i, entry, slide) {
-            // Keyed by entry: the whole card (image element included) travels
-            // to its new slot instead of a fresh card remounting there with
-            // a fade-in. findChildIndexCallback on the grid makes the match.
-            return RevealItem(
-              key: ValueKey('cell:${_entryKey(entry)}'),
-              index: i,
-              child: _posterCell(
-                entry,
-                slide: slide,
-                onTap: onTap,
-                onMore: onMore,
-                cellW: cellW,
-                isMyList: isMyList,
-              ),
-            );
-          },
+        return _desktopGrid(
+          view,
+          shown,
+          onTap: onTap,
+          onMore: onMore,
+          cellW: cellW,
+          isMyList: isMyList,
         );
       },
     );
@@ -1738,86 +1585,6 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
           ),
         );
       },
-    );
-  }
-
-  /// One library poster with its Thanos wrapper. The placement [slide] goes
-  /// INSIDE the RevealItem above (applied by the caller): wrapping outside
-  /// would destroy the entrance state and every moved card would replay its
-  /// fade-in — which reads exactly like appearing out of nowhere. The slide
-  /// is always mounted (zero travel when still) so the subtree shape never
-  /// changes and the cached image never remounts.
-  Widget _posterCell(
-    MyListEntry entry, {
-    required SlideSpec slide,
-    required void Function(MediaItem) onTap,
-    required void Function(MyListEntry)? onMore,
-    required double cellW,
-    required bool isMyList,
-  }) {
-    final exitingKey = _entryKey(entry);
-    final exiting = _exiting.contains(exitingKey);
-    // A stacked card needs margin inside the cell for the rotated side
-    // peeks to show — at full cell size the front poster leaves none, so
-    // the peeks were overflowing the cell and getting clipped by the grid.
-    // Shrinking the whole ensemble (front card AND cellWidth together, so
-    // text/badge sizing inside PosterCard stays consistent) opens that
-    // margin up.
-    final stacked = entry is SeriesCardEntry && entry.memberItems.length > 1;
-    final effectiveCellW = stacked ? cellW * _stackedCoverScale : cellW;
-    final card = PosterCard(
-      title: entry.item.title,
-      logoItem: entry.item,
-      surface: CustomPosterSurface.library,
-      topLeftBadge: behindLabel(entry, context.l10n.comingSoonShort),
-      topRightBadge: entry is SeriesCardEntry
-          ? null
-          : isMyList && entry.item.sourceId == stremioSourceId
-          ? const StremioLibraryBadge()
-          : entry.isPrivate
-          ? const PrivateTrackerBadge()
-          : null,
-      imageUrl: entry.item.cover,
-      wideImageUrl: entry.item.banner,
-      genres: entry.item.genres,
-      isAdult: entry.item.isAdult,
-      progressBadge: entry.progress == null
-          ? null
-          : '${entry.item.type == ProviderType.manga || entry.item.type == ProviderType.novel ? 'Ch' : 'EP'} ${entry.progress}',
-      headers: entry.item.coverHeaders,
-      cellWidth: effectiveCellW,
-      onTap: () => entry is SeriesCardEntry
-          ? Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => SeriesScreen(
-                  group: entry.group,
-                  members: entry.memberItems,
-                ),
-              ),
-            )
-          : onTap(entry.item),
-      // Long-press opens the per-card edit sheet (own list →
-      // status/remove; tracker → the tracker editor).
-      onLongPress: onMore == null ? null : () => onMore(entry),
-    );
-    final visual = stacked
-        ? Center(
-            child: FractionallySizedBox(
-              widthFactor: _stackedCoverScale,
-              heightFactor: _stackedCoverScale,
-              child: SeriesStackedCover(covers: entry.memberItems, child: card),
-            ),
-          )
-        : card;
-    return PlacementSlide(
-      from: slide.from,
-      duration: slide.duration,
-      onDone: slide.unplace,
-      child: DisintegratingPoster(
-        disintegrating: exiting,
-        onDisintegrated: () => _commitExiting(exitingKey),
-        child: visual,
-      ),
     );
   }
 
