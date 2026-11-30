@@ -3651,16 +3651,25 @@ class _PlayerScreenState extends State<PlayerScreen> {
         context,
         watched ? context.l10n.markedAsWatched : context.l10n.markedUnwatched,
       );
-      if (watched) {
+      // A manual "watched" tells the trackers too, for whole positive
+      // episode numbers only (the rule the removed launcher helper used).
+      final number = ep.number;
+      if (watched &&
+          number != null &&
+          number.isFinite &&
+          number > 0 &&
+          number == number.truncateToDouble() &&
+          sl.isRegistered<TrackerHub>()) {
         unawaited(
-          phoneScrobbleOnLaunch(
-            episode: ep,
-            episodes: _c.episodes,
+          sl<TrackerHub>().scrobble(
             malId: widget.malId,
-            scrobbleTitle: widget.scrobbleTitle ?? widget.showTitle,
+            title: widget.scrobbleTitle ?? widget.showTitle,
             tmdbId: widget.tmdbId,
             tmdbIsTv: widget.tmdbIsTv,
             imdbId: widget.imdbId,
+            episode: number.toInt(),
+            season: ep.season,
+            seasonEpisode: seasonEpisodeOf(_c.episodes, ep),
             auto: false,
           ),
         );
