@@ -1,5 +1,3 @@
-import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -109,9 +107,8 @@ class DesktopPlayerInput extends StatefulWidget {
 
   /// Binds every `player.*` action to its callback, honouring remaps.
   Map<ShortcutActivator, VoidCallback> _bindings(BuildContext context) {
-    // New UI behaviour is gated on the target platform (tests run on a
-    // Windows host that pretends to be a phone).
-    final windowsUi = defaultTargetPlatform == TargetPlatform.windows;
+    // Windows-only app: the help key and media keys are always bound (the
+    // former phone-platform gate could never be false here).
     final actions = <String, VoidCallback>{
       'player.playPause': onPlayPause,
       'player.seekBack': () => onSeek(-seekSeconds),
@@ -126,9 +123,8 @@ class DesktopPlayerInput extends StatefulWidget {
       'player.exit': () async {
         if (!await DesktopWindow.exitFullscreen()) onBack();
       },
-      // '?' help is Windows UI only (phone keeps no help overlay).
-      if (windowsUi)
-        'player.help': onHelp ?? () => showPlayerShortcutsHelp(context),
+      // '?' opens the keyboard-shortcut help overlay.
+      'player.help': onHelp ?? () => showPlayerShortcutsHelp(context),
       'player.nextEpisode': ?onNextEpisode,
       'player.previousEpisode': ?onPreviousEpisode,
       'player.skip': ?onSkip,
@@ -190,24 +186,22 @@ class DesktopPlayerInput extends StatefulWidget {
       }
     }
 
-    if (windowsUi) {
-      media(
-        LogicalKeyboardKey.mediaPlayPause,
-        DesktopMediaKeyAction.playPause,
-        onPlayPause,
-      );
-      media(
-        LogicalKeyboardKey.mediaTrackNext,
-        DesktopMediaKeyAction.next,
-        onNextEpisode,
-      );
-      media(
-        LogicalKeyboardKey.mediaTrackPrevious,
-        DesktopMediaKeyAction.previous,
-        onPreviousEpisode,
-      );
-      media(LogicalKeyboardKey.mediaStop, DesktopMediaKeyAction.stop, onStop);
-    }
+    media(
+      LogicalKeyboardKey.mediaPlayPause,
+      DesktopMediaKeyAction.playPause,
+      onPlayPause,
+    );
+    media(
+      LogicalKeyboardKey.mediaTrackNext,
+      DesktopMediaKeyAction.next,
+      onNextEpisode,
+    );
+    media(
+      LogicalKeyboardKey.mediaTrackPrevious,
+      DesktopMediaKeyAction.previous,
+      onPreviousEpisode,
+    );
+    media(LogicalKeyboardKey.mediaStop, DesktopMediaKeyAction.stop, onStop);
     return map;
   }
 
@@ -269,7 +263,6 @@ class _DesktopPlayerInputState extends State<DesktopPlayerInput> {
   @override
   Widget build(BuildContext context) {
     final w = widget;
-    if (!Platform.isWindows) return w.child;
     // Idempotent: makes sure the player ids exist even where the app's
     // startup (DesktopPrefs.init) has not run, e.g. widget tests.
     registerDefaultDesktopShortcuts();
@@ -298,10 +291,9 @@ class _DesktopPlayerInputState extends State<DesktopPlayerInput> {
           } : null,
           onPointerDown: (event) {
             if (event.kind != PointerDeviceKind.mouse) return;
-            // Windows UI: a left click anywhere over the player brings the
-            // keys back to it (R1: keys stayed dead after typing in chat).
-            if (defaultTargetPlatform == TargetPlatform.windows &&
-                event.buttons & kPrimaryMouseButton != 0) {
+            // A left click anywhere over the player brings the keys back to
+            // it (R1: keys stayed dead after typing in chat).
+            if (event.buttons & kPrimaryMouseButton != 0) {
               _reclaimFocus();
             }
             if (event.buttons & kBackMouseButton != 0) w.onBack();

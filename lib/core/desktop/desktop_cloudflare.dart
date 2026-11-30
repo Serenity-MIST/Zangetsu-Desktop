@@ -104,21 +104,17 @@ class DesktopCloudflare {
         requireClearance: requireClearance,
       );
       // Windows: a centred dialog-sized browser so the app stays visible
-      // behind it. Other platforms keep the original full page route.
+      // behind it.
       // The navigator may have gone while the browser profile was created.
       final navContext = nav.context;
       if (!navContext.mounted) return null;
-      final session = defaultTargetPlatform == TargetPlatform.windows
-          ? await showDialog<Map<String, dynamic>>(
-              context: navContext,
-              useRootNavigator: true,
-              barrierDismissible: false,
-              barrierColor: Colors.black54,
-              builder: page,
-            )
-          : await nav.push<Map<String, dynamic>>(
-              MaterialPageRoute(builder: page),
-            );
+      final session = await showDialog<Map<String, dynamic>>(
+        context: navContext,
+        useRootNavigator: true,
+        barrierDismissible: false,
+        barrierColor: Colors.black54,
+        builder: page,
+      );
       if (session != null && session['verified'] == true) {
         rememberVerifiedBrowserSession(url, session);
       }
@@ -261,10 +257,7 @@ class _VerificationState extends State<_Verification> {
 
   /// Only a verification closes by itself. A sign-in page (no clearance
   /// required) waits for the user, who may still need to log in.
-  /// Windows only, so any other platform keeps the manual Continue flow.
-  bool get _autoComplete =>
-      widget.requireClearance &&
-      defaultTargetPlatform == TargetPlatform.windows;
+  bool get _autoComplete => widget.requireClearance;
 
   @override
   void initState() {
@@ -429,33 +422,7 @@ class _VerificationState extends State<_Verification> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    if (defaultTargetPlatform == TargetPlatform.windows) {
-      return _desktopDialog(context);
-    }
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(context.l10n.verifyHost(Uri.parse(widget.url).host)),
-        actions: [
-          TextButton(
-            onPressed: _checking ? null : () => _complete(manual: true),
-            child: Text(
-              _checking
-                  ? context.l10n.checkingEllipsis
-                  : context.l10n.continueLabel,
-            ),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          if (_error != null)
-            Padding(padding: const EdgeInsets.all(12), child: Text(_error!)),
-          Expanded(child: _browser()),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _desktopDialog(context);
 
   /// Windows: a centred graphite window (not a full page) with Reload,
   /// Continue, close and a status line. Esc cancels like the close button.

@@ -106,10 +106,9 @@ class DesktopEngineWarmup {
     keepAlive: _playbackOrDownloadRunning,
   );
 
-  /// True only in the real Windows app: phone, TV, iOS and tests never
-  /// start an engine from here.
+  /// True only in the real Windows app: tests (and a non-Windows target
+  /// platform override) never start an engine from here.
   static bool get _enabled =>
-      !kIsWeb &&
       defaultTargetPlatform == TargetPlatform.windows &&
       Platform.isWindows &&
       Platform.environment['FLUTTER_TEST'] != 'true';

@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../platform/apple_tv.dart';
 import 'legacy_boxes.dart';
 
 /// Directory Hive keeps its box files in.
@@ -24,32 +23,16 @@ String? _legacyHiveDir;
 /// *different* box that survived.
 final Set<String> quarantinedBoxes = <String>{};
 
-/// Initializes Hive in a directory this platform can actually write.
-///
-/// [Hive.initFlutter] stores boxes under Documents. On a physical Apple TV,
-/// Documents exists but rejects writes (errno 1) — the first [openBoxSafely]
-/// during boot then crashes. tvOS only permits writes to Library/Caches (and
-/// tmp); see path_provider_tvos PathProviderPlugin.
+/// Initializes Hive in the Windows app's `database` folder under Application
+/// Support, first moving any boxes an older build left in Documents.
 Future<void> initHiveForApp() async {
-  if (Platform.isWindows) {
-    _legacyHiveDir = (await getApplicationDocumentsDirectory()).path;
-    hiveBoxDir = '${(await getApplicationSupportDirectory()).path}/database';
-    await Directory(hiveBoxDir!).create(recursive: true);
-    for (final name in legacyZangetsuBoxes) {
-      await migrateLegacyBox(name, _legacyHiveDir!, hiveBoxDir!);
-    }
-    Hive.init(hiveBoxDir!);
-    return;
+  _legacyHiveDir = (await getApplicationDocumentsDirectory()).path;
+  hiveBoxDir = '${(await getApplicationSupportDirectory()).path}/database';
+  await Directory(hiveBoxDir!).create(recursive: true);
+  for (final name in legacyZangetsuBoxes) {
+    await migrateLegacyBox(name, _legacyHiveDir!, hiveBoxDir!);
   }
-  if (isAppleTv) {
-    final cache = await getApplicationCacheDirectory();
-    hiveBoxDir = '${cache.path}/hive';
-    Hive.init(hiveBoxDir!);
-    return;
-  }
-  await Hive.initFlutter();
-  // Same directory initFlutter just used; the plugin call is cached.
-  hiveBoxDir = (await getApplicationDocumentsDirectory()).path;
+  Hive.init(hiveBoxDir!);
 }
 
 /// Opens a Hive box, self-healing if the on-disk file is unreadable.
@@ -73,7 +56,7 @@ Future<void> initHiveForApp() async {
 /// If the *reopen* also fails (e.g. the disk is full) there's nothing we can
 /// do — that rethrows.
 Future<Box<E>> openBoxSafely<E>(String name) async {
-  if (Platform.isWindows && _legacyHiveDir != null) {
+  if (_legacyHiveDir != null) {
     await migrateLegacyBox(name, _legacyHiveDir!, hiveBoxDir!);
   }
   try {

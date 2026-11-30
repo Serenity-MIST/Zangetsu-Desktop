@@ -10,7 +10,6 @@ import 'package:watch_app/core/hive/safe_box.dart';
 import 'package:hive/hive.dart';
 
 import '../boot_network.dart';
-import '../platform/apple_tv.dart';
 import '../desktop/desktop_oauth.dart';
 import '../desktop/desktop_prefs.dart';
 import '../privacy/incognito_mode.dart';
@@ -69,12 +68,9 @@ class DiscordRpc {
   static const Duration playerExitClearDelay = Duration(seconds: 2);
 
   // ── Windows connection upkeep ─────────────────────────────────────────────
-
-  /// Whether the Windows-only connection rules apply (SDK transport with the
-  /// raw gateway as fallback, shared refresh, retries). Phone and TV keep
-  /// their own behaviour.
-  static bool get _isWindows =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+  // The Windows connection rules (SDK transport with the raw gateway as
+  // fallback, shared refresh, retries) always apply: the phone and TV rules
+  // were removed from this Windows-only app.
 
   /// Set when the SDK loaded but could not start after all; the raw gateway
   /// is used for the rest of this run of the app.
@@ -172,19 +168,16 @@ class DiscordRpc {
     // minimised app stops advertising itself (track-12). Skipped under
     // `flutter test`, whose fake binding would keep its timer pending; tests
     // attach their own watch through [debugAttachActivityWatch].
-    if (_showsIdlePresence &&
-        !Platform.environment.containsKey('FLUTTER_TEST')) {
+    if (!Platform.environment.containsKey('FLUTTER_TEST')) {
       debugAttachActivityWatch(
         DiscordActivityWatch(onChanged: refreshVisibility)..install(),
       );
     }
-    if (_isWindows) {
-      BootConnectivity.instance.offline.addListener(_onOfflineChanged);
-    }
+    BootConnectivity.instance.offline.addListener(_onOfflineChanged);
     if (_canRun) {
       unawaited(_connect());
       // Windows: show "Browsing" from launch rather than an empty profile.
-      if (_current == null && _showsIdlePresence) unawaited(setBrowsing());
+      if (_current == null) unawaited(setBrowsing());
     }
   }
 
@@ -206,14 +199,12 @@ class DiscordRpc {
   }
 
   /// "Only while watching" (Windows): no Browsing / Looking at status at all.
-  bool get _onlyWhileWatching =>
-      _showsIdlePresence && DesktopPrefs.discordOnlyWhileWatching;
+  bool get _onlyWhileWatching => DesktopPrefs.discordOnlyWhileWatching;
 
   /// Whether the current presence should be hidden from Discord right now.
   /// A playing video is never hidden; a paused one counts as watching for
   /// "only while watching" but is hidden when the person is away.
   bool get presenceHidden {
-    if (!_showsIdlePresence) return false;
     final kind = _lastPresenceKind;
     if (kind == _PresenceKind.playing) return false;
     if (_onlyWhileWatching && kind != _PresenceKind.paused) return true;
@@ -237,7 +228,7 @@ class DiscordRpc {
   /// Windows: the network came back, so try at once instead of waiting out a
   /// retry that may be minutes away.
   void _onOfflineChanged() {
-    if (!_isWindows || BootConnectivity.instance.offline.value || !_canRun) {
+    if (BootConnectivity.instance.offline.value || !_canRun) {
       return;
     }
     final g = _gateway;
@@ -257,9 +248,7 @@ class DiscordRpc {
       // Windows: nothing kept to show (incognito was already on at launch, or
       // the video was closed meanwhile), so show Browsing again. Not over a
       // paused video that "show when paused" keeps off the profile.
-      if (_showsIdlePresence &&
-          _current == null &&
-          _lastPresenceKind != _PresenceKind.paused) {
+      if (_current == null && _lastPresenceKind != _PresenceKind.paused) {
         unawaited(setBrowsing());
       }
     } else {
@@ -276,7 +265,7 @@ class DiscordRpc {
       unawaited(_connect(restartStopped: true));
       // Windows: turning presence on from Settings should show something on
       // the profile straight away, not only after the next title page.
-      if (value && _current == null && _showsIdlePresence) {
+      if (value && _current == null) {
         unawaited(setBrowsing());
       }
     } else {
@@ -285,18 +274,13 @@ class DiscordRpc {
     }
   }
 
-  /// Desktop shows a plain "Browsing" activity whenever nothing more specific
-  /// is set; phone/TV keep their original event-driven behaviour.
-  bool get _showsIdlePresence =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
-
   // ── OAuth login ─────────────────────────────────────────────────────────
   // Browser flow (external application, never a WebView): the
   // discord-<appId>:/authorize/callback redirect comes back through the
   // manifest intent-filter into [_onLink], like the tracker OAuth logins.
 
   void _ensureLinkListener() {
-    if (_linkSub != null || isAppleTv) return;
+    if (_linkSub != null) return;
     _linkSub = _appLinks.uriLinkStream.listen(_onLink, onError: (_) {});
     _appLinks
         .getInitialLink()
@@ -344,8 +328,7 @@ class DiscordRpc {
         challenge: DiscordAuth.codeChallenge(verifier),
       );
       // Windows: the browser can only hand discord-<appId>:/authorize/callback
-      // back to us once that scheme points at this exe (Android/iOS declare
-      // it in the manifest/plist instead).
+      // back to us once that scheme points at this exe.
       final callbackError = await DesktopOAuth.ensureBrowserCallback(
         scheme: DiscordAuth.redirectScheme(DiscordConfig.applicationId),
       );
@@ -353,17 +336,7 @@ class DiscordRpc {
         lastAuthError = callbackError;
         return false;
       }
-      // Discord's Android app handles its action URI, not the web OAuth path.
-      var opened = false;
-      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-        opened = await _tryLaunch(
-          DiscordAuth.nativeAuthorizeUri(url),
-          LaunchMode.externalApplication,
-        ).timeout(const Duration(seconds: 10), onTimeout: () => false);
-      }
-      opened =
-          opened ||
-          await _tryLaunch(
+      final opened = await _tryLaunch(
             url,
             LaunchMode.externalApplication,
           ).timeout(const Duration(seconds: 10), onTimeout: () => false);
@@ -478,29 +451,10 @@ class DiscordRpc {
     }
   }
 
-  Future<void> _storeSession(Map<dynamic, dynamic> d) async {
-    if (_isWindows) {
-      await _storeSessionAtOnce(d);
-      return;
-    }
-    await _box.put('accessToken', '${d['access_token']}');
-    final refresh = d['refresh_token'];
-    if (refresh != null && '$refresh'.isNotEmpty) {
-      await _box.put('refreshToken', '$refresh');
-    }
-    final expiresIn = (d['expires_in'] as num?)?.toInt() ?? 0;
-    await _box.put(
-      'expiresAt',
-      expiresIn > 0
-          ? DateTime.now().millisecondsSinceEpoch + expiresIn * 1000
-          : 0,
-    );
-  }
-
-  /// Windows: the same values in a single write, which takes effect before this
-  /// returns its future. A sign-out or a new login can come before or after it,
-  /// but never in the middle.
-  Future<void> _storeSessionAtOnce(Map<dynamic, dynamic> d) {
+  /// Saves a login (access token, refresh token, expiry) in a single write,
+  /// which takes effect before this returns its future. A sign-out or a new
+  /// login can come before or after it, but never in the middle.
+  Future<void> _storeSession(Map<dynamic, dynamic> d) {
     final refresh = d['refresh_token'];
     final expiresIn = (d['expires_in'] as num?)?.toInt() ?? 0;
     _refreshFailedAt = null;
@@ -530,7 +484,6 @@ class DiscordRpc {
   /// Force a refresh (gateway invalid-session, or expiry). Null when the
   /// session is dead — the caller logs out and the settings show login again.
   Future<String?> _refreshNow() {
-    if (!_isWindows) return _refreshOnce();
     // Windows: one refresh at a time, shared by expiry and a rejected login.
     final running = _refreshing;
     if (running != null) return running;
@@ -545,7 +498,7 @@ class DiscordRpc {
   Future<String?> _refreshOnce() async {
     final refresh = _box.get('refreshToken') as String?;
     if (refresh == null || refresh.isEmpty) {
-      if (_isWindows) await _loginDead('no refresh possible');
+      await _loginDead('no refresh possible');
       return null;
     }
     final epoch = _loginEpoch;
@@ -563,25 +516,22 @@ class DiscordRpc {
         ),
       );
       final d = res.data;
-      if (_isWindows &&
-          (epoch != _loginEpoch || _box.get('refreshToken') != refresh)) {
+      if (epoch != _loginEpoch || _box.get('refreshToken') != refresh) {
         // Signed out (or in again) while waiting: this answer belongs to a
         // login that is gone and must not bring it back.
         debugPrint('[discord] login changed during refresh — ignored');
         return _accessToken;
       }
       if (d is! Map || d['access_token'] == null) {
-        if (_isWindows) {
-          final error = d is Map ? d['error'] : null;
-          if (error == 'invalid_grant') {
-            await _loginDead('invalid_grant');
-          } else {
-            debugPrint(
-              '[discord] login refresh refused (HTTP ${res.statusCode}) — '
-              'kept, trying again later',
-            );
-            _refreshFailedAt = debugNow();
-          }
+        final error = d is Map ? d['error'] : null;
+        if (error == 'invalid_grant') {
+          await _loginDead('invalid_grant');
+        } else {
+          debugPrint(
+            '[discord] login refresh refused (HTTP ${res.statusCode}) — '
+            'kept, trying again later',
+          );
+          _refreshFailedAt = debugNow();
         }
         return null;
       }
@@ -589,13 +539,13 @@ class DiscordRpc {
       // Signed out while this was being saved: the box is empty again, and so
       // is the login.
       _accessToken = _box.get('accessToken') as String?;
-      if (_isWindows && epoch != _loginEpoch) return _accessToken;
+      if (epoch != _loginEpoch) return _accessToken;
       _refreshedAt = debugNow();
       debugPrint('[discord] login refreshed');
       return _accessToken;
     } catch (e) {
       debugPrint('[discord] refresh failed: $e');
-      if (_isWindows && epoch == _loginEpoch) _refreshFailedAt = debugNow();
+      if (epoch == _loginEpoch) _refreshFailedAt = debugNow();
       return null;
     }
   }
@@ -646,22 +596,13 @@ class DiscordRpc {
       'displayName',
       'avatarUrl',
     ];
-    Future<void>? gone;
-    if (_isWindows) {
-      // All of it at once, before anything else: a refresh answer that arrives
-      // during the waits below finds the login gone and is ignored.
-      _loginEpoch++;
-      _accessToken = null;
-      gone = _box.deleteAll(keys);
-    }
+    // All of it at once, before anything else: a refresh answer that arrives
+    // during the waits below finds the login gone and is ignored.
+    _loginEpoch++;
+    _accessToken = null;
+    final gone = _box.deleteAll(keys);
     await setEnabled(false);
-    if (gone != null) {
-      await gone;
-    } else {
-      for (final k in keys) {
-        await _box.delete(k);
-      }
-    }
+    await gone;
     _accessToken = null;
     _current = null;
     _gatewayToken = null;
@@ -678,7 +619,7 @@ class DiscordRpc {
     debugPrint('[discord] foreground');
     if (_canRun) unawaited(_connect());
     // Windows: the person is back, so do not sit out a long retry wait.
-    if (_canRun && _isWindows) _gateway?.retryNow();
+    if (_canRun) _gateway?.retryNow();
   }
 
   /// Flutter `paused` — keep the gateway. Native video surfaces trigger this
@@ -727,11 +668,9 @@ class DiscordRpc {
     await _box.put(key, value);
     if (key == 'presenceStatus' && _canRun) _queuePresenceSend();
     // Windows: make the visible presence follow the toggle at once instead of
-    // waiting for the next title page or player event. Phone and TV keep
-    // their event-driven behaviour.
+    // waiting for the next title page or player event.
     final replay = _lastPresence;
-    if (_isWindows &&
-        replay != null &&
+    if (replay != null &&
         ((key == 'showPaused' && _lastPresenceKind == _PresenceKind.paused) ||
             (key == 'browsingTitle' &&
                 _lastPresenceKind == _PresenceKind.browsing))) {
@@ -919,7 +858,7 @@ class DiscordRpc {
       // Windows: after leaving the player, fall back to Browsing instead of
       // an empty profile. The usual rules (incognito, away, only while
       // watching) still decide whether it shows.
-      if (_isWindows && _allowed) unawaited(setBrowsing());
+      if (_allowed) unawaited(setBrowsing());
     });
   }
 
@@ -949,7 +888,7 @@ class DiscordRpc {
       debugPrint('[discord] settings changed — retrying stopped gateway');
       _gateway = null;
       await stopped.close();
-      if (_isWindows && !_canRun) return;
+      if (!_canRun) return;
     }
     if (_gateway != null) {
       debugPrint(
@@ -965,17 +904,7 @@ class DiscordRpc {
       _scheduleConnectRetry();
       return;
     }
-    if (_isWindows) {
-      await _connectWindows(token);
-      return;
-    }
-    debugPrint('[discord] connecting gateway');
-    _gateway =
-        (supportsNativeDiscordPresence
-              ? DiscordSdkGateway(token, onAuthFailure: _onAuthFailure)
-              : DiscordGateway('Bearer $token', onAuthFailure: _onAuthFailure))
-          ..connect();
-    _pushVisible();
+    await _connectWindows(token);
   }
 
   /// Windows: the Social SDK when this build and PC can use it, else the raw
@@ -1020,7 +949,6 @@ class DiscordRpc {
   /// Which transport the presence goes through. On Windows the running
   /// gateway decides; without one the native side is asked (once).
   Future<bool> _usesSdk() async {
-    if (!_isWindows) return supportsNativeDiscordPresence;
     final g = _gateway;
     if (g != null) return g is DiscordSdkGateway;
     if (_sdkUnavailable) return false;
@@ -1046,7 +974,7 @@ class DiscordRpc {
   /// Windows: no gateway because there is no usable login right now. Tries
   /// again after 30s, doubling to 5 minutes.
   void _scheduleConnectRetry() {
-    if (!_isWindows || !_canRun || _gateway != null) return;
+    if (!_canRun || _gateway != null) return;
     // An attempt in between (the window was focused) neither restarts nor
     // lengthens the wait that is already running.
     if (_connectRetry != null) return;
@@ -1102,7 +1030,6 @@ class DiscordRpc {
   /// Gateway rejected the session (op 9): refresh once and resume on the same
   /// socket; a dead refresh token means logout and the settings show login.
   Future<void> _onAuthFailure() {
-    if (!_isWindows) return _refreshAfterReject();
     // Windows: the SDK can report one bad login several times in a row.
     return _authFailure ??= _onWindowsAuthFailure().whenComplete(() {
       _authFailure = null;
@@ -1143,24 +1070,13 @@ class DiscordRpc {
     _gateway?.updateToken('Bearer $token');
   }
 
-  Future<void> _refreshAfterReject() async {
-    debugPrint('[discord] login rejected — refreshing');
-    final token = await _refreshNow();
-    if (token == null || token.isEmpty) {
-      debugPrint('[discord] refresh dead — logging out');
-      await logout();
-      return;
-    }
-    _gateway?.updateToken('Bearer $token');
-  }
-
   Future<void> _disconnect() async {
     _presenceRevision++;
     _cancelConnectRetry();
     // Windows: a clear still waiting after leaving the player takes effect now.
     // Only cancelling it would bring the closed video back on the profile when
     // presence resumes (incognito off again).
-    if (_isWindows && _clearTimer != null) _current = null;
+    if (_clearTimer != null) _current = null;
     final g = _gateway;
     _gateway = null;
     if (g == null) return;
@@ -1191,16 +1107,12 @@ class DiscordRpc {
   /// Convert a poster URL into a Discord-displayable `mp:external/...` key via
   /// the external-assets API (so the real cover shows). Cached per URL.
   Future<String?> _externalAsset(String url) async {
-    // The native SDK resolves artwork URLs itself.
-    if (supportsNativeDiscordPresence) return url;
-    if (_isWindows) {
-      // Nothing is loaded or asked once the presence may not run. A cover
-      // saved on this PC (downloaded shows) means nothing to Discord either
-      // way; null brings the app logo.
-      if (!_allowed || !discordIsWebUrl(url)) return null;
-      if (await _usesSdk()) return discordSdkImageOk(url) ? url : null;
-      if (!_allowed) return null;
-    }
+    // Nothing is loaded or asked once the presence may not run. A cover saved
+    // on this PC (downloaded shows) means nothing to Discord either way; null
+    // brings the app logo.
+    if (!_allowed || !discordIsWebUrl(url)) return null;
+    if (await _usesSdk()) return discordSdkImageOk(url) ? url : null;
+    if (!_allowed) return null;
     final cached = _assetCache[url];
     if (cached != null) return cached;
     final token = await getValidAccessToken();

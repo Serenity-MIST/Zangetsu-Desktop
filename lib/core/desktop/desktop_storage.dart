@@ -31,7 +31,7 @@ class DesktopStorage {
 
   /// Completes migration before Hive, auth sessions or browser profiles open.
   static Future<void> initialize() async {
-    if (!Platform.isWindows) return;
+    // Windows-only app: the former non-Windows early return is gone.
     final original = PathProviderPlatform.instance;
     final support = await original.getApplicationSupportPath();
     final downloads = await original.getDownloadsPath();

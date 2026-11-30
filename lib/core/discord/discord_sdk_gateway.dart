@@ -4,23 +4,24 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../boot_network.dart';
-import '../platform/apple_tv.dart';
 import 'discord_config.dart';
 import 'discord_gateway.dart';
 import 'discord_presence.dart';
 
+/// Whether the phone builds' native Discord SDK path applies. Always false on
+/// Windows (Windows asks [DiscordSdkGateway.isAvailable] instead); nothing in
+/// the app reads it any more, it is kept only for an existing test.
 bool get supportsNativeDiscordPresence =>
     !kIsWeb &&
-    !isAppleTv &&
     (defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS);
 
-/// Social SDK activity transport (phones, and Windows builds that carry the
-/// SDK); the SDK owns authentication and reconnection.
+/// Social SDK activity transport for Windows builds that carry the SDK; the
+/// SDK owns authentication and reconnection.
 ///
-/// On Windows it is also watched from here: the SDK client is started again
-/// when it never gets ready or stays disconnected, and the activity is cleaned
-/// up before it is sent. Phones keep the plain behaviour.
+/// It is also watched from here: the SDK client is started again when it
+/// never gets ready or stays disconnected, and the activity is cleaned up
+/// before it is sent.
 class DiscordSdkGateway extends DiscordGateway {
   DiscordSdkGateway(
     String token, {
@@ -69,10 +70,6 @@ class DiscordSdkGateway extends DiscordGateway {
     return false;
   }
 
-  /// Taken once, so one gateway never changes rules halfway.
-  final bool _isWindows =
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
-
   /// Windows: the SDK turned out not to be usable after all, so the owner can
   /// switch to the raw gateway.
   final void Function()? onUnavailable;
@@ -97,12 +94,10 @@ class DiscordSdkGateway extends DiscordGateway {
       if (call.method == 'authFailed') {
         // Before the owner is asked: if it refreshes, the new start replaces
         // this wait; if it cannot, the wait brings the next try.
-        if (_isWindows) _onLoginFault();
+        _onLoginFault();
         await onAuthFailure?.call();
-      } else if (_isWindows) {
-        _onWindowsStatus('${call.arguments}');
       } else {
-        debugPrint('[discord] SDK ${call.method}: ${call.arguments}');
+        _onWindowsStatus('${call.arguments}');
       }
     });
     unawaited(_start());
@@ -111,28 +106,25 @@ class DiscordSdkGateway extends DiscordGateway {
   Future<void> _start() async {
     _started = false;
     final attempt = ++_attempt;
-    if (_isWindows) {
-      _ready = false;
-      _state = '';
-      _resendTimer?.cancel(); // a new client sends the status by itself
-      _lastStart = _now();
-      _startInFlight = true;
-      _arm(const Duration(seconds: 60));
-    }
+    _ready = false;
+    _state = '';
+    _resendTimer?.cancel(); // a new client sends the status by itself
+    _lastStart = _now();
+    _startInFlight = true;
+    _arm(const Duration(seconds: 60));
     final error = await _invoke('start', {
       'applicationId': DiscordConfig.applicationId,
       'token': _token,
     });
     // Only the newest start's answer ends the wait; an older one may come
     // back while the newer one is still on its way.
-    if (_isWindows && attempt == _attempt) _startInFlight = false;
+    if (attempt == _attempt) _startInFlight = false;
     if (_closed || !identical(_owner, this)) return;
     // Windows: a newer start replaced this one; its answer is the one that
     // counts.
-    if (_isWindows && attempt != _attempt) return;
+    if (attempt != _attempt) return;
     if (error != null) {
-      if (_isWindows &&
-          !_closing &&
+      if (!_closing &&
           (error == _missingPlugin || error == 'DISCORD_SDK_UNAVAILABLE')) {
         _watchdog?.cancel();
         onUnavailable?.call();
@@ -291,7 +283,7 @@ class DiscordSdkGateway extends DiscordGateway {
   /// watchdog that fired while offline has been used up (see [_keepWatching]).
   @override
   void retryNow() {
-    if (!_isWindows || _closed || _closing || _ready) return;
+    if (_closed || _closing || _ready) return;
     if (!identical(_owner, this)) return;
     // A focus change must not restart the client over and over offline.
     if (BootConnectivity.instance.offline.value) return;
@@ -453,11 +445,7 @@ class DiscordSdkGateway extends DiscordGateway {
     final activity = _activity;
     unawaited(
       _invoke(activity == null ? 'clear' : 'update', {
-        'activity': activity == null
-            ? null
-            : _isWindows
-            ? _windowsActivity(activity)
-            : activity.toJson(DiscordConfig.applicationId),
+        'activity': activity == null ? null : _windowsActivity(activity),
         'status': _status,
       }),
     );
@@ -466,12 +454,10 @@ class DiscordSdkGateway extends DiscordGateway {
   @override
   Future<void> clearThenClose() async {
     if (_closed) return;
-    if (_isWindows) {
-      // Nothing may start the client again on the way out.
-      _closing = true;
-      _stopWatchdog();
-      _resendTimer?.cancel();
-    }
+    // Nothing may start the client again on the way out.
+    _closing = true;
+    _stopWatchdog();
+    _resendTimer?.cancel();
     setPresence(null, status: _status);
     await Future<void>.delayed(const Duration(milliseconds: 400));
     await close();

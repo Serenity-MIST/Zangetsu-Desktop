@@ -9,15 +9,17 @@ import 'package:flutter/foundation.dart';
 Future<bool> Function(String path)? debugRecycleOverride;
 
 /// Moves a file or folder to the Windows Recycle Bin so the user can
-/// restore it. Returns false when it could not (not Windows, missing path,
-/// path too long, shell error); nothing is deleted in that case.
+/// restore it. Returns false when it could not (missing path, path too
+/// long, shell error); nothing is deleted in that case.
 ///
 /// The shell call runs on a background isolate, like the free-space check in
 /// windows_download_storage.dart, so a large folder never blocks the UI.
 Future<bool> moveToRecycleBin(String path) async {
   final override = debugRecycleOverride;
   if (override != null) return override(path);
-  if (!Platform.isWindows || path.isEmpty || path.contains('\u0000')) {
+  // Windows-only app: the old "not Windows" guard always passed, so only the
+  // path checks remain.
+  if (path.isEmpty || path.contains('\u0000')) {
     return false;
   }
   // The Recycle Bin needs a full path with backslashes.
@@ -29,14 +31,13 @@ Future<bool> moveToRecycleBin(String path) async {
   }
 }
 
-/// Deletes [entity] the gentle way: Recycle Bin on Windows, falling back to
-/// a permanent recursive delete when recycling fails or off Windows.
+/// Deletes [entity] the gentle way: Recycle Bin first, falling back to a
+/// permanent recursive delete when recycling fails.
 Future<void> deleteToRecycleBinOrPermanently(FileSystemEntity entity) async {
   if (!await entity.exists()) return;
-  if (debugRecycleOverride != null || Platform.isWindows) {
-    if (await moveToRecycleBin(entity.path)) return;
-  }
-  // Recycling failed or is unavailable; delete for good (it may have
+  // Always try the Recycle Bin first (the app only runs on Windows).
+  if (await moveToRecycleBin(entity.path)) return;
+  // Recycling failed; delete for good (it may have
   // vanished meanwhile, which is fine).
   if (await entity.exists()) await entity.delete(recursive: true);
 }

@@ -1,5 +1,4 @@
 import 'package:watch_app/core/notify/notify_sync.dart';
-import 'package:watch_app/core/notify/cs_notify.dart';
 import 'package:watch_app/core/backup/notifications_backup.dart';
 import 'package:watch_app/core/notify/episode_alert_log.dart';
 import 'dart:async';
@@ -14,9 +13,8 @@ import 'package:watch_app/core/hive/source_icon_store.dart';
 import 'package:watch_app/core/lnreader/novel_cloudflare.dart';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, debugPrint, defaultTargetPlatform, kDebugMode;
-import 'package:flutter/services.dart' show MethodChannel, rootBundle;
+import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:get_it/get_it.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestClient;
@@ -27,8 +25,6 @@ import '../backup/backup_cloud.dart';
 import '../logging/log_report_service.dart';
 import '../mangayomi/mangayomi_manager.dart';
 import '../announce/announcement_service.dart';
-import '../cache/app_image_cache.dart';
-import '../platform/apple_tv.dart';
 import '../platform/app_paths.dart';
 import '../playback/category_store.dart';
 import '../playback/series_groups.dart';
@@ -153,8 +149,6 @@ import '../../features/home/lists_hub_data.dart';
 import '../../features/home/lists_hub_models.dart';
 import '../../features/watch_together/watch_room_service.dart';
 import '../../features/watch_together/watch_together_controller.dart';
-import '../cast/cast_controller.dart';
-import '../cast/cast_proxy.dart';
 import '../supabase/supabase_service.dart';
 
 final GetIt sl = GetIt.instance;
@@ -165,34 +159,6 @@ String? localSyncUserId(AuthState state, String? sessionUserId) {
   if (state.status == AuthStatus.unknown) return sessionUserId;
   return state.isLoggedIn ? state.user!.id : null;
 }
-
-/// TV-only deferred boot work. Must not run during [initDependencies] on
-/// Apple TV (splash wedge). Android TV skips [loadAll] entirely — metadata
-/// Home does not need JS providers, and evaluating hanging sources blocked
-/// D-pad for seconds.
-Future<void> Function()? _deferredAppleTvBoot;
-
-/// Runs work queued by [initDependencies] on TV. Call only after the splash
-/// gate ([WatchApp._boot]) has completed.
-Future<void> runDeferredAppleTvBootTasks() async {
-  final task = _deferredAppleTvBoot;
-  _deferredAppleTvBoot = null;
-  if (task == null) {
-    tvosProvidersReady = true;
-    return;
-  }
-  try {
-    await task().timeout(const Duration(seconds: 30));
-  } catch (e, st) {
-    debugPrint('[boot] tvOS deferred provider load failed: $e\n$st');
-  } finally {
-    tvosProvidersReady = true;
-  }
-}
-
-/// True once [runDeferredAppleTvBootTasks] has finished (success or failure).
-/// Home must not call into provider JS before this on TV.
-bool tvosProvidersReady = false;
 
 /// Browser-like default headers for LNReader plugin requests — a straight
 /// mirror of LNReader's own `makeInit` (src/plugins/helpers/fetch.ts). Some
@@ -217,21 +183,6 @@ const Map<String, String> _lnreaderBrowserHeaders = {
   'Cache-Control': 'max-age=0',
 };
 
-/// Headers alone don't clear webnovel.com's Cloudflare bot-fight — confirmed
-/// on-device, still 403 with the full browser header block above. That gate
-/// is on the TLS/JA3 fingerprint, and dart:io/Dio's doesn't pass it. Android's
-/// native OkHttp (Conscrypt/BoringSSL) has a Chrome-like fingerprint that
-/// does — it's how the real LNReader app (RN → OkHttp) gets through — so on
-/// Android the LNReader fetch tries this channel (see NovelHttp.kt) before
-/// falling back to Dio. iOS/other platforms never touch this and keep using
-/// Dio as before.
-const MethodChannel _novelHttp = MethodChannel('zangetsu/novel_http');
-
-/// One-time app bootstrap: Hive boxes, Dio, the shared provider runtime,
-/// the provider registry (built-in providers seeded from assets + any
-/// repo-installed providers), and the bundled extractors.
-const _deviceChannel = MethodChannel('com.spyou.watch_app/device');
-
 /// Simkl requires these on every request — the API and the static data files
 /// alike. Without them our traffic doesn't appear in their debug log at all,
 /// so when something breaks on their side they have nothing to look at. The
@@ -251,32 +202,21 @@ void applySimklConventions(RequestOptions options) {
   options.headers['User-Agent'] = '$kAppName/$kAppVersion';
 }
 
+/// One-time app bootstrap: Hive boxes, Dio, the shared provider runtime,
+/// the provider registry (built-in providers seeded from assets + any
+/// repo-installed providers), and the bundled extractors.
 Future<void> initDependencies({
   void Function(String)? onProgress,
   bool Function()? isOffline,
 }) async {
   onProgress?.call('detecting device');
-  // Detect device class first so every subsequent registration can gate on it.
-  // Wrapped in try/catch: no native handler (tests, iOS, web) → phone behavior.
-  // tvOS has no Android `isTv` channel; [isAppleTv] covers Apple TV.
-  bool isTv = false;
-  try {
-    isTv = (await _deviceChannel.invokeMethod<bool>('isTv')) ?? false;
-  } catch (_) {
-    isTv = false;
-  }
-  if (!isTv && isAppleTv) isTv = true;
-  isTv = resolveIsTvMode(
-    deviceIsTv: isTv,
-    forceTvPreview: const bool.fromEnvironment('ZANGETSU_TV_PREVIEW'),
-    debugBuild: kDebugMode,
-  );
-  if (isTv) tvosProvidersReady = false;
-  sl.registerSingleton<AppMode>(AppMode(isTv: isTv));
+  // The Windows app is never in TV mode: the Windows runner has no `isTv`
+  // device channel, so the flag that every registration and screen reads is
+  // always false.
+  sl.registerSingleton<AppMode>(const AppMode(isTv: false));
 
   await initHiveForApp();
   onProgress?.call('opening local settings and library');
-  if (isAppleTv) await AppImageCache.init();
   // Cache of the signed-in user so the logged-in UI appears INSTANTLY on boot
   // (AuthCubit reads it before the network session check). See AuthCubit.restore.
   await openBoxSafely(AuthCubit.cacheBoxName);
@@ -342,20 +282,18 @@ Future<void> initDependencies({
   // is the one lock on every platform. Kept only so an old PIN is verified
   // once and moved into the synced lock (profile_unlock.dart), and honoured
   // offline until it can be moved. Refreshed when profiles or account change.
-  if (Platform.isWindows) {
-    final pinStore = ProfilePinStore(
-      storage: SecurePinStorage(),
-      owner: () => currentUserId() ?? 'local',
-    );
-    sl.registerSingleton<ProfilePinStore>(pinStore);
-    Future<void> reloadPins() => pinStore.load(
-      sl<ViewerProfileStore>().profiles.map((profile) => profile.id),
-    );
-    sl<ViewerProfileStore>().revision.addListener(
-      () => unawaited(reloadPins()),
-    );
-    unawaited(reloadPins());
-  }
+  final pinStore = ProfilePinStore(
+    storage: SecurePinStorage(),
+    owner: () => currentUserId() ?? 'local',
+  );
+  sl.registerSingleton<ProfilePinStore>(pinStore);
+  Future<void> reloadPins() => pinStore.load(
+    sl<ViewerProfileStore>().profiles.map((profile) => profile.id),
+  );
+  sl<ViewerProfileStore>().revision.addListener(
+    () => unawaited(reloadPins()),
+  );
+  unawaited(reloadPins());
 
   sl.registerSingleton<ProfileLockStore>(
     SyncedProfileLockStore(
@@ -498,24 +436,12 @@ Future<void> initDependencies({
   await HomeCache.init();
   await PlaybackPrefs.init();
   await CustomPosterPrefs.init();
-  // One-time: Android phones default to the native ExoPlayer player. Absent
-  // choices (fresh installs) AND the old Built-in default (empty string —
-  // that was the default, not a stance) both move; real external apps stay.
-  // v2: the first pass stamped the flag before empty-string boxes were
-  // covered, so bump the key to run the wider rule once. TV never reads
-  // externalPlayerPackage so no TV gate is needed beyond isTv.
-  final playbackBox = Hive.box<dynamic>(PlaybackPrefs.boxName);
-  const migrationKey = 'playerEngineMigratedV2';
-  final defaultEngine = resolveDefaultPlayerPackage(
-    isAndroidPhone: Platform.isAndroid && !isTv,
-    storedPackage: playbackBox.get('externalPlayerPackage') as String?,
-    alreadyMigrated: playbackBox.containsKey(migrationKey),
-  );
-  await playbackBox.put(migrationKey, true);
-  if (defaultEngine != null) {
-    await playbackBox.put('externalPlayerPackage', defaultEngine);
-    await playbackBox.put('externalPlayerLabel', 'Android Player');
-  }
+  // The one-time "default to the Android player" migration only ever changed
+  // Android phones. On Windows it just stamped this flag, which is still
+  // written so the saved playback settings (and backups of them) stay the same.
+  await Hive.box<dynamic>(
+    PlaybackPrefs.boxName,
+  ).put('playerEngineMigratedV2', true);
   sl.registerSingleton<PlaybackPrefs>(PlaybackPrefs());
   sl.registerLazySingleton<MpvPlayerPool>(
     MpvPlayerPool.new,
@@ -688,23 +614,19 @@ Future<void> initDependencies({
   );
 
   // Windows: sharper TMDB posters for catalogue cards, looked up in the
-  // background one at a time (phone and TV keep their pictures).
-  if (defaultTargetPlatform == TargetPlatform.windows) {
-    await TmdbPosterService.init();
-    sl.registerSingleton<TmdbPosterService>(
-      TmdbPosterService(
-        dio,
-        episodeMeta: sl<EpisodeMetadataService>(),
-        offline: BootConnectivity.instance.offline,
-      ),
-    );
-  }
+  // background one at a time.
+  await TmdbPosterService.init();
+  sl.registerSingleton<TmdbPosterService>(
+    TmdbPosterService(
+      dio,
+      episodeMeta: sl<EpisodeMetadataService>(),
+      offline: BootConnectivity.instance.offline,
+    ),
+  );
 
   // Accurate OP/ED skip times for anime (AniList → MAL id → AniSkip). On
   // Windows the answers are also saved on this PC so skipping works offline.
-  if (defaultTargetPlatform == TargetPlatform.windows) {
-    await SkipService.init();
-  }
+  await SkipService.init();
   sl.registerSingleton<SkipService>(SkipService(dio));
   // Content-warnings card shown when playback starts (IMDb parents guide).
   sl.registerSingleton<ParentalGuideService>(ParentalGuideService(dio));
@@ -737,11 +659,9 @@ Future<void> initDependencies({
   );
   // Windows "Schedule and lists" page data: one shared instance whose Hive
   // cache is already open on the page's first frame, so it renders instantly.
-  if (defaultTargetPlatform == TargetPlatform.windows) {
-    final listsHub = ListsHubDataImpl();
-    await listsHub.ensureLoaded();
-    sl.registerSingleton<ListsHubData>(listsHub);
-  }
+  final listsHub = ListsHubDataImpl();
+  await listsHub.ensureLoaded();
+  sl.registerSingleton<ListsHubData>(listsHub);
   // Manual match corrections (the sync sheet's "Change match"): show → chosen
   // tracker entry id, persisted so a fixed match sticks.
   await TrackerBindingStore.init();
@@ -837,50 +757,6 @@ Future<void> initDependencies({
       final mergedHeaders = {..._lnreaderBrowserHeaders, ...pluginHeaders};
       final method = (init['method'] as String?)?.toUpperCase() ?? 'GET';
 
-      // Native HTTP first on mobile: headers alone don't get past
-      // webnovel.com's Cloudflare check (confirmed on-device — still 403 with
-      // the block above), because that gate is on the TLS fingerprint, not the
-      // request shape. The native stacks present a browser-like fingerprint
-      // that gets through — OkHttp/Conscrypt on Android, URLSession on iOS.
-      // Any failure here (missing channel, thrown exception, desktop/web/tests)
-      // just falls through to the same Dio request that ran before this existed.
-      if (Platform.isAndroid || Platform.isIOS) {
-        try {
-          final res = await _novelHttp.invokeMapMethod<String, dynamic>(
-            'request',
-            {
-              'url': url,
-              'method': method,
-              'headers': mergedHeaders.map((k, v) => MapEntry(k, v.toString())),
-              'body': init['body'] is String
-                  ? init['body'] as String
-                  : init['body']?.toString(),
-            },
-          );
-          if (res != null) {
-            // Cloudflare wants a human to pass a challenge. Latched rather than
-            // thrown: the plugin is JS and swallows its own fetch failures, so
-            // an exception never leaves the runtime. HomeCubit reads the latch
-            // when a load comes back empty and offers the solver.
-            if (res['cloudflare'] == true) {
-              NovelCloudflare.needsSolve(res['url'] as String? ?? url);
-            }
-            return LnReaderHttpResponse(
-              status: (res['status'] as num?)?.toInt() ?? 0,
-              body: res['body'] as String? ?? '',
-              url: res['url'] as String? ?? url,
-              headers: res['headers'] is Map
-                  ? (res['headers'] as Map).map(
-                      (k, v) => MapEntry(k.toString(), v.toString()),
-                    )
-                  : const {},
-            );
-          }
-        } catch (_) {
-          // Fall through to Dio below.
-        }
-      }
-
       final res = await dio.request<String>(
         url,
         data: init['body'],
@@ -894,14 +770,13 @@ Future<void> initDependencies({
           validateStatus: (_) => true,
         ),
       );
-      // Windows uses Dio rather than the mobile NovelHttp bridge. Preserve
-      // the response for the plugin, but expose genuine challenges to Home.
-      if (Platform.isWindows &&
-          looksLikeCfChallenge(
-            status: res.statusCode ?? 0,
-            body: res.data ?? '',
-            cfMitigated: res.headers.value('cf-mitigated'),
-          )) {
+      // Preserve the response for the plugin, but expose genuine challenges
+      // to Home.
+      if (looksLikeCfChallenge(
+        status: res.statusCode ?? 0,
+        body: res.data ?? '',
+        cfMitigated: res.headers.value('cf-mitigated'),
+      )) {
         NovelCloudflare.needsSolve(res.realUri.toString());
       }
       return LnReaderHttpResponse(
@@ -932,7 +807,7 @@ Future<void> initDependencies({
     MangayomiExtensionService(await writableAppSubdir('mangayomi')),
     // Windows has no native cookie channel; hand Mangayomi the cookies and
     // browser user agent saved by the desktop verification browser instead.
-    sessionHeaders: Platform.isWindows ? _desktopSessionHeaders : null,
+    sessionHeaders: _desktopSessionHeaders,
     profiles: profileSources,
   );
   await mangayomiManager.init();
@@ -969,9 +844,6 @@ Future<void> initDependencies({
       notifications: NotificationsBackup(
         subscriptions: () => sl<SubscriptionStore>(),
         announcements: () => sl<AnnouncementStore>(),
-        // CloudStream alerts run in a native background job, which has to learn
-        // about restored subscriptions.
-        onSubscriptionsChanged: CsNotify.sync,
       ),
       stremio: () => sl<StremioBackup>(),
       authorize: () => (sl<ProfileLockStore>() as SyncedProfileLockStore)
@@ -1017,10 +889,7 @@ Future<void> initDependencies({
           (id) => manager.installedIds.contains(id),
         );
       }
-      // Metadata home on TV loads from AniList/TMDB — no JS providers needed.
-      // Reloading here after a slow background loadAll only blocks toggles.
-      if (!isTv &&
-          sl.isRegistered<HomeCubit>() &&
+      if (sl.isRegistered<HomeCubit>() &&
           sl.isRegistered<SourceRepository>() &&
           sl<SourceRepository>().hasSource(sl<ActiveSourceCubit>().state)) {
         sl<HomeCubit>().load();
@@ -1047,19 +916,9 @@ Future<void> initDependencies({
     );
   }
 
-  // Phone: load every enabled provider during splash (same as always). TV:
-  // skip loadAll — metadata Home/search never touch JS, and hanging sources
-  // (miruro, uhdmovies, …) freeze the isolate for their timeout each.
-  // Playback still loads a source on demand via ensureRuntimeLoaded.
-  if (!isTv) {
-    onProgress?.call('loading enabled JavaScript sources');
-    await loadProviders();
-  } else {
-    debugPrint(
-      '[boot] TV detected — skipping loadAll; '
-      'providers load on demand via ensureRuntimeLoaded',
-    );
-  }
+  // Load every enabled provider during splash.
+  onProgress?.call('loading enabled JavaScript sources');
+  await loadProviders();
 
   // Push every saved per-provider settings row into the runtime so the
   // first provider call sees the user's choices. Strip the repoUrl prefix
@@ -1074,7 +933,7 @@ Future<void> initDependencies({
   // failure is caught and logged; it must never propagate to the caller.
   // Named so the Windows load-failure notice's Retry can run it again.
   Future<void> bootAniyomi() async {
-    if (Platform.isWindows && !DesktopExtensionRuntime.isAvailable) {
+    if (!DesktopExtensionRuntime.isAvailable) {
       // src-10 (Windows): engine files missing - list the installed Aniyomi
       // extensions in the startup notice instead of dropping them silently.
       await reportMissingExtensionEngine(
@@ -1146,15 +1005,12 @@ Future<void> initDependencies({
   //     an install would "succeed" and then silently vanish on the next launch
   //     — no error anywhere. The box is opened BEFORE the isEmpty early-return
   //     so a first-ever install still has somewhere to write.
-  //  2. It is the single Platform.isAndroid gate for the whole Mihon stack.
-  //     MihonProvider deliberately carries no in-provider guards (the anime
-  //     twin's are dead code — a missing channel already degrades to empty),
-  //     so the check lives here, where it covers boot-reload, the source
-  //     picker's listing, and every data call in one place: on iOS nothing is
-  //     ever loaded, so no MihonProvider is ever constructed.
+  //  2. It is the single gate for the whole Mihon stack: without the desktop
+  //     extension engine nothing is ever loaded, so no MihonProvider is ever
+  //     constructed.
   // Named so the Windows load-failure notice's Retry can run it again.
   Future<void> bootMihon() async {
-    if (!Platform.isAndroid && !DesktopExtensionRuntime.isAvailable) {
+    if (!DesktopExtensionRuntime.isAvailable) {
       // src-10 (Windows): engine files missing - list the installed Mihon
       // extensions in the startup notice instead of dropping them silently.
       await reportMissingExtensionEngine(
@@ -1328,15 +1184,6 @@ Future<void> initDependencies({
   // registering it costs nothing but makes the toggle instant.
   await registerZangetsuMode(sl);
 
-  // TV never started loadAll above. Reapply the saved active source once the
-  // shell is up (CloudStream/Aniyomi may still land later via their microtasks).
-  if (isTv) {
-    _deferredAppleTvBoot = () async {
-      onProviderLoadFinished();
-    };
-    tvosProvidersReady = true;
-  }
-
   // Now that SourceRepository can enumerate loaded sources, make sure the
   // restored content mode points at a source that belongs to it (e.g. a
   // novel-mode launch shouldn't show an anime source). No-op for anime mode
@@ -1378,9 +1225,6 @@ Future<void> initDependencies({
       subscriptions: sl<SubscriptionStore>(),
       announcements: sl<AnnouncementStore>(),
       currentUserId: currentUserId,
-      // CloudStream's background job (native) has to learn about shows that
-      // arrived from the account.
-      onSubscriptionsChanged: CsNotify.sync,
       sourceName: (id) {
         final name = sl<CatalogueRepository>().displayName(id);
         return name.isEmpty || name == id ? null : name;
@@ -1409,21 +1253,6 @@ Future<void> initDependencies({
     ChapterDownloader(sl<SourceRepository>(), sl<ChapterDownloadStore>()),
   );
   unawaited(sl<ChapterDownloader>().resumeInterrupted());
-
-  // Chromecast session controller. Wraps the native zangetsu/cast channel.
-  // init() is guarded: if the native side is absent (non-Android, test) the
-  // controller stays in CastState.unavailable and never throws.
-  sl.registerSingleton<CastController>(CastController());
-  try {
-    await sl<CastController>().init();
-  } catch (_) {
-    // Native side missing or init failed — state already defaults to unavailable.
-  }
-
-  // On-device HTTP proxy that lets the Chromecast play header-locked streams
-  // (it injects the request headers the Cast receiver can't send). Lazily
-  // started only when a cast hand-off actually happens.
-  sl.registerLazySingleton<CastProxyServer>(() => CastProxyServer());
 
   // Home data cubit as a singleton so the splash can warm it (preload the
   // rows for the active source) while the intro animation plays — Home then

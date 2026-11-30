@@ -1,12 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:device_info_plus/device_info_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../app_config.dart';
-import '../app_mode.dart';
 import '../di/injector.dart';
 import '../mode/content_mode_cubit.dart';
 import '../repository/source_repository.dart';
@@ -122,7 +120,9 @@ class LogReportService {
     } catch (_) {
       out['X-Device'] = 'unknown';
     }
-    put('X-Form', () => sl<AppMode>().isTv ? 'tv' : 'phone');
+    // The Windows app is never in TV mode, so the form is always the non-TV
+    // value the intake Worker already knows ('phone').
+    put('X-Form', () => 'phone');
     put('X-Sources', () => sourcesSummary(
           sl<SourceRepository>().pickableSources.map((s) => s.id).toList(),
         ));
@@ -162,29 +162,11 @@ class LogReportService {
     return 'js:$js cs:$cs ani:$ani mihon:$mihon lnr:$lnr';
   }
 
-  /// Model and OS, e.g. `Xiaomi 2209116AG - Android 15 (SDK 35)`.
+  /// The OS name and version, e.g. `windows "Windows 11 Pro" 10.0 (Build …)`.
   ///
-  /// Separators are plain ASCII on purpose: this rides in an HTTP header, and
-  /// [ascii] would strip a nicer '·' and run the words together.
-  ///
-  /// `Platform.operatingSystemVersion` alone said "android 15", which is no
-  /// help at all when half the open bugs are specific to one TV.
+  /// It rides in an HTTP header, so [ascii] cleans it before it is sent.
   @visibleForTesting
   static Future<String> deviceLabel() async {
-    try {
-      final info = DeviceInfoPlugin();
-      if (Platform.isAndroid) {
-        final a = await info.androidInfo;
-        return '${a.manufacturer} ${a.model} - Android '
-            '${a.version.release} (SDK ${a.version.sdkInt})';
-      }
-      if (Platform.isIOS) {
-        final i = await info.iosInfo;
-        return '${i.model} - iOS ${i.systemVersion}';
-      }
-    } catch (_) {
-      /* fall through to the plain one */
-    }
     try {
       return '${Platform.operatingSystem} ${Platform.operatingSystemVersion}';
     } catch (_) {

@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// Windows only: remembers extension sources that failed because they use an
+/// Remembers extension sources that failed because they use an
 /// Android feature the Windows extension engine does not have yet.
 ///
 /// Why: the Windows engine ships Android's classes partly as empty stand-ins
@@ -30,9 +30,9 @@ class DesktopExtensionUnsupported {
   }
 
   /// Remember that the source [sourceId] (for example `ani:123`) named [name]
-  /// hit a stub. Ignored on platforms other than Windows.
+  /// hit a stub. (The app only runs on Windows, so the old "ignore on other
+  /// platforms" check is gone.)
   static void record({required String sourceId, required String name}) {
-    if (defaultTargetPlatform != TargetPlatform.windows) return;
     if (sourceId.isNotEmpty) _ids.add(sourceId);
     final n = name.trim().toLowerCase();
     if (n.isNotEmpty) _names.add(n);
@@ -51,9 +51,8 @@ class DesktopExtensionUnsupported {
       '$name uses an Android feature the Windows engine does not support yet.';
 
   /// The dead-end text for [name]: the "Android feature" wording when that
-  /// source was recorded on Windows, otherwise [fallback] unchanged.
+  /// source was recorded, otherwise [fallback] unchanged.
   static String deadEndText(String name, String fallback) {
-    if (defaultTargetPlatform != TargetPlatform.windows) return fallback;
     return hasName(name) ? messageFor(name) : fallback;
   }
 

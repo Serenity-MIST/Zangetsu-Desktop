@@ -24,7 +24,7 @@ class DesktopOAuth {
 
   /// True only on a Windows host, where custom schemes live in the registry.
   static bool get usesRegisteredCallback =>
-      debugIsWindowsHost ?? (!kIsWeb && Platform.isWindows);
+      debugIsWindowsHost ?? Platform.isWindows;
 
   /// Registers the current executable as the per-user callback destination
   /// for [scheme]. Called only when starting a connection, including after

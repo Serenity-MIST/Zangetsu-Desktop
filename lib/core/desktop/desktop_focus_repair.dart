@@ -27,8 +27,9 @@ abstract final class DesktopFocusRepair {
   // True while a post-frame [run] is already queued (debounce).
   static bool _scheduled = false;
 
-  // New UI behaviour is gated on the target platform so phones never run it
-  // and widget tests can switch it on.
+  // Always true in the Windows app. Kept as a gate (not collapsed to true)
+  // because widget tests run on a non-Windows target platform by default and
+  // switch the repair on only when they override it to Windows.
   static bool get _enabled => defaultTargetPlatform == TargetPlatform.windows;
 
   /// Adds (or moves to newest) a page's key node.
@@ -54,8 +55,9 @@ abstract final class DesktopFocusRepair {
   }
 
   /// Replacement for `FocusScope.of(context).unfocus()` (closing a keyboard
-  /// / leaving a text field). Phone keeps exactly that call. On Windows that
-  /// call parked focus on the route scope and wiped its history, killing the
+  /// / leaving a text field). Off Windows (only widget tests that keep the
+  /// default target platform) it is exactly that call. On Windows that call
+  /// parked focus on the route scope and wiped its history, killing the
   /// page keys; here only a focused text field is left, focus goes back to
   /// the node focused before it, and the repair covers the rest.
   static void dropFocus(BuildContext context) {

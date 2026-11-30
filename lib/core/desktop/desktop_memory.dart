@@ -1,14 +1,12 @@
 import 'dart:io';
 
 import 'package:device_info_plus/device_info_plus.dart';
-import 'package:flutter/foundation.dart';
 
 /// How much memory the Windows PC has, read once at boot.
 ///
-/// Several Windows-only settings (image cache size, how many pages stay
-/// open, the CloudStream engine's heap, the player buffer) are chosen from
-/// this so an 8 GB laptop is not pushed into paging. Off Windows nothing here
-/// is read and every answer is "unknown", so phone and TV keep their values.
+/// Several settings (image cache size, how many pages stay open, the
+/// CloudStream engine's heap, the player buffer) are chosen from this so an
+/// 8 GB laptop is not pushed into paging.
 class DesktopMemory {
   DesktopMemory._();
 
@@ -27,7 +25,9 @@ class DesktopMemory {
   /// Reads the installed memory on Windows. Safe to call more than once and
   /// never throws: a failure just leaves the size unknown.
   static Future<int> load() async {
-    if (systemMemoryMb > 0 || kIsWeb || !Platform.isWindows) {
+    // The app only runs on Windows, so the old web / non-Windows early return
+    // is gone; only an already-read size short-circuits here.
+    if (systemMemoryMb > 0) {
       return systemMemoryMb;
     }
     // Testing aid: ZANGETSU_SIMULATE_RAM_MB=8192 makes a bigger PC behave

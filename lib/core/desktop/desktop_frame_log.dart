@@ -46,8 +46,9 @@ class DesktopFrameLog {
   }) {
     final onWindows =
         windows ??
-        (!kIsWeb &&
-            Platform.isWindows &&
+        // Windows-only app, so the old web check is gone; the platform checks
+        // stay because tests can override the target platform.
+        (Platform.isWindows &&
             defaultTargetPlatform == TargetPlatform.windows);
     if (!onWindows || _running != null) return _running != null;
     final env = environment ?? Platform.environment;

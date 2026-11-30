@@ -226,14 +226,9 @@ class DiscordGateway {
   bool _ready = false;
   bool _closed = false;
 
-  /// Windows only: growing waits between failed connects, and a stop after
-  /// repeated identical failures. Phone and TV keep the fixed 5s retry.
-  final bool _backoff = _windows;
-
-  /// Windows only: send the OAuth (Social Layer) identify shape. Other
-  /// platforms that use this raw gateway keep the old payload.
-  static bool get _windows =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+  // The Windows rules always apply here: growing waits between failed
+  // connects with a stop after repeated identical failures, and the OAuth
+  // (Social Layer) identify shape. The phone/TV fixed 5s retry was removed.
   final DiscordReconnectPolicy _policy;
   Timer? _retryTimer;
 
@@ -261,7 +256,7 @@ class DiscordGateway {
 
   /// While a failure series runs on Windows the per-try lines (opening,
   /// HELLO, IDENTIFY, closed) are muted so the log keeps one line per series.
-  bool get _quiet => _backoff && _policy.failures > 0;
+  bool get _quiet => _policy.failures > 0;
 
   void _log(String line) {
     if (!_quiet) debugPrint(line);
@@ -281,7 +276,7 @@ class DiscordGateway {
   /// network came back, or the window was focused). Does nothing while
   /// connected, or once the gateway gave up.
   void retryNow() {
-    if (!_backoff || _closed || _closing || gaveUp) return;
+    if (_closed || _closing || gaveUp) return;
     if (!(_retryTimer?.isActive ?? false)) return;
     debugPrint('[discord] gateway retrying now');
     _open();
@@ -292,22 +287,20 @@ class DiscordGateway {
     _ready = false;
     _opens++;
     _log('[discord] gateway opening $_url');
-    if (_backoff) {
-      _readyTimer = Timer(readyTimeout, () {
-        if (_closed || _ready) return;
-        _log(
-          '[discord] gateway not READY after ${readyTimeout.inSeconds}s — '
-          'reconnecting',
-        );
-        _scheduleReconnect();
-      });
-    }
+    _readyTimer = Timer(readyTimeout, () {
+      if (_closed || _ready) return;
+      _log(
+        '[discord] gateway not READY after ${readyTimeout.inSeconds}s — '
+        'reconnecting',
+      );
+      _scheduleReconnect();
+    });
     try {
       _ch = WebSocketChannel.connect(Uri.parse(_url));
       // The stream below already reports a failed connect; the same error
       // also lands on this future, where nobody listens and it would end up
       // in the log as an app error.
-      if (_backoff) _ch!.ready.ignore();
+      _ch!.ready.ignore();
       _sub = _ch!.stream.listen(
         _onMessage,
         onDone: _onDone,
@@ -348,9 +341,7 @@ class DiscordGateway {
         _reconnect();
       case 9: // invalid session
         // Windows keeps wording the shareable-log redaction leaves readable.
-        debugPrint(defaultTargetPlatform == TargetPlatform.windows
-            ? '[discord] gateway login rejected (op 9)'
-            : '[discord] gateway invalid session (op 9) — token/identify rejected');
+        debugPrint('[discord] gateway login rejected (op 9)');
         unawaited(_onInvalidSession());
         return;
       case 0: // dispatch
@@ -359,7 +350,7 @@ class DiscordGateway {
           _ready = true;
           _readyTimer?.cancel();
           _readyTimer = null;
-          if (_backoff && _policy.failures > 0) {
+          if (_policy.failures > 0) {
             debugPrint(
               '[discord] gateway recovered after ${_policy.failures} failed '
               'attempt(s)',
@@ -377,9 +368,8 @@ class DiscordGateway {
 
   void _identify() {
     _log('[discord] gateway IDENTIFY');
-    // Windows uses the OAuth-safe identify shape; other platforms keep the
-    // original payload unchanged (see [discordIdentifyPayload]).
-    _send(discordIdentifyPayload(_token, oauthShape: _windows));
+    // Windows uses the OAuth-safe identify shape (see [discordIdentifyPayload]).
+    _send(discordIdentifyPayload(_token, oauthShape: true));
   }
 
   /// Set (or clear, with null) the presence. Buffered until READY.
@@ -421,7 +411,7 @@ class DiscordGateway {
       'op': 3,
       // Windows: strip fields Discord rejects (empty / too long lines) so a
       // bad title cannot get the session closed after READY.
-      'd': _windows ? discordSanitizePresenceUpdate(d) : d,
+      'd': discordSanitizePresenceUpdate(d),
     });
   }
 
@@ -441,28 +431,15 @@ class DiscordGateway {
   /// Session rejected: let the owner refresh first (it rotates the token on
   /// this socket); a blind reconnect with a dead token just loops op 9.
   Future<void> _onInvalidSession() async {
-    if (_backoff) {
-      // Windows: if the refresh changed nothing, wait like after any other
-      // failure. Reconnecting at once with the same login spins. Taken before
-      // the refresh: a session rejected right after READY is a quick drop.
-      final wasReady = _ready;
-      final lived = _lived();
-      if (!await _ownerHandled()) {
-        _scheduleReconnect(wasReady: wasReady, lived: lived);
-      }
-      return;
+    // Windows: if the refresh changed nothing, wait like after any other
+    // failure. Reconnecting at once with the same login spins. Taken before
+    // the refresh: a session rejected right after READY is a quick drop.
+    final wasReady = _ready;
+    final lived = _lived();
+    if (!await _ownerHandled()) {
+      _scheduleReconnect(wasReady: wasReady, lived: lived);
     }
-    if (onAuthFailure != null) {
-      await onAuthFailure!();
-      if (_closed) return;
-      // Owner logged out (gateway dropped) or rotated the token (socket
-      // resumed) — either way nothing more to do here.
-      if (_gatewayDropped()) return;
-    }
-    _reconnect();
   }
-
-  bool _gatewayDropped() => _closed || _ch == null;
 
   /// Windows: asks the owner to deal with a rejected login. True when there
   /// is nothing left to do here: it reopened the socket, closed the gateway,
@@ -509,9 +486,7 @@ class DiscordGateway {
   void updateToken(String token) {
     _token = token;
     // Windows keeps wording the shareable-log redaction leaves readable.
-    debugPrint(defaultTargetPlatform == TargetPlatform.windows
-        ? '[discord] gateway login rotated — re-identifying'
-        : '[discord] gateway token rotated — re-identifying');
+    debugPrint('[discord] gateway login rotated — re-identifying');
     _reconnect();
   }
 
@@ -537,7 +512,7 @@ class DiscordGateway {
       'ready=$_ready closed=$_closed'
       '${reason == null || reason.isEmpty ? '' : ' reason="$reason"'}',
     );
-    if (_backoff && !_closed && code == 4004) {
+    if (!_closed && code == 4004) {
       unawaited(_onLoginRejectedClose());
       return;
     }
@@ -552,15 +527,7 @@ class DiscordGateway {
     Duration? lived,
   }) {
     _cleanupSocket();
-    if (_closed || (_backoff && _closing)) return;
-    if (!_backoff) {
-      debugPrint('[discord] gateway reconnect in 5s');
-      _retryTimer?.cancel();
-      _retryTimer = Timer(const Duration(seconds: 5), () {
-        if (!_closed) _open();
-      });
-      return;
-    }
+    if (_closed || _closing) return;
     // Windows: a socket that was READY and stayed up dropped normally, so
     // the series starts fresh; one that never got READY counts as a
     // failure, and one that got READY but was closed again at once counts

@@ -19,8 +19,8 @@ import '../platform/app_paths.dart';
 /// zangetsu-hang.log. The next start copies that into the normal log, so
 /// "export logs" contains it.
 ///
-/// Never started on phone, TV, in debug runs or in tests; [step] and [note]
-/// then do nothing.
+/// Never started in debug runs or in tests; [step] and [note] then do
+/// nothing.
 abstract final class DesktopHangWatch {
   static const _fileName = 'zangetsu-hang.log';
   static const _oldFileName = 'zangetsu-hang.old.log';
@@ -37,7 +37,8 @@ abstract final class DesktopHangWatch {
 
   /// Starts watching. Never throws: the app must start even if this cannot.
   static Future<void> start() async {
-    if (kDebugMode || kIsWeb || !Platform.isWindows || _started) return;
+    // Windows-only build: the old web/non-Windows guard was always false.
+    if (kDebugMode || _started) return;
     try {
       await _start(await getWritableAppDirectory());
     } catch (_) {
@@ -112,7 +113,7 @@ abstract final class DesktopHangWatch {
     }
   }
 
-  /// [start] against a folder, without the Windows release check.
+  /// [start] against a folder, without the release-mode check.
   @visibleForTesting
   static Future<void> debugStart(Directory dir) => _start(dir);
 

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'desktop_memory.dart';
@@ -22,7 +21,7 @@ const desktopImageCacheCountHighMemory = 800;
 /// Keeps the minimise listener alive for the whole session.
 AppLifecycleListener? _minimiseListener;
 
-/// Windows only (called from main behind Platform.isWindows): sizes the image
+/// Called once from main at start-up: sizes the image
 /// cache from the installed memory and empties the reusable part of it while
 /// the window is minimised, so a minimised app gives memory back. With more
 /// than 8 GB that only happens after ten minutes, so a quick look at another
@@ -81,11 +80,11 @@ class DesktopMinimisedImageClearer {
 /// rotation would push several shelves of posters out of the cache and they
 /// would be decoded again (a stutter) on the way back. Those PCs decode the
 /// banner at 2560 px instead (about 15 MB): still sharp on 1440p and only
-/// slightly softer on a full-screen 4K window. PCs with more memory, and
-/// every other platform, keep 3840.
+/// slightly softer on a full-screen 4K window. PCs with more memory keep 3840.
 int desktopBannerDecodeWidth() {
+  // The app only runs on Windows, so the old "is this Windows?" check is gone
+  // and only the installed memory decides.
   final lighter =
-      defaultTargetPlatform == TargetPlatform.windows &&
       DesktopMemory.systemMemoryMb <= DesktopMemory.lowMemoryLimitMb;
   return lighter ? 2560 : 3840;
 }

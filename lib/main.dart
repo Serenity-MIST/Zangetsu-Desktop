@@ -2,12 +2,11 @@ import 'core/notify/notify_sync.dart';
 import 'core/notify/episode_alert_log.dart';
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show File, Platform;
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart'
-    show ValueListenable, ValueNotifier, TargetPlatform, defaultTargetPlatform;
+    show ValueNotifier, TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -20,7 +19,6 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
 
 import 'core/analytics/analytics.dart';
 import 'core/app_config.dart';
-import 'core/app_mode.dart';
 import 'core/backup/auto_backup_runner.dart';
 import 'core/boot_network.dart';
 import 'core/desktop/desktop_context_menu.dart';
@@ -40,13 +38,8 @@ import 'features/auth/auth_connection_screen.dart';
 import 'core/stremio/stremio_sync.dart';
 import 'core/logging/app_logger.dart';
 import 'core/logging/crash_reports.dart';
-import 'core/platform/apple_tv.dart';
-import 'core/platform/android_mpv.dart';
-import 'core/platform/trusted_certificates.dart';
-import 'core/notify/cs_notify.dart';
 import 'core/notify/new_episode_inbox.dart';
 import 'core/notify/notification_service.dart';
-import 'core/notify/push_service.dart';
 import 'core/ui/home_rows_prefs.dart';
 import 'core/ui/route_observer.dart';
 import 'core/ui/poster_card.dart';
@@ -68,13 +61,10 @@ import 'core/locale/locale_controller.dart';
 import 'core/zmode/match_store.dart';
 import 'core/zmode/metadata_provider_prefs.dart';
 import 'core/zmode/zmode_prefs.dart';
-import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/app_font_prefs.dart';
 import 'core/theme/theme_controller.dart';
-import 'core/tv/tv_keyboard_bridge.dart';
 import 'core/tv/tv_route_pop_guard.dart';
-import 'core/tv/tv_viewport.dart';
 import 'core/ui/global_messenger.dart';
 import 'core/theme/theme_repaint_observer.dart';
 import 'features/auth/auth_cubit.dart';
@@ -82,47 +72,22 @@ import 'features/home/cubit/home_cubit.dart';
 import 'features/onboarding/boot_error_screen.dart';
 import 'features/onboarding/onboarding_screen.dart';
 import 'features/player/desktop_floating_player.dart';
-import 'features/player/in_app_mini_player.dart';
-import 'features/player/native_player_freeze.dart';
 import 'features/profiles/profile_launch_gate.dart';
 import 'features/shell/root_shell.dart';
 import 'features/watch_together/ui/party_bar.dart';
-import 'features/companion/companion_catalogue.dart';
-import 'features/companion/remote_session.dart';
 import 'features/watch_together/watch_together_controller.dart';
 import 'l10n/l10n.dart';
-import 'core/widget/continue_widget_service.dart';
 
 final _authConnectionPhase = ValueNotifier(AuthConnectionPhase.idle);
 bool _authConnectionVerified = false;
 bool _hadStoredAuthSession = false;
 String? _expectedAuthUserId;
 
-/// Windows shows the splash first and runs the network probe and account
-/// start-up behind it (shell-4), so clicking the icon offline never looks
-/// like nothing happened. Phone and TV keep the probe-before-runApp order.
-bool get _splashFirst => defaultTargetPlatform == TargetPlatform.windows;
+// Windows shows the splash first and runs the network probe and account
+// start-up behind it (shell-4), so clicking the icon offline never looks like
+// nothing happened. The phone/TV probe-before-runApp order was removed.
 
-/// Windows-only boot behaviour (connectivity watcher, sync status, reconnect
-/// sync, boot-stage log) is gated on this; phone and TV keep upstream's boot.
-bool get _windowsBoot => defaultTargetPlatform == TargetPlatform.windows;
-
-/// Image cache budget in MB: about 2% of the phone's RAM, kept between 80 and
-/// 200. Android only (reads /proc/meminfo); anywhere else it is the old 80.
-int _imageCacheBudgetMb() {
-  if (!Platform.isAndroid) return 80;
-  try {
-    final line = File(
-      '/proc/meminfo',
-    ).readAsLinesSync().firstWhere((l) => l.startsWith('MemTotal:'));
-    final kb = int.parse(RegExp(r'\d+').firstMatch(line)!.group(0)!);
-    return (kb / 1024 * 0.02).round().clamp(80, 200);
-  } catch (_) {
-    return 80;
-  }
-}
-
-/// Splash-first only: the pending "Try again" of an unreadable auth-route
+/// The pending "Try again" of an unreadable auth-route
 /// cache. The app is already running, so instead of replacing it with a
 /// second runApp the retry screen is drawn over it while this is non-null.
 final _authRouteRetry = ValueNotifier<Completer<void>?>(null);
@@ -142,43 +107,12 @@ Future<AuthRouteDecision> _selectLaunchAuthRoute() async {
     } catch (_) {
       // An unreadable routing cache must never silently select the old authority.
       final retry = Completer<void>();
-      if (_splashFirst) {
-        // The splash is already up: show the retry screen over it (see
-        // _AuthRouteRetryOverlay) and wait for the button.
-        _authRouteRetry.value = retry;
-        await retry.future;
-        _authRouteRetry.value = null;
-        continue;
-      }
-      runApp(
-        MaterialApp(
-          theme: ThemeData.dark(useMaterial3: true),
-          home: Scaffold(
-            body: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('Connection settings unavailable'),
-                  const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text(
-                      'Connect to the internet and try again.',
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                  FilledButton(
-                    onPressed: () {
-                      if (!retry.isCompleted) retry.complete();
-                    },
-                    child: const Text('Try again'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
+      // The splash is already up: show the retry screen over it (see
+      // _AuthRouteRetryOverlay) and wait for the button.
+      _authRouteRetry.value = retry;
       await retry.future;
+      _authRouteRetry.value = null;
+      continue;
     } finally {
       client.close();
     }
@@ -246,96 +180,43 @@ Future<void> main() async {
         CrashReports.record(error, stack, fatal: true);
         return true;
       };
-      // Install public roots before Firebase, Supabase, images, or providers
-      // create HTTPS clients. A broken asset falls back to platform validation.
-      if (Platform.isAndroid) {
-        try {
-          await installSupplementalTrustRoots();
-          AppLogger.instance.log('[tls] Supplemental public CA roots loaded');
-        } catch (e, st) {
-          AppLogger.instance.logError(e, st);
-        }
-      }
       final authRouteFuture = _selectLaunchAuthRoute();
       // Cap the in-memory image cache so a heavy source's posters + heroes can't
       // pile up and OOM-crash (default is 100 MB; libmpv adds a big native
       // baseline). On-screen images stay full quality; far-off-screen ones reload
-      // from the disk cache.
-      // Scaled to the phone: a flat 80 MB let the Detail page's big images push
-      // Home's posters out, so they reloaded on the way back. Small-RAM phones
-      // keep the 80 MB floor.
-      final imageCacheMb = _imageCacheBudgetMb();
-      PaintingBinding.instance.imageCache.maximumSizeBytes = imageCacheMb << 20;
+      // from the disk cache. This 80 MB / 300 image start is raised just below
+      // from the PC's memory.
+      PaintingBinding.instance.imageCache.maximumSizeBytes = 80 << 20;
       // Cap the count too — the byte ceiling alone lets lots of small images
       // (cast photos, credits) pile up.
-      PaintingBinding.instance.imageCache.maximumSize = imageCacheMb >= 120
-          ? 600
-          : 300;
-      // Windows only: size the image cache from the PC's memory, so scrolling
-      // back to a Home shelf finds its posters still decoded instead of
-      // decoding them again (which shows as stutter on high-DPI screens).
-      if (Platform.isWindows) await applyDesktopImageCacheBudget();
-      // Windows only, and only when started with ZANGETSU_FRAME_LOG=1:
-      // writes frame times to the log every 2 s while drawing.
-      if (Platform.isWindows) DesktopFrameLog.startIfAsked();
-      // Windows only: writes down what the app was doing when it stops
-      // responding, and shows it in the log on the next start.
-      if (Platform.isWindows) unawaited(DesktopHangWatch.start());
+      PaintingBinding.instance.imageCache.maximumSize = 300;
+      // Size the image cache from the PC's memory, so scrolling back to a Home
+      // shelf finds its posters still decoded instead of decoding them again
+      // (which shows as stutter on high-DPI screens).
+      await applyDesktopImageCacheBudget();
+      // Only when started with ZANGETSU_FRAME_LOG=1: writes frame times to the
+      // log every 2 s while drawing.
+      DesktopFrameLog.startIfAsked();
+      // Writes down what the app was doing when it stops responding, and shows
+      // it in the log on the next start.
+      unawaited(DesktopHangWatch.start());
       // Fire the list-reveal animations promptly as items scroll in — the
       // detector defaults to a 500ms batch interval, which would blank-flash each
       // card before it reveals.
       VisibilityDetectorController.instance.updateInterval = const Duration(
         milliseconds: 80,
       );
-      // Firebase Analytics. Guarded so a build without google-services.json (or a
-      // device without Play Services) still boots — analytics just stays off.
-      // This Windows port has no desktop Firebase project configuration.
-      if (!Platform.isWindows) {
-        try {
-          await Firebase.initializeApp().timeout(const Duration(seconds: 8));
-          Analytics.enabled = true;
-          // After initializeApp, and only if it worked — a build with no
-          // google-services.json has no Firebase to report to.
-          await CrashReports.enable();
-        } catch (e, st) {
-          AppLogger.instance.logError(e, st);
-        }
-      }
-      // Resolve Apple TV before Supabase / media_kit — Dart reports tvOS as iOS,
-      // and the version string often has no "tvos" token, so we ask the native
-      // runner. Must run before Supabase: its default auth deep-link observer uses
-      // app_links, which has no tvOS plugin (MissingPluginException).
-      final appleTv = await resolveAppleTv();
       // shell-4: Windows puts the splash up first and runs the network half
       // of boot behind it (WatchApp awaits [bootNetwork] before opening the
-      // local stores). Phone and TV still finish it before runApp.
-      Future<bool>? bootNetwork;
-      var bootOffline = false;
-      if (_splashFirst) {
-        bootNetwork = _bootNetwork(
-          appleTv: appleTv,
-          authRouteFuture: authRouteFuture,
-        );
-      } else {
-        bootOffline = await _bootNetwork(
-          appleTv: appleTv,
-          authRouteFuture: authRouteFuture,
-        );
-      }
-      // media_kit (libmpv) has no tvOS libs — Apple TV plays via AVPlayer instead.
-      // Calling ensureInitialized here prints + throws and used to derail boot.
-      // On old Android 8 / Fire TV the native libs can also fail to load; guard
-      // those so the UI still comes up (playback may be unavailable there).
-      if (!appleTv) {
-        try {
-          final library = Platform.isAndroid
-              ? await resolveAndroidMpvLibrary()
-              : null;
-          MediaKit.ensureInitialized(libmpv: library);
-          AppLogger.instance.log('[media] Native playback library initialized');
-        } catch (e, st) {
-          AppLogger.instance.logError(e, st);
-        }
+      // local stores).
+      final bootNetwork = _bootNetwork(authRouteFuture: authRouteFuture);
+      // Guarded so a native playback library that fails to load still lets
+      // the UI come up (playback may be unavailable then).
+      try {
+        MediaKit.ensureInitialized(libmpv: null);
+        AppLogger.instance.log('[media] Native playback library initialized');
+      } catch (e, st) {
+        AppLogger.instance.logError(e, st);
       }
       // The splash is drawn while initDependencies() is still opening boxes,
       // so the one box it reads (which animation to play) has to be open
@@ -355,17 +236,15 @@ Future<void> main() async {
       // Windows desktop extras: remember click positions so context menus
       // open at the cursor, and load the new-episode inbox (needs Hive,
       // which is ready above). Bounded and guarded like the splash box.
-      if (Platform.isWindows) {
-        DesktopPointer.install();
-        try {
-          await NewEpisodeInbox.init().timeout(const Duration(seconds: 2));
-        } catch (e, st) {
-          AppLogger.instance.logError(e, st);
-        }
+      DesktopPointer.install();
+      try {
+        await NewEpisodeInbox.init().timeout(const Duration(seconds: 2));
+      } catch (e, st) {
+        AppLogger.instance.logError(e, st);
       }
       // Dependency init happens inside the boot gate so the splash shows
       // immediately instead of a blank screen.
-      runApp(WatchApp(bootOffline: bootOffline, bootNetwork: bootNetwork));
+      runApp(WatchApp(bootNetwork: bootNetwork));
     },
     (error, stack) {
       AppLogger.instance.logError(error, stack);
@@ -376,10 +255,9 @@ Future<void> main() async {
 
 /// The network half of boot: one connectivity probe, the auth-route choice,
 /// Supabase init and (after an auth host move) the connection check.
-/// Returns whether the probe found the network down. Phone and TV await this
-/// before runApp; Windows runs it behind the splash (shell-4).
+/// Returns whether the probe found the network down. Windows runs it behind
+/// the splash (shell-4).
 Future<bool> _bootNetwork({
-  required bool appleTv,
   required Future<AuthRouteDecision> authRouteFuture,
 }) async {
   // Bounded + guarded like Firebase/MediaKit: on a dead/slow network the
@@ -396,32 +274,24 @@ Future<bool> _bootNetwork({
   // re-checks in the background, then runs the skipped sync on reconnect.
   // The app's own backends: the network counts as down only when none of
   // them can be reached, so one service outage never flips the app offline.
-  // Phone and TV: upstream's single probe of the sync host, with no watcher.
-  final bool bootOffline;
-  if (_windowsBoot) {
-    final probeHosts = [
-      Uri.tryParse(Environment.vpsSyncUrl)?.host ?? '',
-      Uri.tryParse(Environment.supabaseUrl)?.host ?? '',
-      'graphql.anilist.co',
-    ];
-    bootOffline = await probeAllUnreachable(probeHosts);
-    if (bootOffline) {
-      AppLogger.instance.log('[boot] offline — starting local-only');
-    }
-    // Windows keeps watching for the rest of the session, in both
-    // directions: a Wi-Fi drop or an ISP outage later switches the app to
-    // offline mode by itself, and the network returning switches it back.
-    BootConnectivity.instance.start(
-      () => probeAllUnreachable(probeHosts),
-      offline: bootOffline,
-      // Wi-Fi off / on is noticed within ~2 s instead of the next probe.
-      linkDown: localLinkDown,
-    );
-  } else {
-    bootOffline = await probeBootOffline(
-      host: Uri.tryParse(Environment.vpsSyncUrl)?.host ?? '',
-    );
+  final probeHosts = [
+    Uri.tryParse(Environment.vpsSyncUrl)?.host ?? '',
+    Uri.tryParse(Environment.supabaseUrl)?.host ?? '',
+    'graphql.anilist.co',
+  ];
+  final bootOffline = await probeAllUnreachable(probeHosts);
+  if (bootOffline) {
+    AppLogger.instance.log('[boot] offline — starting local-only');
   }
+  // Windows keeps watching for the rest of the session, in both directions:
+  // a Wi-Fi drop or an ISP outage later switches the app to offline mode by
+  // itself, and the network returning switches it back.
+  BootConnectivity.instance.start(
+    () => probeAllUnreachable(probeHosts),
+    offline: bootOffline,
+    // Wi-Fi off / on is noticed within ~2 s instead of the next probe.
+    linkDown: localLinkDown,
+  );
   // Upstream auth-route selection (auth host migration) runs after the
   // connectivity probe so its connection screen sees the probe result.
   final authDecision = await authRouteFuture;
@@ -439,19 +309,9 @@ Future<bool> _bootNetwork({
         /* A malformed saved session must not produce a success message. */
       }
     }
-    _authConnectionPhase.value = AuthConnectionPhase.preparing;
     // Splash-first (Windows): WatchApp is already running and its
     // AuthConnectionOverlay draws this phase, so no second runApp.
-    if (!_splashFirst) {
-      runApp(
-        MaterialApp(
-          theme: ThemeData.dark(useMaterial3: true),
-          home: const AuthConnectionScreen(
-            phase: AuthConnectionPhase.preparing,
-          ),
-        ),
-      );
-    }
+    _authConnectionPhase.value = AuthConnectionPhase.preparing;
   }
   var supabaseOk = false;
   try {
@@ -462,10 +322,9 @@ Future<bool> _bootNetwork({
     await Supabase.initialize(
       url: AuthRoute.active.url,
       anonKey: AuthRoute.active.anonKey,
-      // TV auth uses QR pairing, not OAuth redirect deep links.
       // Keep the same saved session across auth hosts and startup retries.
       authOptions: FlutterAuthClientOptions(
-        detectSessionInUri: !appleTv,
+        detectSessionInUri: true,
         localStorage: SharedPreferencesLocalStorage(
           persistSessionKey: Environment.supabaseSessionStorageKey,
         ),
@@ -510,7 +369,7 @@ Future<void> _retrySupabaseInit() async {
         anonKey: AuthRoute.active.anonKey,
         // Same pinned persisted-session key as the boot init above.
         authOptions: FlutterAuthClientOptions(
-          detectSessionInUri: !isAppleTv,
+          detectSessionInUri: true,
           localStorage: SharedPreferencesLocalStorage(
             persistSessionKey: Environment.supabaseSessionStorageKey,
           ),
@@ -565,15 +424,12 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
   /// True once [initDependencies] finishes — cubits exist for the shell route.
   bool _depsReady = false;
 
-  /// True once [Navigator.pushReplacement] has swapped splash → shell (non-tvOS).
+  /// True once [Navigator.pushReplacement] has swapped splash → shell.
   bool _shellRoutePushed = false;
 
-  /// Drives the already-mounted tvOS initial route directly. Rebuilding
-  /// MaterialApp does not update that route on physical Apple TV.
   /// Rebuilds live routes when the theme's mutable colours change.
   final ThemeRepaintObserver _themeRepaint = ThemeRepaintObserver();
 
-  final ValueNotifier<bool> _tvShellGate = ValueNotifier<bool>(false);
   bool _bootFailed = false;
   bool _reconnectRegistered = false;
   Object? _bootError;
@@ -619,40 +475,22 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
                 ? AuthConnectionPhase.ready
                 : AuthConnectionPhase.failed;
           }
-          if (isAppleTv) {
-            // Never mount RootShell during pushReplacement on tvOS — building the
-            // full shell synchronously wedged the isolate for seconds while the
-            // splash frame stayed composited. Load provider JS first, then reveal
-            // the already-mounted [_TvBootGate].
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              unawaited(_finishTvProviderBoot());
-            });
-          } else {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              _pushShellRouteIfNeeded();
-              if (sl.isRegistered<AppMode>() && sl<AppMode>().isTv) {
-                unawaited(_finishTvProviderBoot());
-              }
-            });
-          }
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _pushShellRouteIfNeeded();
+          });
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) unawaited(_syncBootCloud());
           });
-          // acct-10: run a scheduled backup once boot is done (Windows only).
-          // Platform.isWindows because it writes real files; the target
-          // check keeps widget tests (pretending to be Android) timer-free.
-          // A few seconds after the first frame so startup is not slowed.
-          // runIfDue never throws and is a no-op when backups are off/not due.
-          if (Platform.isWindows &&
-              defaultTargetPlatform == TargetPlatform.windows) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              unawaited(
-                Future<void>.delayed(
-                  const Duration(seconds: 5),
-                ).then((_) => AutoBackupRunner.runIfDue()),
-              );
-            });
-          }
+          // acct-10: run a scheduled backup once boot is done. A few seconds
+          // after the first frame so startup is not slowed. runIfDue never
+          // throws and is a no-op when backups are off/not due.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            unawaited(
+              Future<void>.delayed(
+                const Duration(seconds: 5),
+              ).then((_) => AutoBackupRunner.runIfDue()),
+            );
+          });
           if (!_handledLaunchTaps) {
             _handledLaunchTaps = true;
             WidgetsBinding.instance.addPostFrameCallback(
@@ -678,22 +516,6 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
         });
   }
 
-  /// tvOS-only second boot phase: provider eval, then reveal the shell.
-  Future<void> _finishTvProviderBoot() async {
-    await runDeferredAppleTvBootTasks();
-    if (!mounted || !_bootReady || _bootFailed || !_depsReady) {
-      debugPrint(
-        '[boot] TV provider boot skipped · mounted=$mounted '
-        'boot=$_bootReady deps=$_depsReady failed=$_bootFailed',
-      );
-      return;
-    }
-    if (isAppleTv) {
-      _tvShellGate.value = true;
-      setState(() {});
-    }
-  }
-
   /// Re-runs startup after a failure. GetIt must be cleared first — every
   /// registerSingleton in initDependencies throws if the type is already
   /// registered, so a bare retry over a partly-built container would fail for
@@ -705,11 +527,9 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
       /* nothing registered yet — fine */
     }
     if (!mounted) return;
-    if (!isAppleTv) {
-      rootNavigatorKey.currentState?.pushReplacement(
-        MaterialPageRoute<void>(builder: (_) => const SplashScreen()),
-      );
-    }
+    rootNavigatorKey.currentState?.pushReplacement(
+      MaterialPageRoute<void>(builder: (_) => const SplashScreen()),
+    );
     setState(() {
       _bootReady = false;
       _depsReady = false;
@@ -720,7 +540,6 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
       _handledLaunchTaps = false;
       _boot = _startBoot();
     });
-    _tvShellGate.value = false;
     _watchBoot(_boot);
   }
 
@@ -733,47 +552,27 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
   static const Duration _syncFreshness = Duration(minutes: 10);
   static const Duration _subscriptionCheckCooldown = Duration(minutes: 15);
 
-  /// Windows runs the new-episode checker while the app is open (track-1):
-  /// on a timer, on window focus and from Check now. Results go to the
-  /// in-app inbox and, when enabled, to a Windows notification.
-  static bool get _desktopEpisodeChecks =>
-      defaultTargetPlatform == TargetPlatform.windows;
+  // Windows runs the new-episode checker while the app is open (track-1): on
+  // a timer, on window focus and from Check now. Results go to the in-app
+  // inbox and, when enabled, to a Windows notification. (The phone's native
+  // CloudStream background worker and its queued alerts were removed.)
 
   /// How often Windows re-checks subscriptions while the app stays open.
   static const Duration _desktopSubscriptionInterval = Duration(minutes: 30);
 
-  /// The Windows periodic subscription check (null elsewhere).
+  /// The Windows periodic subscription check.
   Timer? _subscriptionTimer;
 
-  /// Records into the Notifications list what the native CloudStream worker
-  /// found while the app was closed (phone; nothing is queued on Windows).
-  Future<void> _collectNativeAlerts() async {
-    if (!sl.isRegistered<EpisodeAlertLog>() ||
-        !sl.isRegistered<SubscriptionStore>()) {
-      return;
-    }
-    try {
-      await sl<EpisodeAlertLog>().recordPendingFromNative(
-        sl<SubscriptionStore>(),
-      );
-    } catch (e) {
-      AppLogger.instance.log('[notify] collecting alerts failed · $e');
-    }
-  }
-
-  Future<void> _checkSubscriptions({bool syncCloudStream = false}) async {
-    if (!(Platform.isAndroid || _desktopEpisodeChecks) ||
-        !sl.isRegistered<SubscriptionChecker>() ||
+  /// Runs the new-episode check unless one ran within the cooldown.
+  Future<void> _checkSubscriptions() async {
+    if (!sl.isRegistered<SubscriptionChecker>() ||
         !sl.isRegistered<SubscriptionStore>()) {
       return;
     }
     // Windows: a window focus during the splash must not sweep before the
     // sources are loaded; it would fail every show and then start the
     // cooldown, holding back the real boot check.
-    if (_desktopEpisodeChecks && !_bootReady) return;
-    // Collect what the background CloudStream worker found while the app was
-    // closed. Before the cooldown: resuming should always show them.
-    await _collectNativeAlerts();
+    if (!_bootReady) return;
     final now = DateTime.now();
     if (_lastSubscriptionCheck != null &&
         now.difference(_lastSubscriptionCheck!) < _subscriptionCheckCooldown) {
@@ -781,15 +580,7 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
     }
     _lastSubscriptionCheck = now;
     try {
-      if (syncCloudStream) {
-        await CsNotify.sync(sl<SubscriptionStore>().all());
-      }
       await sl<SubscriptionChecker>().checkAll();
-      await CsNotify.checkNow();
-      // That run finishes in the background a few seconds later.
-      unawaited(
-        Future<void>.delayed(const Duration(seconds: 25), _collectNativeAlerts),
-      );
     } catch (e) {
       AppLogger.instance.log('[notify] foreground check failed · $e');
     }
@@ -810,15 +601,9 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
   /// Cached rows for the target kind appear immediately; a fresh fetch runs in
   /// the background.
   void _onStreamKindChanged() {
-    // TV shell + HomeCubit listen to [ZModePrefs.revision] / bloc state — a
-    // full [MaterialApp] rebuild here (phone path) stalls the isolate on TV.
-    final tv = sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
-    if (!tv && mounted) setState(() {});
+    // Windows is never in TV mode, so the app always rebuilds and reloads.
+    if (mounted) setState(() {});
     if (!sl.isRegistered<HomeCubit>()) return;
-    final cubit = sl<HomeCubit>();
-    final cached = cubit.sectionsFor(ZModePrefs.streamKind);
-    // TV keeps both catalogues mounted — skip cubit work when rows are cached.
-    if (tv && cached != null) return;
     sl<HomeCubit>().loadForStreamKindChange();
   }
 
@@ -922,7 +707,6 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
     _subscriptionTimer?.cancel();
     BootConnectivity.instance.offline.removeListener(_onConnectivityChanged);
     SyncStatus.onSyncRequested = null;
-    _tvShellGate.dispose();
     super.dispose();
   }
 
@@ -930,9 +714,7 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Windows only: hidden, inactive and resumed look alike in the log
     // without this.
-    if (Platform.isWindows) {
-      AppLogger.instance.log('[ui] lifecycle ${state.name}');
-    }
+    AppLogger.instance.log('[ui] lifecycle ${state.name}');
     final discord = sl.isRegistered<DiscordRpc>() ? sl<DiscordRpc>() : null;
     if (state == AppLifecycleState.resumed) {
       discord?.onForeground();
@@ -1091,22 +873,6 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
       _reconnectRegistered = true;
       BootConnectivity.instance.addReconnectTask(_resyncAfterReconnect);
     }
-    // Phone remote wiring. The TV side answers phone requests and brings back
-    // its saved Wi-Fi/Bluetooth receiver; the phone side starts its session
-    // poller so the remote reconnects to the last TV on its own. Not on
-    // Windows: the remote is a phone/TV feature.
-    if (!_windowsBoot) CompanionCatalogue.bind();
-    if (Platform.isAndroid || Platform.isIOS) {
-      if (sl<AppMode>().isTv) {
-        unawaited(
-          CompanionCatalogue.channel.invokeMethod<void>('restoreReceiver'),
-        );
-        // Serves the phone keyboard for TV text boxes (TV builds only).
-        TvKeyboardBridge.instance.start();
-      } else {
-        unawaited(RemoteSession.instance.start());
-      }
-    }
     if (mounted) {
       setState(() => _depsReady = true);
       if (_bootReady) {
@@ -1157,8 +923,7 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
       );
     }
     if (isOnboarded()) {
-      // tvOS: Home fetch waits until provider JS is loaded (deferred boot task).
-      if (!isAppleTv) sl<HomeCubit>().load();
+      sl<HomeCubit>().load();
       // CloudStream-style "new episode" check: once the app is up, re-fetch
       // each subscribed show's episodes (JS or CS) and notify on any increase.
       // Fire-and-forget + delayed so it doesn't compete with the splash/home.
@@ -1167,7 +932,7 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
           await NotificationService.instance.init();
           // Mirror CS subs to native + (re)schedule the background worker, then
           // run the launch/resume sweep: JS sources here, CS via native worker.
-          await _checkSubscriptions(syncCloudStream: true);
+          await _checkSubscriptions();
         } catch (_) {}
       });
       // Windows keeps checking while the app stays open (track-1). The
@@ -1186,11 +951,6 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
       // default outside Windows). A boot retry replaces the timers.
       if (_desktopEpisodeChecks) ListIdleRunner.instance.start();
     }
-    // FCM broadcasts: subscribe every device to the `all` topic so we can push
-    // a custom notification to all users from the Firebase Console. Independent
-    // of onboarding + fire-and-forget so it never delays launch.
-    unawaited(PushService.instance.init());
-    unawaited(ContinueWidgetService.instance.init());
     final elapsed = DateTime.now().difference(start);
     // The intro animation is 1600ms, so anything past that is just dead
     // waiting. Give it a hair over (1700) so the logo lands, then go — used
@@ -1366,11 +1126,7 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
             sl<ReadHistory>().retryPending(),
           ]),
         );
-        if (!sl.isRegistered<AppMode>() ||
-            !sl<AppMode>().isTv ||
-            tvosProvidersReady) {
-          sl<HomeCubit>().load();
-        }
+        sl<HomeCubit>().load();
       }
 
       // Subscribed shows and notifications follow the account: adopt it (which
@@ -1380,20 +1136,14 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
         await sl<NotifySync>().adoptUser(uid);
         unawaited(sl<NotifySync>().reconcile());
       }
-      if (isAppleTv) {
-        unawaited(
-          sync().timeout(const Duration(seconds: 20)).catchError((_) {}),
-        );
-      } else {
-        // acct-3: the sign-in sync shows on the title-bar sync icon.
-        SyncStatus.report(SyncState.syncing);
-        try {
-          await sync();
-          _reportSyncDone();
-        } catch (e) {
-          SyncStatus.report(SyncState.error, error: '$e');
-          rethrow;
-        }
+      // acct-3: the sign-in sync shows on the title-bar sync icon.
+      SyncStatus.report(SyncState.syncing);
+      try {
+        await sync();
+        _reportSyncDone();
+      } catch (e) {
+        SyncStatus.report(SyncState.error, error: '$e');
+        rethrow;
       }
     } else if (state.status == AuthStatus.unauthenticated) {
       // Windows: signed out by any path (log out, session expired). A video
@@ -1457,27 +1207,17 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
         : OnboardingScreen(
             onDone: () {
               setState(() => _onboardedOverride = true);
-              if (isAppleTv) {
-                // The Navigator retains its initial _TvBootGate route. Its
-                // boolean is already true, so parent setState alone cannot
-                // replace the Onboarding child; notify the mounted gate again.
-                _tvShellGate
-                  ..value = false
-                  ..value = true;
-              } else {
-                rootNavigatorKey.currentState?.pushReplacement(
-                  MaterialPageRoute<void>(
-                    builder: (_) => ProfileLaunchGate(child: RootShell()),
-                  ),
-                );
-              }
+              rootNavigatorKey.currentState?.pushReplacement(
+                MaterialPageRoute<void>(
+                  builder: (_) => ProfileLaunchGate(child: RootShell()),
+                ),
+              );
             },
           );
   }
 
-  /// Swaps the splash route for the real shell (phone / Android TV only).
+  /// Swaps the splash route for the real shell.
   void _pushShellRouteIfNeeded() {
-    if (isAppleTv) return;
     if (_shellRoutePushed || !_bootReady || _bootFailed || !_depsReady) return;
     final nav = rootNavigatorKey.currentState;
     if (nav == null) return;
@@ -1507,15 +1247,6 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
                   .trim()
             : '$_bootError\n\n${_bootStack ?? ''}'.trim(),
         onRetry: _retryBoot,
-      );
-    }
-    if (isAppleTv) {
-      // Keep ONE widget as [MaterialApp.home] for the app lifetime — changing
-      // `home` from SplashScreen to RootShell does not replace the Navigator's
-      // initial route on tvOS (logs show "shell visible" while splash stays up).
-      return _TvBootGate(
-        showShell: _tvShellGate,
-        shellBuilder: _buildShellHome,
       );
     }
     return const SplashScreen();
@@ -1548,50 +1279,6 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
               ? Stack(
                   children: [
                     ?child,
-                    // TV only: "On your phone · <title>" banner while a paired
-                    // phone is browsing a title. Never takes taps or focus.
-                    if (sl.isRegistered<AppMode>() && sl<AppMode>().isTv)
-                      Positioned(
-                        bottom: 24,
-                        left: 48,
-                        right: 48,
-                        child: IgnorePointer(
-                          child: ValueListenableBuilder<String>(
-                            valueListenable: CompanionCatalogue.browsing,
-                            builder: (context, title, _) => title.isEmpty
-                                ? const SizedBox.shrink()
-                                : Center(
-                                    child: Material(
-                                      color: AppColors.surface,
-                                      borderRadius: BorderRadius.circular(18),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 20,
-                                          vertical: 12,
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            const Icon(
-                                              Icons.phonelink_rounded,
-                                              size: 20,
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Flexible(
-                                              child: Text(
-                                                'On your phone · $title',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                          ),
-                        ),
-                      ),
                     if (WatchTogetherController.isEnabled)
                       const Positioned(
                         top: 0,
@@ -1613,29 +1300,22 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
                   ],
                 )
               : (child ?? const SizedBox.shrink());
-          final isTv = sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
           // Windows title bar / window chrome wraps upstream's auth overlay.
           return DesktopWindow(
             // Windows keeps its own titlebar from the splash onward, so the
             // plain OS caption never shows first (the runner starts without it).
-            enableChrome: !isTv,
+            enableChrome: true,
             child: PosterCardScope(
               // Splash-first boot draws the auth-route retry screen here
               // instead of replacing the app (never set elsewhere).
               child: _AuthRouteRetryOverlay(
                 child: AuthConnectionOverlay(
                   phase: _authConnectionPhase,
-                  child: isTv
-                      ? TvViewport(child: content)
-                      // Windows: Space toggles the floating mini player
-                      // when no page used the key. Phone is unchanged.
-                      : defaultTargetPlatform == TargetPlatform.windows
+                  // Windows: Space toggles the floating mini player when no
+                  // page used the key. defaultTargetPlatform is kept because
+                  // widget tests on a Windows host override it to a phone.
+                  child: defaultTargetPlatform == TargetPlatform.windows
                       ? DesktopFloatingPlayerKeys(child: content)
-                      : (Platform.isAndroid || Platform.isIOS) && shellFeatures
-                      ? InAppMiniPlayerHost(
-                          dockedPlayer: dockedPlayer,
-                          child: NativePlayerFreeze(child: content),
-                        )
                       : content,
                 ),
               ),
@@ -1649,9 +1329,7 @@ class _WatchAppState extends State<WatchApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final shellFeatures = isAppleTv
-        ? (_tvShellGate.value && _depsReady && !_bootFailed)
-        : (_shellRoutePushed && !_bootFailed);
+    final shellFeatures = _shellRoutePushed && !_bootFailed;
     final app = _buildMaterialApp(shellFeatures: shellFeatures);
 
     if (!_depsReady) return app;
@@ -1718,27 +1396,6 @@ class _AuthRouteRetryOverlay extends StatelessWidget {
         );
       },
       child: child,
-    );
-  }
-}
-
-/// tvOS boot gate: always the [MaterialApp.home] route so toggling [showShell]
-/// swaps children in-place instead of changing `home` (which does not replace
-/// the Navigator's initial route after first paint on physical Apple TV).
-class _TvBootGate extends StatelessWidget {
-  const _TvBootGate({required this.showShell, required this.shellBuilder});
-
-  final ValueListenable<bool> showShell;
-  final Widget Function() shellBuilder;
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<bool>(
-      valueListenable: showShell,
-      builder: (_, visible, _) {
-        if (visible) return RepaintBoundary(child: shellBuilder());
-        return const SplashScreen();
-      },
     );
   }
 }

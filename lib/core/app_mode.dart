@@ -1,6 +1,6 @@
-/// Process-wide device-class flag. Computed once at startup from the native
-/// `isTv` channel and registered in GetIt. Read via `sl<AppMode>().isTv`.
-/// On a phone this is always false, so every `if (isTv)` branch is skipped.
+/// Process-wide device-class flag, registered once in GetIt at startup and
+/// read via `sl<AppMode>().isTv`. The Windows desktop app always registers
+/// `isTv: false`, so every `if (isTv)` branch is skipped.
 class AppMode {
   final bool isTv;
   const AppMode({required this.isTv});
