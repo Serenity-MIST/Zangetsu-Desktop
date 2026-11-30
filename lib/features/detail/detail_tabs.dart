@@ -968,26 +968,6 @@ class _OverviewSynopsisState extends State<_OverviewSynopsis> {
   );
 }
 
-/// Fades its child in the first time it appears (350ms, long soft ease) so a
-/// section that arrives after the page opened eases in instead of popping.
-class _Reveal extends StatelessWidget {
-  const _Reveal({super.key, required this.child, required this.animate});
-  final Widget child;
-
-  /// False when the page is coming back with everything already loaded — it
-  /// should simply be there, not fade in a second time.
-  final bool animate;
-
-  @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(begin: animate ? 0 : 1, end: 1),
-    duration: const Duration(milliseconds: 350),
-    curve: const Cubic(0.5, 0, 0.14, 1),
-    builder: (context, v, child) => Opacity(opacity: v, child: child),
-    child: child,
-  );
-}
-
 /// The app's own loader: a circle in the accent colour.
 ///
 /// It stays invisible for the first moments and only fades in if the wait is
