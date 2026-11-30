@@ -25,7 +25,6 @@ migrate_working_dir/
 
 # Flutter/Dart/Pub related
 **/doc/api/
-**/ios/Flutter/.last_build_id
 .build-tmp/
 .dart_tool/
 .flutter-plugins
@@ -41,16 +40,11 @@ app.*.symbols
 # Obfuscation related
 app.*.map.json
 
-# Android Studio will place build artifacts here
-/android/app/debug
-/android/app/profile
-/android/app/release
-
 # Internal docs (plans, specs, audits) — not part of the shipped app
 /AGENTS.md
 /docs/
 /HANDOFF-*.md
-# Built release APK artifacts (any version)
+# Built release artifacts (any version)
 release-v*/
 # Marketing/banner scratch (mockups, screenshots) — not part of the app
 banner/
@@ -58,17 +52,11 @@ banner/
 poster/
 secrets.json
 
-# Aniyomi loader test fixture APK — on-device validated instead of committed
-android/app/src/test/resources/aniyomi/*.apk
-
 # Supabase local env (service_role key is secret — never commit)
 .env
 .env.*
 *.local
 supabase/.env
-
-# Android Gradle build output (was accidentally tracked)
-/android/build/
 
 # Supabase CLI deploy scratch
 supabase/.temp/
@@ -89,10 +77,7 @@ supabase/.temp/
 /windows/engines/
 
 # Discord's downloaded native SDK (install locally; not public source).
-/android/discord-sdk
 /windows/discord-sdk
-
-/ios/discord-sdk
 
 # Machine-local dependency overrides.
 /pubspec_overrides.yaml
