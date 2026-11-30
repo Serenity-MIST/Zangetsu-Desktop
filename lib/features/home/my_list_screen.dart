@@ -3,7 +3,6 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import '../../core/ui/placement_slide.dart';
 import '../../core/zmode/zmode_prefs.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -193,28 +192,6 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
   bool _sortDesc = ListSortPrefs.descending;
   VoidCallback? _shuffleAction;
 
-  /// Keys (plain `sourceId::id`) of own-list posters currently crumbling.
-  /// The entry stays in the cubit state while it animates and is only
-  /// removed from the store once its dissolve ends — same shape as Nuvio's
-  /// exiting-retention, so the ash plays in place instead of the grid
-  /// snapping shut under the closing sheet.
-  final _exiting = <String>{};
-  final _pendingCommits = <String, Future<void> Function()>{};
-
-  /// Keys committed but not yet confirmed gone by the cubit's reload. The
-  /// grid hides these the instant the commit starts, so the slot glides shut
-  /// the moment the ash ends — instead of flashing the poster (or a hole)
-  /// until the reload lands, which on tracker tabs is a network round-trip
-  /// away. Unhidden by the rule in [_grid] the moment the key is back with
-  /// no commit in flight (re-added).
-  final _gone = <String>{};
-
-  /// Identity for the exiting set. Plain `sourceId::id` — the set only lives
-  /// for the 1.5s of the animation inside one profile's grid, so it needs a
-  /// stable string, not the store's profile-scoped key (which would also
-  /// drag the service locator into every cell build).
-  String _entryKey(MyListEntry e) => '${e.item.sourceId}::${e.item.id}';
-
   ListSort _sortFor({required bool isMyList}) {
     final chosen = _sort;
     // A saved sort that this list can't do (score on your own list, which has
@@ -273,13 +250,6 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
     ZModePrefs.revision.removeListener(_dockChanged);
     WidgetsBinding.instance.removeObserver(this);
     _categoryCounts?.store.revision.removeListener(_onCategoriesChanged);
-    // Screen popped mid-dissolve: the delete was already confirmed, so commit
-    // instead of resurrecting the item on the way back in.
-    for (final commit in _pendingCommits.values) {
-      unawaited(commit());
-    }
-    _pendingCommits.clear();
-    _exiting.clear();
     _searchController.dispose();
     _searchFocus.dispose();
     _pageFocus.dispose();
@@ -1342,27 +1312,7 @@ class _MyListViewState extends State<_MyListView> with WidgetsBindingObserver {
     void Function(MyListEntry)? onMore,
   }) {
     final cellW = _cellW(context);
-    // Optimistic hiding (see _gone): a committed key stays hidden until the
-    // reload confirms it; a key back in the list with no commit in flight was
-    // re-added — show it again at once. Mutating the set here triggers no
-    // rebuild; it only narrows the hidden set toward correctness for this
-    // frame, and the next build recomputes from scratch.
-    //
-    // Fast path: with nothing hidden the cubit's own list passes straight
-    // through, so identity-based caches below (category counts) keep hitting
-    // instead of recomputing on every rebuild.
-    var live = entries;
-    if (_gone.isNotEmpty) {
-      _gone.removeWhere(
-        (k) => libraryKeyVisible(
-          commitInFlight: _pendingCommits.containsKey(k),
-          presentInStore: entries.any((e) => _entryKey(e) == k),
-        ),
-      );
-      if (_gone.isNotEmpty) {
-        live = entries.where((e) => !_gone.contains(_entryKey(e))).toList();
-      }
-    }
+    final live = entries;
     // Fixed tab order (All is prepended in _statusTabs): Watching first, then
     // Plan to Watch, Completed, Paused, Dropped — regardless of enum order.
     const tabOrder = [

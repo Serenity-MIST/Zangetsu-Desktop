@@ -87,7 +87,6 @@ void main() {
     addTearDown(cubit.close);
 
     expect(cubit.state.length, 2);
-    expect(cubit.state.whereType<SeriesCardEntry>(), isEmpty);
   });
 
   test('an ungrouped entry passes through unchanged', () async {
@@ -100,7 +99,7 @@ void main() {
     addTearDown(cubit.close);
 
     expect(cubit.state.length, 1);
-    expect(cubit.state.single, isNot(isA<SeriesCardEntry>()));
+    expect(cubit.state.single.item.id, '1');
   });
 
 }

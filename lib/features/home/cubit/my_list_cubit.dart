@@ -55,22 +55,6 @@ class MyListEntry {
   final bool tmdbIsTv;
 }
 
-/// One My List row collapsed from several grouped titles into a single card
-/// (see [SeriesGroupStore]). [item] is synthesized from the group (title +
-/// chosen cover); [memberItems] are the real underlying titles in group
-/// order, each still openable on its own Detail screen.
-class SeriesCardEntry extends MyListEntry {
-  SeriesCardEntry({
-    required this.group,
-    required this.memberItems,
-    required MediaItem displayItem,
-    required WatchStatus? status,
-  }) : super(displayItem, status);
-
-  final SeriesGroup group;
-  final List<MediaItem> memberItems;
-}
-
 /// Released episode count for the behind chip: one behind the next airing
 /// episode while a show airs, the total once it's done. Null when unknown.
 int? _releasedOf(MyListEntry e) {
@@ -136,21 +120,6 @@ class MyListCubit extends Cubit<List<MyListEntry>> {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       final x = a[i], y = b[i];
-      if (x is SeriesCardEntry != y is SeriesCardEntry) return false;
-      if (x is SeriesCardEntry && y is SeriesCardEntry) {
-        final xKeys = x.group.memberKeys, yKeys = y.group.memberKeys;
-        if (x.group.id != y.group.id ||
-            x.group.title != y.group.title ||
-            x.group.coverMode != y.group.coverMode ||
-            x.group.coverMemberKey != y.group.coverMemberKey ||
-            x.memberItems.length != y.memberItems.length ||
-            xKeys.length != yKeys.length) {
-          return false;
-        }
-        for (var j = 0; j < xKeys.length; j++) {
-          if (xKeys[j] != yKeys[j]) return false;
-        }
-      }
       if (x.item.url != y.item.url ||
           x.item.savedAtMs != y.item.savedAtMs ||
           x.status != y.status) {
