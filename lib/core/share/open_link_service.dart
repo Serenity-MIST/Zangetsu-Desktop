@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:app_links/app_links.dart';
-import 'package:flutter/material.dart';
 import '../zmode/zmode_ids.dart';
 import '../supabase/auth_route.dart';
 import '../../features/auth/pair_tv_screen.dart';
