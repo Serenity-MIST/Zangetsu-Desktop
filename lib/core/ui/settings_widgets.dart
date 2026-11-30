@@ -1,12 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../app_mode.dart';
 import '../desktop/desktop_chrome_colors.dart';
-import '../di/injector.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
-import '../tv/tv_back_button.dart';
-import '../tv/tv_list_focusable.dart';
 import 'desktop_settings_surface.dart';
 import 'settings_search_target.dart';
 
@@ -21,29 +17,14 @@ PreferredSizeWidget settingsAppBar(
   bool showBack = true,
   VoidCallback? onBack,
 }) {
-  final tvBack = showBack && _isTvDevice();
+  // Plain app bar used outside the Windows settings workspace.
   final fallback = AppBar(
-    titleSpacing: tvBack ? 8 : (showBack ? 4 : 16),
-    automaticallyImplyLeading: showBack && !tvBack && onBack == null,
-    toolbarHeight: tvBack ? 72 : kToolbarHeight,
-    title: tvBack
-        ? Row(
-            children: [
-              TvBackButton(onPressed: onBack),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  title,
-                  style: AppText.barTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          )
-        : Text(title, style: AppText.barTitle),
+    titleSpacing: showBack ? 4 : 16,
+    automaticallyImplyLeading: showBack && onBack == null,
+    toolbarHeight: kToolbarHeight,
+    title: Text(title, style: AppText.barTitle),
     actions: actions,
-    leading: showBack && !tvBack && onBack != null
+    leading: showBack && onBack != null
         ? IconButton(
             tooltip: 'Back',
             onPressed: onBack,
@@ -65,7 +46,7 @@ PreferredSizeWidget settingsAppBar(
 }
 
 /// Resolves the nested desktop header at build time, where the workspace scope
-/// is available. Outside that scope the original phone/TV app bar is retained.
+/// is available. Outside that scope the plain fallback app bar is used.
 class _ScopedSettingsAppBar extends StatelessWidget
     implements PreferredSizeWidget {
   const _ScopedSettingsAppBar({
@@ -87,7 +68,7 @@ class _ScopedSettingsAppBar extends StatelessWidget
 
   @override
   Widget build(BuildContext context) {
-    if (_isTvDevice() || !DesktopSettingsScope.contains(context)) {
+    if (!DesktopSettingsScope.contains(context)) {
       return fallback;
     }
     return AppBar(
@@ -132,14 +113,12 @@ class _ScopedSettingsAppBar extends StatelessWidget
   }
 }
 
-bool _isTvDevice() => sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
-
 /// Page background for a pushed settings screen. Inside the Windows settings
 /// workspace it is the same [DesktopChrome.frame] as the header and canvas,
 /// so page, header and sidebar read as one surface (and follow Pure black /
-/// Background colour together); phone and TV keep [AppColors.bg].
+/// Background colour together); elsewhere it is [AppColors.bg].
 Color settingsPageBackground(BuildContext context) =>
-    !_isTvDevice() && DesktopSettingsScope.contains(context)
+    DesktopSettingsScope.contains(context)
     ? DesktopChrome.frame
     : AppColors.bg;
 
@@ -148,8 +127,6 @@ Color settingsPageBackground(BuildContext context) =>
 /// value. Set [destructive] for the danger tint, or [iconAccent] to tint the
 /// icon tile with the accent (used for a card's lead row).
 ///
-/// On TV, tappable rows are wrapped in [TvListFocusable] (white pill) so D-pad
-/// focus sits on top of the opaque card — bare [InkWell] focus is invisible.
 class SettingsTile extends StatelessWidget {
   const SettingsTile({
     super.key,
@@ -171,7 +148,7 @@ class SettingsTile extends StatelessWidget {
   final String title;
   final String? subtitle;
 
-  /// Optional TV focus announcement that includes the row’s status.
+  /// Optional status announcement. Kept for callers; Windows rows ignore it.
   final String? semanticLabel;
 
   /// Max description lines before ellipsis. Default 1 (compact tile); pass null
@@ -192,7 +169,7 @@ class SettingsTile extends StatelessWidget {
   /// Optional Hero source for the leading icon.
   final Object? iconHeroTag;
 
-  /// TV only: land D-pad focus here first (typically the first row on a page).
+  /// Kept for callers; Windows rows ignore it.
   final bool autofocus;
 
   /// Custom leading widget. When null, the standard [icon] box is drawn.
@@ -200,10 +177,9 @@ class SettingsTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isTv = _isTvDevice();
     final tap = onTap;
 
-    if (!isTv && DesktopSettingsScope.contains(context)) {
+    if (DesktopSettingsScope.contains(context)) {
       // Windows settings workspace: the graphite row. Still a search target,
       // so a settings search result scrolls to and highlights it.
       return SettingsSearchTarget.reveal(
@@ -223,28 +199,17 @@ class SettingsTile extends StatelessWidget {
       );
     }
 
-    return SettingsSearchTarget.reveal(context, title, (focusNode) {
-      if (isTv && tap != null) {
-        return TvListFocusable(
-          autofocus: autofocus,
-          focusNode: focusNode,
-          semanticLabel: semanticLabel ?? title,
-          onTap: tap,
-          child: ExcludeSemantics(child: _row(onTap: null, wrapTrailing: true)),
-        );
-      }
-      return _row(onTap: tap, wrapTrailing: false);
-    }, focus: isTv && tap != null);
+    return SettingsSearchTarget.reveal(context, title, (_) => _row(onTap: tap));
   }
 
-  Widget _row({required VoidCallback? onTap, required bool wrapTrailing}) {
+  /// Plain Material row used outside the Windows settings workspace.
+  Widget _row({required VoidCallback? onTap}) {
     final fg = destructive ? AppColors.accent : null;
     final accented = destructive || iconAccent;
 
     Widget? trailingWidget;
     if (trailing != null) {
-      // Switches / custom trailings must not steal D-pad traversal on TV.
-      trailingWidget = wrapTrailing ? ExcludeFocus(child: trailing!) : trailing;
+      trailingWidget = trailing;
     } else if (this.onTap != null) {
       trailingWidget = const Icon(
         Icons.chevron_right_rounded,
@@ -336,9 +301,6 @@ class SettingsTile extends StatelessWidget {
 /// between them (iOS-grouped style). Category separation comes from the
 /// [SettingsSectionLabel] above it.
 ///
-/// On TV, [clipBehavior] is [Clip.none] so [TvListFocusable] / [TvFocusable]
-/// focus chrome is not cropped at the card edges (phone keeps antiAlias so
-/// Material ripples stay rounded).
 class SettingsCard extends StatelessWidget {
   const SettingsCard({
     super.key,
@@ -353,8 +315,7 @@ class SettingsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isTv = _isTvDevice();
-    if (!isTv && DesktopSettingsScope.contains(context)) {
+    if (DesktopSettingsScope.contains(context)) {
       return GraphiteSettingsPanel(
         margin: margin ?? const EdgeInsets.symmetric(horizontal: 22),
         children: children,
@@ -376,22 +337,15 @@ class SettingsCard extends StatelessWidget {
     return Padding(
       padding:
           margin ??
-          (isTv
-              ? const EdgeInsets.fromLTRB(28, 0, 20, 0)
-              : const EdgeInsets.fromLTRB(16, 0, 16, 0)),
+          const EdgeInsets.fromLTRB(16, 0, 16, 0),
       child: Material(
         color: AppColors.settingsCard,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(radius),
         ),
-        // Paint row ink on this surface and leave TV focus outlines unclipped.
-        clipBehavior: isTv ? Clip.none : Clip.antiAlias,
-        child: Padding(
-          padding: isTv
-              ? const EdgeInsets.symmetric(vertical: 4)
-              : EdgeInsets.zero,
-          child: Column(mainAxisSize: MainAxisSize.min, children: rows),
-        ),
+        // Paint row ink on this surface, clipped to the rounded corners.
+        clipBehavior: Clip.antiAlias,
+        child: Column(mainAxisSize: MainAxisSize.min, children: rows),
       ),
     );
   }
@@ -417,7 +371,7 @@ class SettingsSectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!_isTvDevice() && DesktopSettingsScope.contains(context)) {
+    if (DesktopSettingsScope.contains(context)) {
       return Padding(
         padding: EdgeInsets.fromLTRB(24, first ? 12 : 24, 24, 12),
         child: Text(

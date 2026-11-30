@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 // flutter_svg is built on vector_graphics and passes this choice straight
 // to it, but does not re-export the type itself.
 // ignore: depend_on_referenced_packages
@@ -17,8 +16,5 @@ import 'package:vector_graphics/vector_graphics_compat.dart'
 /// with the colour applied while drawing, and it is made at the exact
 /// screen size, so it looks the same.
 ///
-/// Every other platform keeps the normal vector drawing.
-RenderingStrategy get desktopSvgStrategy =>
-    defaultTargetPlatform == TargetPlatform.windows
-    ? RenderingStrategy.raster
-    : RenderingStrategy.picture;
+/// The app only runs on Windows, so this is always the raster strategy.
+RenderingStrategy get desktopSvgStrategy => RenderingStrategy.raster;

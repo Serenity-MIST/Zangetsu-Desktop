@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -126,11 +125,10 @@ class _ProgressiveArtworkState extends State<ProgressiveArtwork> {
   /// back to a row seen before), it is shown straight away and the preview is
   /// never built. Before, the preview was drawn first and the full picture
   /// was swapped in a frame later, so every card scrolled back into view did
-  /// two image draws and an extra rebuild. Other platforms are unchanged.
+  /// two image draws and an extra rebuild.
   void _skipPreviewWhenCached() {
     if (_memoryChecked) return;
     _memoryChecked = true;
-    if (defaultTargetPlatform != TargetPlatform.windows) return;
     final full = widget.full;
     if (full == null || !_decodedInMemory(full)) return;
     _upgrade = true;
@@ -225,14 +223,13 @@ class _ProgressiveArtworkState extends State<ProgressiveArtwork> {
     if (_upgrade || _scheduled || widget.full == null) return;
     _scheduled = true;
     final generation = _generation;
-    final windows = defaultTargetPlatform == TargetPlatform.windows;
     void start(Duration _) {
       if (!mounted || generation != _generation) return;
       // Windows: only a few cards start their full picture in the same
       // frame. When a whole row of previews lands together, the others wait
       // a frame or two, so their downloads, decodes and uploads to the
       // graphics card are spread out instead of all landing in one frame.
-      if (windows && !_FullStartBudget.take()) {
+      if (!_FullStartBudget.take()) {
         WidgetsBinding.instance.addPostFrameCallback(start);
         WidgetsBinding.instance.ensureVisualUpdate();
         return;
@@ -243,11 +240,10 @@ class _ProgressiveArtworkState extends State<ProgressiveArtwork> {
     WidgetsBinding.instance.addPostFrameCallback(start);
   }
 
-  /// Called when the full image has painted and finished fading in. Only on
-  /// Windows the preview is then dropped; other platforms keep both layers as
-  /// before. Runs after the frame because it can be reached during build.
+  /// Called when the full image has painted and finished fading in. The preview is
+  /// then dropped. Runs after the frame because it can be reached during build.
   void _fullFinished() {
-    if (_fullShown || defaultTargetPlatform != TargetPlatform.windows) return;
+    if (_fullShown) return;
     final generation = _generation;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || generation != _generation || _fullShown) return;
@@ -290,7 +286,7 @@ class _ProgressiveArtworkState extends State<ProgressiveArtwork> {
   /// [ProgressiveArtwork.wholeRadius], so its corners are rounded like the
   /// card's instead of square.
   Widget _layers(BoxFit fit, Widget? fill, {Size? inset}) {
-    final pictures = _pictures(fit);
+    final pictures = _windowsPictures(fit);
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -312,13 +308,6 @@ class _ProgressiveArtworkState extends State<ProgressiveArtwork> {
           ),
       ],
     );
-  }
-
-  List<Widget> _pictures(BoxFit fit) {
-    if (defaultTargetPlatform == TargetPlatform.windows) {
-      return _windowsPictures(fit);
-    }
-    return _otherPictures(fit);
   }
 
   /// Windows: the same two layers, but each picture fades in by drawing
@@ -372,61 +361,6 @@ class _ProgressiveArtworkState extends State<ProgressiveArtwork> {
         ),
     ];
   }
-
-  /// Phone, TV and everything else: unchanged.
-  List<Widget> _otherPictures(BoxFit fit) => [
-    // Keys keep the full image's state when the preview above it is removed.
-    if (!_fullShown)
-      Image(
-        key: const ValueKey('progressive-preview'),
-        image: widget.preview,
-        fit: fit,
-        filterQuality: FilterQuality.medium,
-        frameBuilder: (context, child, frame, synchronous) {
-          if (frame != null) _previewFinished();
-          // Windows: a picture that arrives while the card is on screen
-          // fades in gently instead of popping in. Only the picture's
-          // opacity changes (no layout), and a picture already in memory
-          // (scrolling back) shows at once with no fade.
-          if (synchronous || defaultTargetPlatform != TargetPlatform.windows) {
-            return child;
-          }
-          return AnimatedOpacity(
-            opacity: frame == null ? 0 : 1,
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 200),
-            curve: Curves.easeOut,
-            child: child,
-          );
-        },
-        errorBuilder: (_, _, _) {
-          _previewFinished();
-          return widget.fallback ?? const SizedBox.shrink();
-        },
-      ),
-    if (_upgrade && widget.full != null)
-      Image(
-        key: const ValueKey('progressive-full'),
-        image: widget.full!,
-        fit: fit,
-        filterQuality: FilterQuality.medium,
-        frameBuilder: (context, child, frame, synchronous) {
-          // Already decoded (from the memory cache): it shows at once with
-          // no fade, so it counts as finished straight away.
-          if (frame != null && synchronous) _fullFinished();
-          return AnimatedOpacity(
-            opacity: frame == null ? 0 : 1,
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 180),
-            onEnd: frame == null ? null : _fullFinished,
-            child: child,
-          );
-        },
-        errorBuilder: (_, _, _) => const SizedBox.shrink(),
-      ),
-  ];
 }
 
 /// Windows: a picture that fades in when it arrives late (downloaded or

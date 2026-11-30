@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -407,10 +406,10 @@ class _TvFocusableState extends State<TvFocusable> {
         focused: _focused,
         onTap: _activate,
         onLongPress: widget.onLongPress,
-        // The remote's ActivateIntent hook is added off Windows only; see
-        // [_withRemoteActivate].
-        child: _withRemoteActivate(
-          Focus(
+        // No ActivateIntent action here: the phone remote that needed one
+        // never runs on Windows, and the wrapper would let the default
+        // Space -> ActivateIntent shortcut open or toggle a focused row.
+        child: Focus(
             focusNode: widget.focusNode,
             // Only autofocus on the top route. Flutter's autofocus checks only
             // that the scope has no focused child, never whether a dialog or
@@ -449,28 +448,7 @@ class _TvFocusableState extends State<TvFocusable> {
               child: box,
             ),
           ),
-        ),
       ),
-    );
-  }
-
-  /// Wraps [child] in an [ActivateIntent] action so non-key callers (the
-  /// companion remote's select) trigger the same deduped [_activate] as a
-  /// remote OK press. On Windows the bare [child] is returned unchanged: the
-  /// remote never runs there, and the wrapper would let the default
-  /// Space -> ActivateIntent shortcut open or toggle a focused row.
-  Widget _withRemoteActivate(Widget child) {
-    if (defaultTargetPlatform == TargetPlatform.windows) return child;
-    return Actions(
-      actions: {
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) {
-            _activate();
-            return null;
-          },
-        ),
-      },
-      child: child,
     );
   }
 }

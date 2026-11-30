@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 /// App-wide route observer so a widget can tell when another screen is pushed
@@ -9,11 +8,11 @@ import 'package:flutter/widgets.dart';
 ///
 /// The home banner uses it the same way, to stop advancing while covered.
 ///
-/// On Windows it also dismisses every open hover tooltip whenever a route is
+/// It also dismisses every open hover tooltip whenever a route is
 /// pushed, popped, replaced or removed (see [_AppRouteObserver]).
 final RouteObserver<PageRoute<dynamic>> appRouteObserver = _AppRouteObserver();
 
-/// [RouteObserver] that reports a removed route as a pop and, on Windows,
+/// [RouteObserver] that reports a removed route as a pop and
 /// fades out all open tooltips on every route change.
 ///
 /// Why the tooltips: a tooltip label lives in the Overlay and fades out on the
@@ -22,11 +21,10 @@ final RouteObserver<PageRoute<dynamic>> appRouteObserver = _AppRouteObserver();
 /// goes offstage, its tickers stop, and the label froze half-faded on top of
 /// the new page. Starting the fade at the moment of the push lets it finish
 /// while the old page is still on screen and ticking during the transition.
-/// Off Windows the tooltip part does nothing.
 class _AppRouteObserver extends RouteObserver<PageRoute<dynamic>> {
-  /// Fades out every open tooltip (Windows only).
+  /// Fades out every open tooltip. (The old non-Windows early return was
+  /// dropped: this app only runs on Windows.)
   void _dismissTooltips() {
-    if (defaultTargetPlatform != TargetPlatform.windows) return;
     RawTooltip.dismissAllToolTips();
   }
 

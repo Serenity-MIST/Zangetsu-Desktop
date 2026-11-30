@@ -1,13 +1,10 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show KeepAliveParentDataMixin;
 import 'package:visibility_detector/visibility_detector.dart';
 
-import '../app_mode.dart';
 import '../desktop/desktop_memory.dart';
-import '../di/injector.dart';
 import 'animation_prefs.dart';
 
 /// Entrance animation for a list/grid item: a fade with a slide-up and a small
@@ -73,17 +70,13 @@ class _RevealItemState extends State<RevealItem>
   /// wrappers around it are removed after the entrance.
   final GlobalKey _childKey = GlobalKey();
 
-  bool get _windows => defaultTargetPlatform == TargetPlatform.windows;
-
   /// Windows, more than 8 GB: how many cards from the start of a list stay
   /// built after they scroll away, so coming back builds nothing.
   static const int _keepAliveCards = 96;
 
   bool get _wantsToStay =>
-      _windows &&
       DesktopMemory.systemMemoryMb > DesktopMemory.lowMemoryLimitMb &&
-      widget.index < _keepAliveCards &&
-      !(sl.isRegistered<AppMode>() && sl<AppMode>().isTv);
+      widget.index < _keepAliveCards;
 
   /// Held while this card asks its own list to keep it built.
   KeepAliveHandle? _stay;
@@ -156,27 +149,23 @@ class _RevealItemState extends State<RevealItem>
   void initState() {
     super.initState();
     _updateStay();
-    if (!AnimationPrefs.listAnimations || sl<AppMode>().isTv) return;
-    if (_windows) {
-      if (_listHasMoved()) return;
-      // Cards built ahead, below the visible part, also skip the entrance, so
-      // they never pop in from nothing when they are scrolled to.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _done || _fired || !_outsideList()) return;
-        setState(() => _done = true);
-      });
-    }
+    if (!AnimationPrefs.listAnimations) return;
+    if (_listHasMoved()) return;
+    // Cards built ahead, below the visible part, also skip the entrance, so
+    // they never pop in from nothing when they are scrolled to.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _done || _fired || !_outsideList()) return;
+      setState(() => _done = true);
+    });
     _c = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 380),
     );
-    if (_windows) {
-      _c!.addStatusListener((status) {
-        if (status == AnimationStatus.completed && mounted && !_done) {
-          setState(() => _done = true);
-        }
-      });
-    }
+    _c!.addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted && !_done) {
+        setState(() => _done = true);
+      }
+    });
   }
 
   @override
@@ -268,9 +257,7 @@ class _RevealItemState extends State<RevealItem>
     if (c == null) return widget.child;
     // Windows: the same card under a stable key, so dropping the wrappers
     // below moves it rather than rebuilding it from scratch.
-    final child = _windows
-        ? KeyedSubtree(key: _childKey, child: widget.child)
-        : widget.child;
+    final child = KeyedSubtree(key: _childKey, child: widget.child);
     if (_done) return child;
     return VisibilityDetector(
       key: _visKey,

@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../app_mode.dart';
-import '../di/injector.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
 import 'tv_focusable.dart';
@@ -55,13 +53,6 @@ class _TvAlertDialogState extends State<TvAlertDialog> {
   final FocusScopeNode _scope = FocusScopeNode(debugLabel: 'tv-alert-scope');
   late final List<FocusNode> _actionNodes;
 
-  bool get _isTv => sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
-
-  int get _autofocusIndex {
-    final i = widget.actions.indexWhere((a) => a.autofocus);
-    return i >= 0 ? i : 0;
-  }
-
   @override
   void initState() {
     super.initState();
@@ -69,26 +60,6 @@ class _TvAlertDialogState extends State<TvAlertDialog> {
       for (final action in widget.actions)
         FocusNode(debugLabel: 'tv-alert-${action.label}'),
     ];
-    if (_isTv && widget.actions.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _claim());
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _claim());
-      });
-    }
-  }
-
-  void _claim() {
-    if (!mounted || _actionNodes.isEmpty) return;
-    final node = _actionNodes[_autofocusIndex];
-    if (node.canRequestFocus) node.requestFocus();
-  }
-
-  void _onScopeFocus(bool has) {
-    // A Settings tile (or the TV content scope) can steal primary focus after
-    // we first land. Pull it back so D-pad cannot walk the route underneath.
-    if (!has && mounted && _isTv) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _claim());
-    }
   }
 
   @override
@@ -102,7 +73,9 @@ class _TvAlertDialogState extends State<TvAlertDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final tv = _isTv || MediaQuery.sizeOf(context).width >= 600;
+    // Wide windows get the large (TV-sized) chrome and focusable buttons;
+    // narrow ones (mini mode, small windows) get the compact layout.
+    final tv = MediaQuery.sizeOf(context).width >= 600;
     return Dialog(
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -111,7 +84,6 @@ class _TvAlertDialogState extends State<TvAlertDialog> {
           : const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       child: FocusScope(
         node: _scope,
-        onFocusChange: _onScopeFocus,
         child: ConstrainedBox(
           constraints: BoxConstraints(
             minWidth: tv ? 560 : 0,

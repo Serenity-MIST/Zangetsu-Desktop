@@ -2,9 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import '../app_mode.dart';
-import '../di/injector.dart';
-
 /// Wide-screen helpers. Everything here is a no-op below [kTabletShortestSide],
 /// so a phone gets the exact widgets, sizes and numbers it always had.
 const double kTabletShortestSide = 600;
@@ -15,9 +12,8 @@ const double kTabletContentWidth = 640;
 /// True on tablets and unfolded foldables. Uses the SHORT side so a phone
 /// turned sideways never counts as a tablet.
 bool isTabletLayout(BuildContext context) =>
-    MediaQuery.sizeOf(context).shortestSide >= kTabletShortestSide &&
-    // A TV has its own D-pad UI; a 1080p box must never pick up tablet sizing.
-    !(sl.isRegistered<AppMode>() && sl<AppMode>().isTv);
+    // The old TV-mode exclusion was dropped: TV mode is always off on Windows.
+    MediaQuery.sizeOf(context).shortestSide >= kTabletShortestSide;
 
 /// Wide enough for a two-pane page (a 10" tablet, or any tablet sideways).
 const double kTabletWideWidth = 840;

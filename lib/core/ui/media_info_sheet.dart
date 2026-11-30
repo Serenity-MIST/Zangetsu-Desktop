@@ -1,13 +1,9 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../app_mode.dart';
-import '../di/injector.dart';
 import '../models/media_detail.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
-import '../tv/tv_focusable.dart';
 import 'desktop_settings_surface.dart' show GraphiteSettingsColors;
 
 /// Netflix-style "more info" card shown on long-press of any row item.
@@ -36,39 +32,13 @@ Future<void> showMediaInfoSheet(
   double? progress,
   VoidCallback? onRemoveFromContinue,
 }) {
-  // Windows: a centred graphite dialog (Esc / click outside closes it) instead
-  // of a phone bottom sheet. Same content and actions.
-  if (defaultTargetPlatform == TargetPlatform.windows) {
-    return showDialog<void>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.6),
-      builder: (_) => _MediaInfoSheet(
-        desktop: true,
-        title: title,
-        englishTitle: englishTitle,
-        cover: cover,
-        headers: headers,
-        typeLabel: typeLabel,
-        subCount: subCount,
-        dubCount: dubCount,
-        detail: detail,
-        inMyList: inMyList,
-        onPlay: onPlay,
-        onOpenDetail: onOpenDetail,
-        onToggleMyList: onToggleMyList,
-        playLabel: playLabel,
-        progressLabel: progressLabel,
-        progress: progress,
-        onRemoveFromContinue: onRemoveFromContinue,
-      ),
-    );
-  }
-  return showModalBottomSheet<void>(
+  // Windows: a centred graphite dialog (Esc / click outside closes it).
+  // The phone bottom-sheet path was removed in the Windows-only repo.
+  return showDialog<void>(
     context: context,
-    backgroundColor: Colors.transparent,
-    isScrollControlled: true,
-    barrierColor: Colors.black.withValues(alpha: 0.65),
+    barrierColor: Colors.black.withValues(alpha: 0.6),
     builder: (_) => _MediaInfoSheet(
+      desktop: true,
       title: title,
       englishTitle: englishTitle,
       cover: cover,
@@ -414,29 +384,17 @@ class _MediaInfoSheetState extends State<_MediaInfoSheet> {
     );
   }
 
-  bool get _isTv => sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
-
-  /// D-pad focusable on TV; InkWell on phone.
+  /// Clickable wrapper (InkWell). The TV D-pad focus path was removed; the
+  /// extra params are kept so call sites stay unchanged and are ignored.
   Widget _focusable({
     required Widget child,
     required VoidCallback onTap,
     String? semantic,
     bool autofocus = false,
-    TvFocusVariant variant = TvFocusVariant.float,
+    Object? variant,
     double scale = 1.04,
     double borderRadius = 12,
   }) {
-    if (_isTv) {
-      return TvFocusable(
-        onTap: onTap,
-        autofocus: autofocus,
-        variant: variant,
-        scale: scale,
-        borderRadius: borderRadius,
-        semanticLabel: semantic,
-        child: child,
-      );
-    }
     return Material(
       color: Colors.transparent,
       child: InkWell(borderRadius: BorderRadius.circular(borderRadius), onTap: onTap, child: child),
@@ -750,16 +708,6 @@ class _IconAction extends StatelessWidget {
         ],
       ),
     );
-    if (sl.isRegistered<AppMode>() && sl<AppMode>().isTv) {
-      return TvFocusable(
-        onTap: onTap,
-        variant: TvFocusVariant.float,
-        scale: 1.08,
-        borderRadius: 10,
-        semanticLabel: label,
-        child: content,
-      );
-    }
     return InkWell(borderRadius: BorderRadius.circular(40), onTap: onTap, child: content);
   }
 }

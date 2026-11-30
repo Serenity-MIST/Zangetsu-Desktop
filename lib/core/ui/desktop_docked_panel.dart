@@ -2,18 +2,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../app_mode.dart';
 import '../desktop/desktop_chrome_colors.dart';
-import '../di/injector.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
 
 /// True when menus open as Windows desktop panels/dialogs instead of phone
 /// bottom sheets. Uses the target platform (not the host OS) so phone tests
-/// that run on a Windows host keep the phone sheets. TV never takes it.
+/// that run on a Windows host keep the phone sheets. (The old TV-mode
+/// exclusion was dropped: TV mode never runs in the Windows-only app.)
 bool get desktopPanelsEnabled =>
-    defaultTargetPlatform == TargetPlatform.windows &&
-    !(sl.isRegistered<AppMode>() && sl<AppMode>().isTv);
+    defaultTargetPlatform == TargetPlatform.windows;
 
 /// Colours of the graphite docked panels and dialogs. The stock background
 /// keeps the original greys exactly; Pure black and a custom Background

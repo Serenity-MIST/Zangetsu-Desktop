@@ -1,7 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
-import '../app_mode.dart';
 import '../anilist/anilist_service.dart';
 import '../desktop/desktop_sheet.dart';
 import '../di/injector.dart';
@@ -15,13 +14,12 @@ import 'anilist_custom_lists_sheet.dart';
 import '../tracker/tracker.dart';
 import '../tracker/tracker_binding_store.dart';
 import '../tracker/tracker_hub.dart';
-import '../tv/tv_focusable.dart';
 import 'global_messenger.dart';
 
 /// Tracker sync sheet. Reads the user's current entry for one title from the
 /// connected trackers, lets them edit status / score / episode progress in one
 /// place, and on Apply writes the CHANGED fields back to every connected
-/// tracker at once. Works on phone and TV (D-pad via [TvFocusable]).
+/// tracker at once.
 ///
 /// Returns the episode progress the user applied (so the detail screen can grey
 /// out watched episodes immediately), or null if nothing was applied.
@@ -111,7 +109,6 @@ class TrackerSyncSheet extends StatefulWidget {
 
 class _TrackerSyncSheetState extends State<TrackerSyncSheet> {
   final _hub = sl<TrackerHub>();
-  late final bool _isTv = sl<AppMode>().isTv;
 
   bool _loading = true;
   bool _saving = false;
@@ -431,7 +428,7 @@ class _TrackerSyncSheetState extends State<TrackerSyncSheet> {
         runSpacing: 8,
         children: [
           for (var i = 0; i < WatchStatus.values.length; i++)
-            _statusChip(WatchStatus.values[i], autofocus: i == 0),
+            _statusChip(WatchStatus.values[i]),
         ],
       ),
       const SizedBox(height: 20),
@@ -493,8 +490,6 @@ class _TrackerSyncSheetState extends State<TrackerSyncSheet> {
         const SizedBox(height: 8),
         _focusable(
           onTap: _changeMatch,
-          semantic: 'Change tracker match',
-          scale: 1.02,
           child: Container(
             height: 42,
             alignment: Alignment.center,
@@ -626,7 +621,7 @@ class _TrackerSyncSheetState extends State<TrackerSyncSheet> {
 
   Widget _sectionLabel(String s) => Text(s, style: AppText.overline);
 
-  Widget _statusChip(WatchStatus s, {bool autofocus = false}) {
+  Widget _statusChip(WatchStatus s) {
     final selected = _status == s;
     final chip = AnimatedContainer(
       duration: const Duration(milliseconds: 140),
@@ -648,8 +643,6 @@ class _TrackerSyncSheetState extends State<TrackerSyncSheet> {
     void toggle() => setState(() => _status = selected ? null : s);
     return _focusable(
       onTap: toggle,
-      autofocus: autofocus,
-      semantic: '${s.shortLabel} status',
       child: chip,
     );
   }
@@ -661,7 +654,7 @@ class _TrackerSyncSheetState extends State<TrackerSyncSheet> {
   }) {
     return Row(
       children: [
-        _roundButton(Icons.remove_rounded, onMinus, 'Decrease'),
+        _roundButton(Icons.remove_rounded, onMinus),
         Expanded(
           child: Center(
             child: Text(
@@ -670,12 +663,12 @@ class _TrackerSyncSheetState extends State<TrackerSyncSheet> {
             ),
           ),
         ),
-        _roundButton(Icons.add_rounded, onPlus, 'Increase'),
+        _roundButton(Icons.add_rounded, onPlus),
       ],
     );
   }
 
-  Widget _roundButton(IconData icon, VoidCallback onTap, String semantic) {
+  Widget _roundButton(IconData icon, VoidCallback onTap) {
     final btn = Container(
       width: 44,
       height: 44,
@@ -687,9 +680,6 @@ class _TrackerSyncSheetState extends State<TrackerSyncSheet> {
     );
     return _focusable(
       onTap: onTap,
-      semantic: semantic,
-      variant: TvFocusVariant.box,
-      scale: 1.12,
       child: btn,
     );
   }
@@ -715,32 +705,12 @@ class _TrackerSyncSheetState extends State<TrackerSyncSheet> {
     );
     return _focusable(
       onTap: _saving ? () {} : _apply,
-      semantic: 'Apply tracking changes',
-      variant: TvFocusVariant.box,
-      scale: 1.03,
       child: child,
     );
   }
 
-  /// D-pad focusable on TV, a plain ripple on touch — one call site, both worlds.
-  Widget _focusable({
-    required Widget child,
-    required VoidCallback onTap,
-    String? semantic,
-    bool autofocus = false,
-    TvFocusVariant variant = TvFocusVariant.box,
-    double scale = 1.06,
-  }) {
-    if (_isTv) {
-      return TvFocusable(
-        onTap: onTap,
-        autofocus: autofocus,
-        variant: variant,
-        scale: scale,
-        semanticLabel: semantic,
-        child: child,
-      );
-    }
+  /// Tappable wrapper giving every control in the sheet the same ripple.
+  Widget _focusable({required Widget child, required VoidCallback onTap}) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
@@ -796,7 +766,6 @@ class _TrackerMatchPicker extends StatefulWidget {
 
 class _TrackerMatchPickerState extends State<_TrackerMatchPicker> {
   final _hub = sl<TrackerHub>();
-  late final bool _isTv = sl<AppMode>().isTv;
   late final TextEditingController _controller = TextEditingController(
     text: widget.initialQuery,
   );
@@ -872,7 +841,7 @@ class _TrackerMatchPickerState extends State<_TrackerMatchPicker> {
                     Expanded(
                       child: TextField(
                         controller: _controller,
-                        autofocus: !_isTv,
+                        autofocus: true,
                         style: AppText.body.copyWith(
                           color: AppColors.textPrimary,
                         ),
@@ -918,14 +887,6 @@ class _TrackerMatchPickerState extends State<_TrackerMatchPicker> {
       ),
       child: const Icon(Icons.search_rounded, color: Colors.white),
     );
-    if (_isTv) {
-      return TvFocusable(
-        onTap: _search,
-        variant: TvFocusVariant.box,
-        semanticLabel: 'Search',
-        child: btn,
-      );
-    }
     return InkWell(
       onTap: _search,
       borderRadius: BorderRadius.circular(12),
@@ -957,11 +918,11 @@ class _TrackerMatchPickerState extends State<_TrackerMatchPicker> {
       padding: const EdgeInsets.symmetric(horizontal: 12),
       itemCount: _results.length,
       itemBuilder: (_, i) =>
-          _resultRow(_results[i], autofocus: _isTv && i == 0),
+          _resultRow(_results[i]),
     );
   }
 
-  Widget _resultRow(TrackerSearchResult r, {bool autofocus = false}) {
+  Widget _resultRow(TrackerSearchResult r) {
     final subtitleParts = [
       r.trackerName,
       if (r.subtitle != null && r.subtitle!.isNotEmpty) r.subtitle!,
@@ -1008,16 +969,6 @@ class _TrackerMatchPickerState extends State<_TrackerMatchPicker> {
       ),
     );
     void pick() => Navigator.pop(context, r);
-    if (_isTv) {
-      return TvFocusable(
-        onTap: pick,
-        autofocus: autofocus,
-        variant: TvFocusVariant.box,
-        scale: 1.03,
-        semanticLabel: '${r.title}, ${r.trackerName}',
-        child: row,
-      );
-    }
     return InkWell(
       onTap: pick,
       borderRadius: BorderRadius.circular(10),

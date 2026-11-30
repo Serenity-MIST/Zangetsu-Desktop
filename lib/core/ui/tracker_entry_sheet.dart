@@ -1,17 +1,13 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
-import '../app_mode.dart';
 import '../desktop/desktop_sheet.dart';
-import '../di/injector.dart';
 import '../models/media_item.dart';
 import '../anilist/anilist_service.dart';
 import '../models/provider_info.dart';
 import '../models/watch_status.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
-import '../tv/tv_focusable.dart';
-import '../tv/tv_list_focusable.dart';
 import 'anilist_custom_lists_sheet.dart';
 import '../tracker/tracker.dart';
 import '../tracker/tracker_item_url.dart';
@@ -201,12 +197,10 @@ class _TrackerEntrySheetState extends State<_TrackerEntrySheet> {
     if (mounted) Navigator.pop(context);
   }
 
-  bool get _isTv => sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
-
   @override
   Widget build(BuildContext context) {
     // Cap height + scroll so status chips / steppers / actions don't overflow
-    // the bottom sheet on TV (extra TvFocusable chrome) or short phone screens.
+    // the dialog on short windows.
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.only(
@@ -306,7 +300,7 @@ class _TrackerEntrySheetState extends State<_TrackerEntrySheet> {
     required Color color,
     required VoidCallback? onTap,
   }) {
-    final row = InkWell(
+    return InkWell(
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
@@ -317,26 +311,6 @@ class _TrackerEntrySheetState extends State<_TrackerEntrySheet> {
             Text(label, style: AppText.body.copyWith(color: color)),
           ],
         ),
-      ),
-    );
-    return _tvRow(onTap: onTap ?? () {}, child: row);
-  }
-
-  /// Phone keeps InkWell/ListTile as-is. TV wraps so D-pad OK can activate
-  /// after a held-OK on a My List tracker poster.
-  Widget _tvRow({
-    required Widget child,
-    required VoidCallback onTap,
-    bool autofocus = false,
-  }) {
-    if (!_isTv) return child;
-    return TvListFocusable(
-      autofocus: autofocus,
-      onTap: onTap,
-      child: Focus(
-        canRequestFocus: false,
-        descendantsAreFocusable: false,
-        child: child,
       ),
     );
   }
@@ -415,27 +389,24 @@ class _TrackerEntrySheetState extends State<_TrackerEntrySheet> {
       widget.onChanged?.call();
     }
 
-    return _tvRow(
-      onTap: openLists,
-      child: ListTile(
-        leading: const Icon(
-          Icons.playlist_add_rounded,
-          color: AppColors.textSecondary,
-        ),
-        title: const Text('Custom lists'),
-        subtitle: Text(
-          n == 0 ? 'Not in any' : widget.customLists.join(', '),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppText.caption,
-        ),
-        trailing: const Icon(
-          Icons.chevron_right_rounded,
-          color: AppColors.textSecondary,
-          size: 20,
-        ),
-        onTap: openLists,
+    return ListTile(
+      leading: const Icon(
+        Icons.playlist_add_rounded,
+        color: AppColors.textSecondary,
       ),
+      title: const Text('Custom lists'),
+      subtitle: Text(
+        n == 0 ? 'Not in any' : widget.customLists.join(', '),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppText.caption,
+      ),
+      trailing: const Icon(
+        Icons.chevron_right_rounded,
+        color: AppColors.textSecondary,
+        size: 20,
+      ),
+      onTap: openLists,
     );
   }
 
@@ -481,17 +452,6 @@ class _TrackerEntrySheetState extends State<_TrackerEntrySheet> {
         ),
       ),
     );
-    if (_isTv) {
-      // Accent-selected chips need a white outline (float/box), not the
-      // accent row wash — same rationale as [TvActionChip].
-      return TvFocusable(
-        variant: selected ? TvFocusVariant.float : TvFocusVariant.box,
-        scale: 1.0,
-        borderRadius: 18,
-        onTap: () => setState(() => _status = s),
-        child: chip,
-      );
-    }
     return GestureDetector(
       onTap: () => setState(() => _status = s),
       child: chip,
@@ -504,7 +464,7 @@ class _TrackerEntrySheetState extends State<_TrackerEntrySheet> {
     VoidCallback? onMinus,
     VoidCallback? onPlus,
   }) {
-    Widget btn(IconData icon, VoidCallback? onTap, String semantic) {
+    Widget btn(IconData icon, VoidCallback? onTap) {
       final face = Container(
         width: 34,
         height: 34,
@@ -518,18 +478,7 @@ class _TrackerEntrySheetState extends State<_TrackerEntrySheet> {
           color: onTap == null ? AppColors.textTertiary : AppColors.accent,
         ),
       );
-      if (!_isTv) {
-        return GestureDetector(onTap: onTap, child: face);
-      }
-      if (onTap == null) return face;
-      return TvFocusable(
-        variant: TvFocusVariant.box,
-        scale: 1.12,
-        borderRadius: 17,
-        semanticLabel: semantic,
-        onTap: onTap,
-        child: face,
-      );
+      return GestureDetector(onTap: onTap, child: face);
     }
 
     return Padding(
@@ -541,7 +490,7 @@ class _TrackerEntrySheetState extends State<_TrackerEntrySheet> {
             style: AppText.body.copyWith(color: AppColors.textPrimary),
           ),
           const Spacer(),
-          btn(Icons.remove_rounded, onMinus, 'Decrease $label'),
+          btn(Icons.remove_rounded, onMinus),
           SizedBox(
             width: 92,
             child: Text(
@@ -553,16 +502,14 @@ class _TrackerEntrySheetState extends State<_TrackerEntrySheet> {
               ),
             ),
           ),
-          btn(Icons.add_rounded, onPlus, 'Increase $label'),
+          btn(Icons.add_rounded, onPlus),
         ],
       ),
     );
   }
 
   Widget _applyButton() {
-    // Plain accent face (not FilledButton) so TV focus chrome isn't fighting
-    // Material's own focus node. Accent fill → white outline ([TvFocusVariant.box]),
-    // never [TvListFocusable]/row — the red wash is invisible on a red button.
+    // Plain accent face (not FilledButton) with an InkWell ripple.
     final face = Container(
       width: double.infinity,
       height: 48,
@@ -590,24 +537,14 @@ class _TrackerEntrySheetState extends State<_TrackerEntrySheet> {
     );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: _isTv
-          ? TvFocusable(
-              autofocus: true,
-              variant: TvFocusVariant.box,
-              scale: 1.03,
-              borderRadius: 14,
-              semanticLabel: 'Apply changes',
-              onTap: _busy ? () {} : _apply,
-              child: face,
-            )
-          : Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: _busy ? null : _apply,
-                borderRadius: BorderRadius.circular(14),
-                child: face,
-              ),
-            ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: _busy ? null : _apply,
+          borderRadius: BorderRadius.circular(14),
+          child: face,
+        ),
+      ),
     );
   }
 }

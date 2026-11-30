@@ -129,14 +129,11 @@ class NavPrefs extends ChangeNotifier {
         .firstOrNull;
     // Windows has no dock: its fixed sidebar reaches every desktop start
     // page, so validate against those instead of the phone dock (which may
-    // not contain Downloads) and fall back to Home.
-    if (defaultTargetPlatform == TargetPlatform.windows) {
-      return saved != null && desktopStartTabs.contains(saved)
-          ? saved
-          : DockTab.home;
-    }
-    final shown = tabs;
-    return saved != null && shown.contains(saved) ? saved : shown.first;
+    // not contain Downloads) and fall back to Home. (The phone-dock branch
+    // was removed: this app only runs on Windows.)
+    return saved != null && desktopStartTabs.contains(saved)
+        ? saved
+        : DockTab.home;
   }
 
   /// Pages the Windows app can open on. Each has a sidebar item, so the

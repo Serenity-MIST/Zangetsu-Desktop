@@ -18,7 +18,6 @@ import '../poster_source/custom_poster_source.dart';
 import '../stremio/stremio_poster_shape.dart';
 import '../playback/playback_prefs.dart';
 
-import 'adaptive_layout.dart';
 import 'image_fade.dart';
 import '../aniyomi/aniyomi_image_provider.dart';
 import '../mihon/mihon_image_provider.dart';
@@ -186,39 +185,13 @@ int _responsiveColumns(
 /// [tabletFit] false keeps the phone count even on a wide screen, for grids
 /// that sit in a pane narrower than the screen (the TV detail tabs).
 int posterGridColumns(BuildContext context, {bool tabletFit = true}) {
-  final wide = posterLayout(context) == PosterCardLayout.wide;
+  // Windows-only build: grids use the same card scale as Home instead of
+  // stretching the phone's two/three columns across a full PC window.
+  // [tabletFit] is kept for callers but no longer changes anything.
   final availableWidth = MediaQuery.sizeOf(context).width - 32;
-  // Desktop grids use the same card scale as Home instead of stretching the
-  // phone's two/three columns across a full PC window.
-  if (defaultTargetPlatform == TargetPlatform.windows) {
-    return math.max(
-      1,
-      ((availableWidth + 12) / (posterRowWidth(context) + 12)).ceil(),
-    );
-  }
-  final base = wide ? 2 : 3;
-  if (tabletFit && isTabletLayout(context)) {
-    // A tablet keeps the phone's card size and fits more of them, instead of
-    // stretching 3 posters across the screen.
-    final fit = ((availableWidth + 12) / ((wide ? 200 : 128) + 12)).floor();
-    return _columnsForSize(
-      fit > base ? fit : base,
-      _posterSize(wide ? PosterCardLayout.wide : PosterCardLayout.portrait),
-    ).clamp(2, 9).toInt();
-  }
-  return _responsiveColumns(
-    _columnsForSize(
-      base,
-      _posterSize(wide ? PosterCardLayout.wide : PosterCardLayout.portrait),
-    ),
-    availableWidth: availableWidth,
-    minimumCellWidth: wide ? 110 : 72,
-    spacing: 12,
-    // Landscape cards are already wide; two across is the phone maximum. The
-    // size preference changes their row width and height, not the column
-    // count, so "Large" can never take over the screen.
-    maxColumns: wide ? 2 : 6,
-    minColumns: wide ? 2 : 1,
+  return math.max(
+    1,
+    ((availableWidth + 12) / (posterRowWidth(context) + 12)).ceil(),
   );
 }
 
@@ -229,24 +202,16 @@ double posterGridCellWidth(BuildContext context) {
 
 double posterRowWidth(BuildContext context) {
   final wide = posterLayout(context) == PosterCardLayout.wide;
-  final desktop = defaultTargetPlatform == TargetPlatform.windows;
-  return (wide ? (desktop ? 248 : 184) : (desktop ? 166 : 116)) *
+  // Windows card widths.
+  return (wide ? 248 : 166) *
       posterCardScale(context);
 }
 
 double posterRowHeight(BuildContext context) {
   final wide = posterLayout(context) == PosterCardLayout.wide;
-  if (defaultTargetPlatform == TargetPlatform.windows) {
-    return DesktopMediaCard.height(
-      posterRowWidth(context),
-      MediaQuery.textScalerOf(context).scale(1),
-      wide: wide,
-      titleInside: posterTitleInside(context, wide: wide),
-    );
-  }
-  return posterCellHeight(
+  return DesktopMediaCard.height(
     posterRowWidth(context),
-    textScaler: MediaQuery.textScalerOf(context),
+    MediaQuery.textScalerOf(context).scale(1),
     wide: wide,
     titleInside: posterTitleInside(context, wide: wide),
   );
@@ -291,13 +256,8 @@ bool posterTitleInside(
   PosterCardScope.watch(context);
   return switch (_posterPrefs?.posterTitlePlacement ??
       PosterTitlePlacement.adaptive) {
-    // Windows keeps captions below the art; elsewhere upstream keeps Stremio
-    // addon artwork's own title placement.
-    PosterTitlePlacement.adaptive =>
-      defaultTargetPlatform == TargetPlatform.windows ||
-              item?.sourceId == 'stremio'
-          ? false
-          : wide,
+    // Windows keeps captions below the art.
+    PosterTitlePlacement.adaptive => false,
     PosterTitlePlacement.inside => true,
     PosterTitlePlacement.below => false,
   };
@@ -858,7 +818,6 @@ String? desktopShapedArt(
   final ({String? url, String? fallback}) art = tmdb == null || tmdb == usual
       ? (url: usual, fallback: null)
       : (url: tmdb, fallback: usual);
-  if (defaultTargetPlatform != TargetPlatform.windows) return art;
   // Wide cards are only pinned once their TMDB backdrop is known. Pinning
   // the first answer (taken before any lookup had finished) kept landscape
   // cards on the portrait poster for the whole session.
@@ -871,7 +830,7 @@ String? desktopShapedArt(
 }
 
 /// Windows: the TMDB poster for a portrait card of [item], or null to keep
-/// the usual picture. Phone and TV always get null.
+/// the usual picture.
 ///
 /// A poster that already comes from TMDB only changes size: it is asked for
 /// in the w342 folder and [desktopArtworkUrl] then moves it up to w500 or
@@ -884,7 +843,6 @@ String? desktopTmdbPoster(
   String? chosen,
   Map<String, String>? headers,
 }) {
-  if (defaultTargetPlatform != TargetPlatform.windows) return null;
   final picked = chosen?.trim();
   final own = picked != null && picked.isNotEmpty ? picked : item.cover?.trim();
   if (own != null && own.isNotEmpty) {
@@ -944,14 +902,12 @@ Object? _desktopLatchKey(
 /// a card is neither latched nor pinned, and takes its backdrop as soon as
 /// it is found (see [DesktopBackdropWatch]). Cards already on wide art,
 /// Stremio items, protected source covers, adult and id-less titles always
-/// get false, so they keep the poster over its blurred fill. Phone and TV
-/// always get false.
+/// get false, so they keep the poster over its blurred fill.
 bool desktopWideArtAwaitsBackdrop(
   MediaItem? item, {
   required String? shownUrl,
   Map<String, String>? headers,
 }) {
-  if (defaultTargetPlatform != TargetPlatform.windows) return false;
   if (item == null || item.sourceId == 'stremio') return false;
   String? clean(String? url) =>
       url == null || url.trim().isEmpty ? null : url.trim();
@@ -1350,21 +1306,13 @@ double posterGridAspect(BuildContext context) {
   final width = posterGridCellWidth(context);
   final wide = posterLayout(context) == PosterCardLayout.wide;
   final titleInside = posterTitleInside(context, wide: wide);
-  if (defaultTargetPlatform == TargetPlatform.windows) {
-    return width /
-        DesktopMediaCard.height(
-          width,
-          MediaQuery.textScalerOf(context).scale(1),
-          wide: wide,
-          titleInside: titleInside,
-        );
-  }
-  return posterCellAspect(
-    width,
-    textScaler: MediaQuery.textScalerOf(context),
-    wide: wide,
-    titleInside: titleInside,
-  );
+  return width /
+      DesktopMediaCard.height(
+        width,
+        MediaQuery.textScalerOf(context).scale(1),
+        wide: wide,
+        titleInside: titleInside,
+      );
 }
 
 /// Small frosted badge drawn over poster art (e.g. "SUB", "DUB", "MOVIE").
@@ -1458,24 +1406,16 @@ class _CountChip extends StatelessWidget {
 }
 
 /// Desktop columns use the available viewport, including a sidebar or sheet.
-/// The phone keeps its established three-column layout.
 SliverGridDelegate posterGridDelegate(BuildContext context) =>
-    defaultTargetPlatform == TargetPlatform.windows
-    ? DesktopPosterGridDelegate(
+    DesktopPosterGridDelegate(
+      wide: posterLayout(context) == PosterCardLayout.wide,
+      titleInside: posterTitleInside(
+        context,
         wide: posterLayout(context) == PosterCardLayout.wide,
-        titleInside: posterTitleInside(
-          context,
-          wide: posterLayout(context) == PosterCardLayout.wide,
-        ),
-        scale: posterCardScale(context),
-        textScale: MediaQuery.textScalerOf(context).scale(1),
-      )
-    : SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: posterGridColumns(context),
-        childAspectRatio: posterGridAspect(context),
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 16,
-      );
+      ),
+      scale: posterCardScale(context),
+      textScale: MediaQuery.textScalerOf(context).scale(1),
+    );
 
 /// Fits more poster columns as desktop space grows, using poster-cell sizing
 /// so cover proportions and caption space remain consistent across widths.

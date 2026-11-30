@@ -1,10 +1,6 @@
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../core/tv/tv_list_focusable.dart';
 
-import '../app_mode.dart';
 import '../desktop/desktop_sheet.dart';
 import '../di/injector.dart';
 import '../models/media_item.dart';
@@ -90,9 +86,7 @@ Future<void> showListStatusSheet(
       reading: reading,
       showCategories: sl.isRegistered<CategoryStore>(),
       // Windows has no series groups (flat My List, as before the merge).
-      showSeries:
-          defaultTargetPlatform != TargetPlatform.windows &&
-          sl.isRegistered<SeriesGroupStore>(),
+      showSeries: false,
     ),
   );
   if (picked == null) return;
@@ -433,23 +427,15 @@ class ListStatusSheet extends StatelessWidget {
     );
   }
 
-  /// Phone keeps the ListTile as-is. TV wraps it so D-pad OK can pick a status
-  /// after a held-OK on a My List poster (ListTile alone has no TV key path).
+  /// Returns the ListTile as-is: the TV D-pad wrapper was removed because the
+  /// Windows app never runs in TV mode. [onTap]/[autofocus] stay so the call
+  /// sites are unchanged.
   Widget _row({
     required Widget child,
     required VoidCallback onTap,
     bool autofocus = false,
   }) {
-    if (!sl.isRegistered<AppMode>() || !sl<AppMode>().isTv) return child;
-    return TvListFocusable(
-      autofocus: autofocus,
-      onTap: onTap,
-      child: Focus(
-        canRequestFocus: false,
-        descendantsAreFocusable: false,
-        child: child,
-      ),
-    );
+    return child;
   }
 
   IconData _iconFor(WatchStatus s) => switch (s) {

@@ -1,12 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../app_mode.dart';
 import '../desktop/desktop_dialogs.dart';
-import '../di/injector.dart';
 import '../models/episode.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
-import '../tv/tv_focusable.dart';
 import 'desktop_docked_panel.dart';
 
 /// Shown when the catalogue lists an episode that the ONE matched source does
@@ -214,29 +211,13 @@ class _DeadEndButton extends StatelessWidget {
         ],
       ),
     );
-    // On TV a plain InkWell IS reachable by D-pad but draws no highlight, so
-    // you cannot see which button you are on. TvFocusable is the app's own
-    // focus treatment; on a phone `isTv` is always false and this stays the
-    // InkWell it was.
-    final isTv = sl.isRegistered<AppMode>() && sl<AppMode>().isTv;
     return SizedBox(
       width: double.infinity,
       child: Material(
         color: filled ? AppColors.accent : AppColors.accentSoft,
         borderRadius: BorderRadius.circular(30),
         clipBehavior: Clip.antiAlias,
-        child: isTv
-            ? TvFocusable(
-                variant: TvFocusVariant.pill,
-                scale: 1.0,
-                // The primary action takes focus, so a remote can act on the
-                // dialog without hunting for where it landed.
-                autofocus: filled,
-                semanticLabel: label,
-                onTap: onTap,
-                child: body,
-              )
-            : InkWell(onTap: onTap, child: body),
+        child: InkWell(onTap: onTap, child: body),
       ),
     );
   }
