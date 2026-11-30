@@ -125,7 +125,8 @@ class _ReaderSliderState extends State<ReaderSlider> {
   @override
   Widget build(BuildContext context) {
     // Windows-only app: the hover label is always on.
-    final slider = _slider(context, widget.labelFor);
+    final labelFor = widget.labelFor;
+    final slider = _slider(context, labelFor);
     // Windows (reader-9): the slider never takes keyboard focus, so arrow
     // keys keep turning pages instead of nudging the thumb after a drag.
     final unfocusable = ExcludeFocus(child: slider);
