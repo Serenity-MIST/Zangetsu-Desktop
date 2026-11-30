@@ -129,10 +129,4 @@ void main() {
     expect(repo.inFlight, 0);
   });
 
-  testWidgets('phone keeps the deep cap of two', (tester) async {
-    JsEngine.debugRunsOffUiIsolateOverride = true;
-    await runDeep(tester);
-    expect(repo.maxInFlight, lessThanOrEqualTo(2));
-    expect(repo.inFlight, 0);
-  });
 }

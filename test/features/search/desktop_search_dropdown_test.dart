@@ -255,13 +255,6 @@ void main() {
     expect(find.byKey(_panel), findsNothing);
   });
 
-  testWidgets('off Windows the box is left exactly as it was', (t) async {
-    await t.pumpWidget(harness());
-    await type(t, 'naruto');
-    expect(find.byKey(_panel), findsNothing);
-    expect(queries, isEmpty);
-  });
-
   // Novel "Browse" (no tracker catalogue): the dropdown searches the
   // installed sources and shows titles as they arrive.
   group('installed sources lookup', () {

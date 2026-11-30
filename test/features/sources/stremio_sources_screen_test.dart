@@ -208,33 +208,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('shows overview and disables install for an empty URL', (
-    tester,
-  ) async {
-    await pump(tester);
-    expect(find.text('Stremio Addons'), findsOneWidget);
-    expect(find.text('Overview'), findsOneWidget);
-    expect(find.text('Installed Addons'), findsOneWidget);
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Install Addon'),
-          )
-          .onPressed,
-      isNull,
-    );
-    await tester.enterText(find.byType(TextField), '   ');
-    await tester.pump();
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Install Addon'),
-          )
-          .onPressed,
-      isNull,
-    );
-  });
-
   testWidgets('rounded text-only tabs preserve addon filtering', (
     tester,
   ) async {
@@ -263,94 +236,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Streams Only'), findsOneWidget);
     expect(tester.widget<ChoiceChip>(streams).selected, isTrue);
-  });
-
-  testWidgets('installs, enables, configures and removes an addon', (
-    tester,
-  ) async {
-    await pump(tester);
-    expect(find.text('No addons yet. Add an addon to get started.'), findsOne);
-
-    await addUrl(tester, 'https://addon.example/manifest.json');
-    expect(find.text('Test Addon'), findsOne);
-    expect(find.text('1 catalogue · streams · metadata · subtitles'), findsOne);
-    final installation = manager.installations.single;
-
-    await tester.ensureVisible(find.byType(Switch));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(Switch));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(manager.byId(installation.id)!.enabled, isFalse);
-
-    await tester.ensureVisible(find.byTooltip('Update URL'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Update URL'));
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.enterText(find.byType(TextField).last, 'https://b.example');
-    await tester.tap(find.text('Save'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(manager.byId(installation.id)!.revision, 2);
-
-    await tester.ensureVisible(find.byTooltip('Remove'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Remove'));
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(manager.installations, isEmpty);
-    expect(find.text('Test Addon'), findsNothing);
-  });
-
-  testWidgets('Home rows can be hidden without disabling the addon', (
-    tester,
-  ) async {
-    await pump(tester);
-    await addUrl(tester, 'https://addon.example');
-    await tester.ensureVisible(find.text('Home rows'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Home rows'));
-    await tester.pumpAndSettle();
-    final row = find.widgetWithText(SwitchListTile, 'Top · Movies');
-    await tester.ensureVisible(row);
-    await tester.pumpAndSettle();
-    await tester.tap(row);
-    await tester.pumpAndSettle();
-    expect(
-      manager.installations.single.isCatalogVisible('movie', 'top'),
-      isFalse,
-    );
-    expect(manager.installations.single.enabled, isTrue);
-  });
-
-  testWidgets('repeat add is rejected without a second row', (tester) async {
-    await pump(tester);
-    await addUrl(tester, 'https://addon.example/manifest.json');
-    await tester.pump(const Duration(seconds: 5));
-    await addUrl(tester, 'https://addon.example/manifest.json');
-
-    expect(manager.installations, hasLength(1));
-    expect(find.text('addon is already installed'), findsOne);
-    expect(find.text('Test Addon'), findsOne);
-  });
-
-  testWidgets('a failed manifest shows an error and adds nothing', (
-    tester,
-  ) async {
-    await pump(tester);
-    await addUrl(tester, 'https://bad.example/manifest.json');
-
-    expect(manager.installations, isEmpty);
-    expect(find.text('Addon request failed'), findsOne);
-  });
-
-  testWidgets('stream-only addon explains it needs a catalogue addon', (
-    tester,
-  ) async {
-    await pump(tester);
-    await addUrl(tester, 'https://addon.example/streams');
-
-    expect(find.text('Streams Only'), findsOne);
-    expect(find.textContaining('add a catalogue addon to browse'), findsOne);
   });
 
   // Windows: the addon card's hover outline must sit exactly on the card

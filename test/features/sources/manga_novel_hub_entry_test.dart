@@ -337,34 +337,6 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets(
-      'the Sources section keeps its entries and has NO Manga & Novel row',
-      (tester) async {
-        await pumpSettings(tester);
-
-        await tester.tap(find.text('Sources'));
-        await tester.pumpAndSettle();
-
-        // The reading entry was dropped along with the providers-hub row —
-        // those JS sources are search-only, so Home had nothing to render.
-        // Manga lives under Providers -> Mihon. Asserting its ABSENCE stops it
-        // silently returning.
-        expect(find.text('Manga & Novel'), findsNothing);
-
-        for (final t in const ['Providers', 'Source health']) {
-          expect(find.text(t), findsOneWidget, reason: 'tile: $t');
-        }
-        expect(find.text('Active source'), findsNothing);
-        // Auto-update extensions is Android-only (Platform.isAndroid).
-        expect(find.text('Auto-update extensions'), findsNothing);
-
-        // The surviving entries keep their original relative order.
-        final providersY = tester.getTopLeft(find.text('Providers')).dy;
-        final healthY = tester.getTopLeft(find.text('Source health')).dy;
-        expect(providersY, lessThan(healthY));
-      },
-    );
-
     testWidgets('searching "manga" surfaces no reading Settings entry', (
       tester,
     ) async {

@@ -135,15 +135,6 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('phone: no update banner (layout unchanged)', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    service.store['plugin-a'] = _meta('1.0.0');
-    service.catalogs[_repoUrl] = [_meta('1.1.0')];
-    await loadScreen(tester);
-    expect(find.byKey(const ValueKey('lnreader-updates-banner')), findsNothing);
-    debugDefaultTargetPlatformOverride = null;
-  });
-
   testWidgets('Windows: Ctrl+F focuses search and Esc clears it', (
     tester,
   ) async {

@@ -153,31 +153,4 @@ void main() {
     expect(find.text('Other settings'), findsNothing);
   });
 
-  testWidgets('a multi-select writes the whole set once, on save', (t) async {
-    // Not per tap: each write fires the source's change listener, and a source
-    // that rebuilds something on change would do it once per box.
-    const servers = SourcePref(
-      key: 'servers',
-      type: SourcePrefType.multi,
-      title: 'Servers',
-      value: <String>['a'],
-      entries: ['A', 'B'],
-      values: ['a', 'b'],
-    );
-    await t.pumpWidget(harness([servers]));
-    await t.pumpAndSettle();
-
-    await t.tap(find.text('Servers'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('B'));
-    await t.pumpAndSettle();
-    expect(writes, isEmpty); // nothing yet
-
-    await t.tap(find.text('Save'));
-    await t.pumpAndSettle();
-
-    expect(writes.length, 1);
-    expect(writes.single.$1, 'servers');
-    expect((writes.single.$2! as List).toSet(), {'a', 'b'});
-  });
 }

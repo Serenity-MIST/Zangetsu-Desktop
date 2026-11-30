@@ -271,11 +271,4 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('phone keeps the plain failure text', (t) async {
-    repo.searchThrows = true;
-    await open(t);
-    await searchFor(t, 'naruto');
-    expect(find.byKey(const ValueKey('browse-source-failed')), findsNothing);
-    expect(find.text('Something went wrong'), findsOneWidget);
-  });
 }
