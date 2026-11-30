@@ -1743,9 +1743,6 @@ ShapeBorder get _windowsGridAvatarShape => CircleBorder(
   side: BorderSide(color: AppColors.textPrimary.withValues(alpha: 0.25)),
 );
 
-/// Avatar outline in the picker list rows: a plain circle.
-ShapeBorder get _windowsListAvatarShape => const CircleBorder();
-
 class _ProfileAvatarTapTarget extends StatefulWidget {
   const _ProfileAvatarTapTarget({
     super.key,
