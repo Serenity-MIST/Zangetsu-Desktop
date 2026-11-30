@@ -1,4 +1,3 @@
-import 'locked_sources_banner.dart';
 import '../../core/profiles/profile_sources.dart';
 import '../../core/ui/global_messenger.dart';
 import 'package:watch_app/core/hive/safe_box.dart';
@@ -11,7 +10,6 @@ import '../../core/aniyomi/aniyomi_extension_service.dart';
 import '../../core/hive/source_icon_store.dart';
 import '../../core/ui/source_icon_tile.dart';
 import '../../core/aniyomi/aniyomi_provider.dart';
-import '../../core/aniyomi/aniyomi_repo.dart';
 import '../../core/aniyomi/aniyomi_update.dart';
 import '../../core/di/injector.dart';
 import '../../core/i18n/source_languages.dart';
@@ -27,7 +25,6 @@ import 'aniyomi_repo_tab.dart'
     show kAniyomiReposBoxName, AniyomiAddRepoDialog, AniyomiRepoTab;
 import 'source_language_sheet.dart';
 import 'sources_search_field.dart';
-import 'sources_ui.dart';
 import '../../core/ui/app_dialog.dart';
 import '../../l10n/l10n.dart';
 
