@@ -27,21 +27,8 @@ dev_dependencies:
   build_runner: ^2.4.13
 
 platforms:
-  android:
-  ios:
-  linux:
-  macos:
   windows:
 
-
-flutter:
-  plugin:
-    platforms:
-      android:
-        package: com.bbflight.background_downloader
-        pluginClass: BDPlugin
-      ios:
-        pluginClass: BackgroundDownloaderPlugin
 
 funding:
   - https://github.com/sponsors/781flyingdutchman

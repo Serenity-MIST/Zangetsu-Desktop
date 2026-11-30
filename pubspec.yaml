@@ -66,24 +66,6 @@ dependencies:
   shared_preferences_platform_interface: ^2.4.2
   path_provider_platform_interface: ^2.1.2
   path_provider: ^2.1.5
-  # Apple TV (tvOS) federated plugin implementations. path_provider does not
-  # degrade gracefully (Hive.initFlutter fails hard without it).
-  path_provider_tvos: ^0.0.3
-  device_info_plus_tvos: ^0.0.1
-  package_info_plus_tvos: ^0.0.1
-  shared_preferences_tvos: ^0.0.2
-  flutter_secure_storage_tvos: ^0.0.2
-  # Path override: pub.dev 0.0.2 ships PrivacyInfo.xcprivacy but never embeds
-  # it (podspec missing resource_bundles) → ITMS-91061 on TestFlight.
-  sqflite_tvos:
-    path: third_party/sqflite_tvos
-  # Transitive via flutter_widget_from_html (etc.); needs a tvOS implementation.
-  video_player: ^2.14.0
-  video_player_tvos: ^0.0.1
-  wakelock_plus_tvos: ^0.0.1
-  firebase_core_tvos: ^0.0.2
-  firebase_analytics_tvos: ^0.0.1
-  firebase_messaging_tvos: ^0.0.1
   # Extract the .srt/.ssa from SubDL's zipped subtitle downloads.
   archive: ^4.0.9
 
@@ -96,10 +78,15 @@ dependencies:
   # AES-256-CTR for decrypting source lists from providers (e.g. AllAnime).
   pointycastle: ^3.9.1
 
-  # Video playback (libmpv-based). _libs_video bundles the native libs (iOS pod).
+  # Video playback (libmpv-based). The Windows libs package bundles libmpv.
   media_kit: ^1.1.11
   media_kit_video: ^1.2.5
-  media_kit_libs_video: ^1.0.5
+  # Same fork and ref as the media_kit override below; Windows native libs only.
+  media_kit_libs_windows_video:
+    git:
+      url: https://github.com/Predidit/media-kit.git
+      ref: 11d02cb804b8faf944137834a1b0ac80880a4079
+      path: ./libs/windows/media_kit_libs_windows_video
 
   file_picker: ^12.1.2
   flutter_inappwebview: ^6.1.5
@@ -132,7 +119,7 @@ dependencies:
 
   share_plus: ^13.1.0
 
-  # Save player screenshots to the gallery (Android MediaStore / iOS Photos).
+  # Save player screenshots to the Pictures folder.
   gal: ^2.3.0
 
   # Direct YouTube stream extraction (pure-Dart, no API key / native deps).
@@ -144,20 +131,14 @@ dependencies:
   image_picker: ^1.2.2
   # Swipe-for-brightness gesture in the player (left half of the surface).
   screen_brightness: ^2.1.4
-  # CloudStream-style volume swipe: the right-half drag drives the REAL Android
-  # system media volume for 0–100% (then mpv `af=volume` boosts beyond 100%),
-  # exactly like CloudStream's slider. System UI is suppressed (we draw our HUD).
+  # Volume swipe: the right-half drag drives the system volume for 0–100%
+  # (then mpv `af=volume` boosts beyond 100%).
   flutter_volume_controller: ^2.0.2
-  # Offline downloads — true background downloads with a progress notification,
-  # pause/resume, and move-to-shared-storage (public Downloads folder).
-  # Pinned to 9.5.5 — 9.5.7's Android/Kotlin code fails to compile here
-  # ("Unresolved reference" across BDPlugin/DownloadTaskRunner). 9.5.5 is the
-  # last version that builds. Revisit when a newer one fixes it.
+  # Offline downloads with pause/resume (pure-Dart desktop downloader).
+  # Pinned to 9.5.5; the vendored copy in third_party carries the desktop fix.
   background_downloader: 9.5.5
   permission_handler: ^11.3.1
   flutter_background_service: ^5.1.0
-  # Local notifications for "new episode" alerts on subscribed shows.
-  flutter_local_notifications: ^17.2.4
   # Discord Rich Presence: gateway WebSocket + secure storage for the
   # retired user-token path (OAuth tokens live in Hive, like trackers).
   web_socket_channel: ^3.0.1
@@ -165,45 +146,30 @@ dependencies:
   # Capture the OAuth redirect (zangetsu://anilist-auth) back into the app for
   # AniList account linking.
   app_links: ^6.3.2
-  # Render the QR on the TV device-pairing screen (pure Dart).
-  qr_flutter: ^4.1.0
-  floating: ^6.0.0
-  # In-app updates: read the running version + check GitHub Releases, then hand
-  # the downloaded APK to the system installer.
+  # Read the running version for the update check and About screen.
   package_info_plus: ^10.2.1
-  open_filex: ^4.5.0
   device_info_plus: ^13.2.0
   flutter_colorpicker: ^1.1.0
-  firebase_core: ^4.12.1
-  # Crash reporting. Same Firebase project as Analytics/FCM, no new account.
-  firebase_crashlytics: ^5.0.5
-  firebase_analytics: ^12.4.5
   supabase_flutter: ^2.16.0
-  firebase_messaging: ^16.4.3
   fluttertoast: ^10.0.0
-  dynamic_color: ^2.1.0
   local_auth: ^3.0.2
   http: ^1.6.0
   shared_preferences: ^2.5.5
   # Windows torrent playback: pure-Dart BitTorrent engine (magnet metadata,
-  # sequential download). Android keeps its native libtorrent4j engine.
+  # sequential download).
   dtorrent_task_v2: 0.5.4
 dev_dependencies:
   # The settings inventory parses controls and callback wiring from Dart ASTs.
   analyzer: ^10.0.1
-  video_player_platform_interface: ^6.9.0
   # Test-only: gives the EPUB tests a REAL XML parse, which catches what a
   # hand-rolled tag-balance check cannot (an unescaped '&', a bad attribute)
   # — exactly what a strict e-reader rejects the whole file over.
   xml: ^6.5.0
   flutter_test:
     sdk: flutter
-  integration_test:
-    sdk: flutter
   flutter_lints: ^6.0.0
   build_runner: ^2.4.13
   json_serializable: ^6.9.0
-  flutter_launcher_icons: ^0.14.1
 
 # Keep the player runtime and native libraries on the same fork revision.
 dependency_overrides:
@@ -226,13 +192,6 @@ dependency_overrides:
   # of the created WebView2 environment; required for verification retries.
   flutter_inappwebview_windows:
     path: third_party/flutter_inappwebview_windows
-  # screen_brightness 2.1.4+ jumped to Kotlin 2.3.21 / AGP 8.13.2, which the
-  # project's Kotlin 2.2.20 toolchain can't compile (the plugin's class fails to
-  # link → GeneratedPluginRegistrant "cannot find symbol"). 2.1.3 is the last
-  # release on Kotlin 1.9.22. Override only the Android impl (a leaf) so the rest
-  # of the dependency graph isn't re-resolved. Revisit if the project bumps
-  # Kotlin/AGP.
-  screen_brightness_android: 2.1.3
   media_kit:
     git:
       url: https://github.com/Predidit/media-kit.git
@@ -243,59 +202,14 @@ dependency_overrides:
   # packages/media_kit_video/PATCHES.txt.
   media_kit_video:
     path: packages/media_kit_video
-  media_kit_libs_video:
-    git:
-      url: https://github.com/Predidit/media-kit.git
-      ref: 11d02cb804b8faf944137834a1b0ac80880a4079
-      path: ./libs/universal/media_kit_libs_video
-  media_kit_libs_android_video:
-    git:
-      url: https://github.com/Predidit/media-kit.git
-      ref: 11d02cb804b8faf944137834a1b0ac80880a4079
-      path: ./libs/android/media_kit_libs_android_video
-  media_kit_libs_ios_video:
-    git:
-      url: https://github.com/Predidit/media-kit.git
-      ref: 11d02cb804b8faf944137834a1b0ac80880a4079
-      path: ./libs/ios/media_kit_libs_ios_video
-  media_kit_libs_macos_video:
-    git:
-      url: https://github.com/Predidit/media-kit.git
-      ref: 11d02cb804b8faf944137834a1b0ac80880a4079
-      path: ./libs/macos/media_kit_libs_macos_video
-  media_kit_libs_windows_video:
-    git:
-      url: https://github.com/Predidit/media-kit.git
-      ref: 11d02cb804b8faf944137834a1b0ac80880a4079
-      path: ./libs/windows/media_kit_libs_windows_video
-  media_kit_libs_linux:
-    git:
-      url: https://github.com/Predidit/media-kit.git
-      ref: 11d02cb804b8faf944137834a1b0ac80880a4079
-      path: ./libs/linux/media_kit_libs_linux
-  media_kit_libs_ohos:
-    git:
-      url: https://github.com/Predidit/media-kit.git
-      ref: 11d02cb804b8faf944137834a1b0ac80880a4079
-      path: ./libs/ohos/media_kit_libs_ohos
   # The fork's media_kit_video pins wakelock_plus 1.3.3; the rest of the app uses
   # ^1.5.2. The WakelockPlus static API is unchanged across that bump, so force
   # our newer one for everyone to let resolution succeed.
   wakelock_plus: ^1.5.2
   # The fork's media_kit needs js ^0.7.1; flutter_secure_storage's web shim pins
-  # js ^0.6.3. js is web-only interop (never compiled into the Android APK), so
-  # forcing 0.7.1 unblocks resolution without affecting the Android build.
+  # js ^0.6.3. js is web-only interop (never compiled into the Windows app), so
+  # forcing 0.7.1 unblocks resolution without affecting the Windows build.
   js: ^0.7.1
-
-# App launcher icon (Zangetsu logo). Regenerate with:
-#   dart run flutter_launcher_icons
-flutter_launcher_icons:
-  image_path: "assets/icon/app_icon.png"
-  android: true
-  ios: true
-  remove_alpha_ios: true
-  background_color_ios: "#000000"
-  min_sdk_android: 21
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -308,9 +222,6 @@ flutter:
     - assets/licenses/adaptive_palette.txt
     - assets/licenses/discord_social_sdk.txt
     - assets/icons/lucide/
-    # Shared with Android's native network security configuration.
-    - android/app/src/main/res/raw/trusted_roots.pem
-    - LICENSE-MPL-2.0.txt
     # No built-in providers — sources are installed from the Zangetsu repo.
     # Extractors stay bundled (shared video-host helpers, not providers).
     - extractors/example_embed.js
@@ -326,11 +237,6 @@ flutter:
     - assets/icon/wordmark.png
     # Square app icon — shown on the About screen.
     - assets/icon/app_icon.png
-    # Launcher-icon previews for the Appearance picker (mipmaps are not
-    # reachable from Dart, so the choices are bundled as normal assets).
-    - assets/icon/preview_crescent.png
-    - assets/icon/preview_default.png
-    - assets/icon/preview_classic.png
     # New Zangetsu mark (black bg keyed out) — for the mode-switch transition.
     - assets/icon/desktop_z_mark.svg
     - assets/icon/logo_mark.png

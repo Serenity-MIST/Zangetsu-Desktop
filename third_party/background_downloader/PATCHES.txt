@@ -36,3 +36,9 @@ partial already holding its whole range is promoted without a request. A later
 attempt confirms such bytes with a one-byte Range request (plus If-Range) and
 finishes the task without fetching them again; any other answer drops them.
 The parent removes the kept validators after stitching.
+
+Windows-only trim:
+The android/ and ios/ native folders were removed, and the flutter.plugin
+block (android and ios only) was dropped from pubspec.yaml, so this is a
+plain Dart package. The pub platforms list names windows only. The Dart
+sources in lib/ are unchanged by this trim.
