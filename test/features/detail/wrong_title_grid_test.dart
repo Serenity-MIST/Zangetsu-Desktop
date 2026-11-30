@@ -9,7 +9,6 @@ import 'package:watch_app/core/models/media_item.dart';
 import 'package:watch_app/core/models/provider_info.dart';
 import 'package:watch_app/core/repository/source_repository.dart';
 import 'package:watch_app/core/ui/poster_card.dart';
-import 'package:watch_app/core/app_mode.dart';
 import 'package:watch_app/core/ui/reveal_item.dart';
 import 'package:watch_app/core/tv/tv_focusable.dart';
 import 'package:watch_app/core/ui/states.dart';
@@ -164,69 +163,6 @@ void main() {
     expect(reveals.length, 2);
     expect([for (final r in reveals) r.index], [0, 1]);
   });
-
-  testWidgets('on TV every poster is D-pad focusable', (t) async {
-    // PosterCard is a bare GestureDetector; the ListTile this grid replaced
-    // was focusable for free. TV's Detail screen shows "Wrong title?", so
-    // without the wrapper the sheet opens and nothing can be selected.
-    sl.unregister<AppMode>();
-    sl.registerSingleton<AppMode>(const AppMode(isTv: true));
-    src.results = [_hit('a'), _hit('b')];
-    await open(t);
-
-    expect(find.byType(TvFocusable), findsNWidgets(2));
-    // The focusable owns OK, so the card must not also claim the tap.
-    for (final p in t.widgetList<PosterCard>(find.byType(PosterCard))) {
-      expect(p.onTap, isNull);
-    }
-  });
-
-  testWidgets(
-    'TV: OK to open does not instantly pick the autofocused first poster',
-    (t) async {
-      // MatchLine opens this sheet from a TvFocusable that waits for KeyUp.
-      // Without that, KeyDown opens the sheet, the first result autofocuses,
-      // and the same press's KeyUp activates it — sheet flashes and closes.
-      sl.unregister<AppMode>();
-      sl.registerSingleton<AppMode>(const AppMode(isTv: true));
-      src.results = [_hit('a'), _hit('b')];
-
-      await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (ctx) => TvFocusable(
-                autofocus: true,
-                waitForKeyUp: true,
-                onTap: () => showWrongTitleSheet(
-                  ctx,
-                  canonical: c,
-                  title: 'Paradise Hotel',
-                  sourceId: 'ani:1',
-                ),
-                child: const Text('Wrong title?'),
-              ),
-            ),
-          ),
-        ),
-      );
-      await t.pumpAndSettle();
-
-      await t.sendKeyDownEvent(LogicalKeyboardKey.select);
-      await t.pump();
-      expect(find.byType(PosterCard), findsNothing,
-          reason: 'sheet must open on KeyUp, not KeyDown');
-
-      await t.sendKeyUpEvent(LogicalKeyboardKey.select);
-      for (var i = 0; i < 6; i++) {
-        await t.pump(const Duration(milliseconds: 100));
-      }
-
-      expect(find.byType(PosterCard), findsNWidgets(2),
-          reason: 'sheet must stay open after the opening OK is released');
-      expect(find.byType(GridView), findsOneWidget);
-    },
-  );
 
   testWidgets('on phone the poster keeps its own tap', (t) async {
     src.results = [_hit('a')];

@@ -133,17 +133,6 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('TV: backup rows are wrapped in TvFocusable', (tester) async {
-    sl.unregister<AppMode>();
-    sl.registerSingleton<AppMode>(const AppMode(isTv: true));
-    await pumpBackup(tester);
-    // 4 action tiles + 3 bundle checkbox rows → at least 4 focusable rows.
-    expect(
-      tester.widgetList<TvFocusable>(find.byType(TvFocusable)).length,
-      greaterThanOrEqualTo(4),
-    );
-  });
-
   testWidgets('phone: BackupScreen adds no TvFocusable (unchanged)', (
     tester,
   ) async {

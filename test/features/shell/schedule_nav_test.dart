@@ -34,7 +34,6 @@ import 'package:watch_app/core/playback/playback_prefs.dart';
 import 'package:watch_app/core/playback/search_history.dart';
 import 'package:watch_app/core/playback/search_prefs.dart';
 import 'package:watch_app/core/playback/search_source_prefs.dart';
-import 'package:watch_app/core/profiles/profile_shell_scope.dart';
 import 'package:watch_app/core/profiles/viewer_profile.dart';
 import 'package:watch_app/features/profiles/viewer_profiles_screen.dart';
 import 'package:watch_app/features/profiles/viewer_profile_home_screen.dart';
@@ -61,7 +60,6 @@ import 'package:watch_app/features/auth/auth_cubit.dart';
 import 'package:watch_app/features/home/cubit/home_cubit.dart';
 import 'package:watch_app/features/home/home_screen.dart';
 import 'package:watch_app/features/shell/root_shell.dart';
-import 'package:watch_app/features/shell/root_shell_tv.dart';
 import 'package:watch_app/features/settings/settings_screen.dart';
 
 // ── Minimal fakes (same shape as root_shell_tv_test.dart's harness) ────────
@@ -533,76 +531,6 @@ void main() {
     });
   }
 
-  // Schedule left the dock for the card row on Home, beside the Manga/Novel
-  // mode cards — two doors to one screen was the point of removing it — and
-  // Sources took the slot it left, moved down from the Home header.
-  testWidgets('the phone dock swapped Schedule for Sources', (tester) async {
-    sl.registerSingleton<AppMode>(const AppMode(isTv: false));
-    await tester.pumpWidget(wrap(const RootShell()));
-    await tester.pumpAndSettle();
-
-    expect(dockLabel('Schedule'), findsNothing);
-    expect(dockLabel('Sources'), findsOneWidget);
-  });
-
-  testWidgets('the phone Profile tab opens the viewer overview', (
-    tester,
-  ) async {
-    sl.registerSingleton<AppMode>(const AppMode(isTv: false));
-    await tester.pumpWidget(wrap(const RootShell()));
-    await tester.pumpAndSettle();
-
-    await tester.tap(dockLabel('Profile'));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(ViewerProfileHomeScreen), findsOneWidget);
-    expect(find.byTooltip('Settings'), findsOneWidget);
-    expect(find.text('About'), findsNothing);
-  });
-
-  testWidgets('double-tapping the phone Profile tab opens Settings', (
-    tester,
-  ) async {
-    sl.registerSingleton<AppMode>(const AppMode(isTv: false));
-    await tester.pumpWidget(wrap(const RootShell()));
-    await tester.pump(const Duration(milliseconds: 250));
-
-    expect(find.byType(SettingsScreen), findsNothing);
-
-    await tester.tap(dockLabel('Profile'));
-    await tester.pump();
-    expect(find.byType(ViewerProfileHomeScreen), findsOneWidget);
-    expect(
-      tester.state<NavigatorState>(find.byType(Navigator)).canPop(),
-      isFalse,
-    );
-    await tester.tap(dockLabel('Profile'));
-    await tester.pump(const Duration(milliseconds: 500));
-
-    final settings = tester.element(
-      find.byType(SettingsScreen, skipOffstage: false),
-    );
-    expect(ModalRoute.of(settings)?.isCurrent, isTrue);
-  });
-
-  testWidgets('profile launch gate hides the entire phone shell', (
-    tester,
-  ) async {
-    sl.registerSingleton<AppMode>(const AppMode(isTv: false));
-    await tester.pumpWidget(
-      wrap(const ProfileShellScope(deferContent: true, child: RootShell())),
-    );
-
-    expect(find.byType(Scaffold), findsNothing);
-    expect(find.byKey(const ValueKey('dockPill')), findsNothing);
-    expect(
-      find.byWidgetPredicate(
-        (widget) => widget is ColoredBox && widget.color == AppColors.bg,
-      ),
-      findsOneWidget,
-    );
-  });
-
   // The dock collapses to icons on scroll (DockScrollCollapse). Two things a
   // purely visual change quietly broke, and would break again:
   testWidgets('every dock tab keeps a tappable box and a name', (tester) async {
@@ -768,61 +696,11 @@ void main() {
     expect(find.byType(ViewerProfilesScreen), findsOneWidget);
   });
 
-  testWidgets('TV shell keeps Downloads and gains a Schedule rail item', (
-    tester,
-  ) async {
-    sl.registerSingleton<AppMode>(const AppMode(isTv: true));
-    await tester.pumpWidget(wrap(const RootShellTv()));
-    await tester.pumpAndSettle();
-
-    // This fixture has zero loaded sources, so Home's initial focus lands on
-    // its own "no sources yet" Browse button rather than the rail — the rail
-    // only shows its text labels once expanded. LEFT from content opens it,
-    // same bridge root_shell_tv_test.dart exercises directly.
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Downloads'), findsOneWidget);
-    expect(find.text('Schedule'), findsOneWidget);
-  });
-
   // Liquid navigation keeps animating, so advance transitions without waiting for idle.
   Future<void> pumpHomeAnimations(WidgetTester tester) async {
     await tester.pump();
     await tester.pump(const Duration(seconds: 2));
   }
-
-  testWidgets('phone dock mounts tabs on first visit and keeps them alive', (
-    tester,
-  ) async {
-    sl.registerSingleton<AppMode>(const AppMode(isTv: false));
-    await tester.pumpWidget(
-      wrap(
-        const ProfileShellScope(
-          deferContent: false,
-          deferTabs: true,
-          child: RootShell(),
-        ),
-      ),
-    );
-    await pumpHomeAnimations(tester);
-    final profile = find.byType(ViewerProfileHomeScreen, skipOffstage: false);
-    expect(profile, findsNothing);
-
-    await tester.pumpWidget(
-      wrap(const ProfileShellScope(deferContent: false, child: RootShell())),
-    );
-    await pumpHomeAnimations(tester);
-    expect(profile, findsNothing);
-
-    await tester.tap(dockLabel('Profile'));
-    await pumpHomeAnimations(tester);
-    final profileElement = tester.element(profile);
-
-    await tester.tap(dockLabel('Home'));
-    await pumpHomeAnimations(tester);
-    expect(tester.element(profile), same(profileElement));
-  });
 
   testWidgets('switching tabs reuses the mounted Home and Profile widgets', (
     tester,

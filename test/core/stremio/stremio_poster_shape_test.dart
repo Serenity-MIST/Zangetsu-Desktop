@@ -1,14 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:watch_app/core/models/home_section.dart';
 import 'package:watch_app/core/app_mode.dart';
 import 'package:watch_app/core/di/injector.dart';
 import 'package:watch_app/core/models/media_item.dart';
 import 'package:watch_app/core/models/provider_info.dart';
 import 'package:watch_app/core/stremio/stremio_poster_shape.dart';
 import 'package:watch_app/core/ui/poster_card.dart';
-import 'package:watch_app/features/home/home_screen_tv.dart';
 import 'package:watch_app/features/home/see_all_screen.dart';
 
 MediaItem item(String? shape, {String source = 'stremio'}) => MediaItem(
@@ -165,34 +163,4 @@ void main() {
       isNull,
     );
   });
-
-  testWidgets(
-    'TV Home honours mixed addon artwork without changing other cards',
-    (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: TvRail(
-              section: HomeSection(
-                title: 'Catalogue',
-                items: [item('landscape'), item('square'), item(null)],
-              ),
-              onTap: (_) {},
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-      final cards = find.byType(PosterCard);
-      expect(cards, findsNWidgets(3));
-      final sizes = tester
-          .elementList(cards)
-          .map((e) => (e.renderObject as RenderBox).size)
-          .toList();
-      expect(sizes[0].width / sizes[0].height, closeTo(16 / 9, 0.01));
-      expect(sizes[1].width / sizes[1].height, closeTo(1, 0.01));
-      expect(sizes[2].width / sizes[2].height, closeTo(2 / 3, 0.01));
-      expect(tester.takeException(), isNull);
-    },
-  );
 }

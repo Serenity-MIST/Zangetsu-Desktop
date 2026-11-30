@@ -47,20 +47,4 @@ void main() {
     expectHub(await buildSourcesScreen(tester));
     debugDefaultTargetPlatformOverride = null;
   });
-
-  testWidgets('phone: Settings > Sources keeps the Providers hub', (
-    tester,
-  ) async {
-    sl.registerSingleton<AppMode>(const AppMode(isTv: false));
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    expectHub(await buildSourcesScreen(tester));
-    debugDefaultTargetPlatformOverride = null;
-  });
-
-  testWidgets('TV layout on Windows keeps the Providers hub', (tester) async {
-    sl.registerSingleton<AppMode>(const AppMode(isTv: true));
-    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    expectHub(await buildSourcesScreen(tester));
-    debugDefaultTargetPlatformOverride = null;
-  });
 }

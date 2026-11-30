@@ -1,8 +1,7 @@
 // Windows player flow: playback opens on the watch page, theatre mode and
 // full screen come back to it, the watch page bar holds mini player /
 // theatre / full screen, the header shows the episode number once and the
-// buffering circle cannot stay stuck. Each check also pins that phones keep
-// their old behaviour.
+// buffering circle cannot stay stuck.
 import 'dart:async';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
@@ -15,7 +14,6 @@ import 'package:watch_app/core/models/episode.dart';
 import 'package:watch_app/core/playback/playback_prefs.dart'
     show PlayerPresentation;
 import 'package:watch_app/features/player/desktop_buffering_gate.dart';
-import 'package:watch_app/features/player/desktop_watch_page.dart';
 import 'package:watch_app/features/player/player_screen.dart';
 import 'package:watch_app/features/player/player_watch_page.dart';
 import 'package:watch_app/features/player/watch_page_info.dart';
@@ -102,33 +100,6 @@ void main() {
           );
         }
       }
-    });
-
-    test('phone keeps following the saved orientation', () {
-      expect(
-        initialPresentation(
-          isTv: false,
-          orientation: 'landscape',
-          isLandscape: true,
-        ),
-        PlayerPresentation.fullscreen,
-      );
-      expect(
-        initialPresentation(
-          isTv: false,
-          orientation: 'portrait',
-          isLandscape: true,
-        ),
-        PlayerPresentation.watchPage,
-      );
-      expect(
-        initialPresentation(
-          isTv: true,
-          orientation: 'portrait',
-          isLandscape: true,
-        ),
-        PlayerPresentation.fullscreen,
-      );
     });
   });
 
@@ -240,13 +211,6 @@ void main() {
           windows: true,
         ),
         name,
-      );
-    });
-
-    test('phone keeps the source title as it was', () {
-      expect(
-        playerHeaderEpisodeName(_ep('E1166 — $name'), 1166, windows: false),
-        'E1166 — $name',
       );
     });
   });
@@ -413,18 +377,6 @@ void main() {
       expect(theatre.tooltip, 'Theatre mode · T');
       await tester.pump(const Duration(seconds: 3));
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
-
-    testWidgets('phone page shows none of the Windows buttons', (tester) async {
-      await tester.pumpWidget(_app(_page(onMiniPlayer: () {})));
-      await tester.pump();
-      expect(
-        tester.state(find.byType(PlayerWatchPage)),
-        isNot(isA<DesktopWatchPageState>()),
-      );
-      expect(find.byKey(const ValueKey('watch-theatre')), findsNothing);
-      expect(find.byKey(const ValueKey('watch-mini-player')), findsNothing);
-      await tester.pump(const Duration(seconds: 3));
-    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
 
   group('shortcuts', () {

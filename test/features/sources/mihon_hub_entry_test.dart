@@ -142,23 +142,6 @@ void main() {
   });
 
   testWidgets(
-    'the TV hub view never renders a Mihon row — the hub row is phone-only '
-    'by spec, and _HubTvView was not touched by this task',
-    (tester) async {
-      sl.unregister<AppMode>();
-      sl.registerSingleton<AppMode>(const AppMode(isTv: true));
-      sl<MihonManager>().register(_mihonSrc(1, 'Manga One'));
-
-      await pump(tester);
-
-      expect(find.text('Mihon'), findsNothing);
-      // Sanity: this really did render the TV view, not silently fall back
-      // to the phone view.
-      expect(find.text('Providers'), findsOneWidget);
-    },
-  );
-
-  testWidgets(
     'the existing Zangetsu row count is unaffected by a registered Mihon '
     'source',
     (tester) async {

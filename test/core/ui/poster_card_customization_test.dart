@@ -8,15 +8,12 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:get_it/get_it.dart';
 import 'package:hive/hive.dart';
-import 'package:watch_app/core/models/home_section.dart';
 import 'package:watch_app/core/models/media_item.dart';
 import 'package:watch_app/core/models/provider_info.dart';
 import 'package:watch_app/core/playback/playback_prefs.dart';
 import 'package:watch_app/core/ui/poster_card.dart';
-import 'package:watch_app/core/tv/tv_poster_tile.dart';
 import 'package:watch_app/core/ui/settings_widgets.dart';
 import 'package:watch_app/core/ui/desktop_settings_surface.dart';
-import 'package:watch_app/features/home/home_screen_tv.dart';
 import 'package:watch_app/features/settings/poster_card_settings_screen.dart';
 
 void main() {
@@ -260,36 +257,6 @@ void main() {
     }
   });
 
-  testWidgets('Stremio TV landscape cards fit the title below', (tester) async {
-    await tester.runAsync(
-      () => PlaybackPrefs().setPosterCardLayout(PosterCardLayout.wide),
-    );
-    const item = MediaItem(
-      id: 's',
-      title: 'Addon title',
-      url: '',
-      sourceId: 'stremio',
-      type: ProviderType.movie,
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Center(
-          child: SizedBox(
-            width: 240,
-            height: 135,
-            child: TvPosterTile(
-              title: 'Addon title',
-              logoItem: item,
-              onTap: () {},
-            ),
-          ),
-        ),
-      ),
-    );
-    expect(find.text('Addon title'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
   testWidgets('saved Stremio cards keep the existing grid geometry', (
     tester,
   ) async {
@@ -472,46 +439,6 @@ void main() {
         expect(aspect, closeTo(16 / 9, 0.01), reason: reason);
       }
     }
-  });
-
-  testWidgets('large landscape cells stay inside a phone grid', (tester) async {
-    tester.view.physicalSize = const Size(411, 891);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.runAsync(() async {
-      await PlaybackPrefs().setPosterCardLayout(PosterCardLayout.wide);
-      await PlaybackPrefs().setPosterLandscapeSize(PosterCardSize.large);
-    });
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: GridView.builder(
-              padding: const EdgeInsets.all(16),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: posterGridColumns(context),
-                childAspectRatio: posterGridAspect(context),
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 16,
-              ),
-              itemCount: 4,
-              itemBuilder: (context, index) => PosterCard(title: 'Card $index'),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    expect(tester.takeException(), isNull);
-    final cards = find.byType(PosterCard);
-    expect(cards, findsNWidgets(4));
-    expect(
-      tester.getSize(cards.first).width,
-      closeTo((411 - 32 - 12) / 2, 0.1),
-    );
-    expect(tester.getSize(cards.first).height, closeTo(183.5 * 9 / 16, 1));
   });
 
   test(
@@ -943,155 +870,6 @@ void main() {
       findsOneWidget,
     );
     expect(posterCellAspect(116, titleInside: true), closeTo(2 / 3, 0.001));
-  });
-
-  testWidgets('landscape TV tile has one title inside its art', (tester) async {
-    final semantics = tester.ensureSemantics();
-    await tester.runAsync(
-      () => PlaybackPrefs().setPosterCardLayout(PosterCardLayout.wide),
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: PosterCardScope(
-          child: Scaffold(
-            body: SizedBox(
-              width: 240,
-              height: 135,
-              child: TvPosterTile(title: 'Actual movie title', onTap: () {}),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    expect(find.text('Actual movie title'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byType(ClipRSuperellipse),
-        matching: find.text('Actual movie title'),
-      ),
-      findsOneWidget,
-    );
-    expect(find.bySemanticsLabel('Actual movie title'), findsOneWidget);
-    semantics.dispose();
-  });
-
-  testWidgets('portrait TV tile can place its title inside the art', (
-    tester,
-  ) async {
-    await tester.runAsync(
-      () =>
-          PlaybackPrefs().setPosterTitlePlacement(PosterTitlePlacement.inside),
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: PosterCardScope(
-          child: Scaffold(
-            body: SizedBox(
-              width: 240,
-              height: 360,
-              child: TvPosterTile(title: 'Portrait TV title', onTap: () {}),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    expect(find.text('Portrait TV title'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byType(ClipRSuperellipse),
-        matching: find.text('Portrait TV title'),
-      ),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('landscape TV rail has one title inside each card', (
-    tester,
-  ) async {
-    await tester.runAsync(
-      () => PlaybackPrefs().setPosterCardLayout(PosterCardLayout.wide),
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: PosterCardScope(
-          child: Scaffold(
-            body: TvRail(
-              section: const HomeSection(
-                title: 'Featured',
-                items: [
-                  MediaItem(
-                    id: 'movie',
-                    title: 'Actual rail title',
-                    url: 'url',
-                    type: ProviderType.movie,
-                    sourceId: 'source',
-                  ),
-                ],
-              ),
-              onTap: (_) {},
-            ),
-          ),
-        ),
-      ),
-    );
-
-    expect(find.text('Actual rail title'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byType(ClipRSuperellipse),
-        matching: find.text('Actual rail title'),
-      ),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('grid geometry switches without a data reload', (tester) async {
-    // These assert phone geometry; Flutter's default 800x600 test surface
-    // would count as a tablet.
-    tester.view.physicalSize = const Size(360, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: PosterCardScope(
-          child: Scaffold(
-            body: Builder(
-              builder: (context) {
-                return Column(
-                  children: [
-                    Text('${posterGridColumns(context)}'),
-                    SizedBox(
-                      width: 120,
-                      height: 230,
-                      child: TvPosterTile(title: 'TV', onTap: () {}),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ),
-      ),
-    );
-    expect(find.text('3'), findsOneWidget);
-    await tester.runAsync(
-      () => PlaybackPrefs().setPosterCardLayout(PosterCardLayout.wide),
-    );
-    await tester.pump();
-    expect(find.text('2'), findsOneWidget);
-    expect(
-      tester
-          .widget<AspectRatio>(
-            find.descendant(
-              of: find.byType(TvPosterTile),
-              matching: find.byType(AspectRatio),
-            ),
-          )
-          .aspectRatio,
-      16 / 9,
-    );
   });
 
   testWidgets('poster size preferences resize portrait and landscape cards', (

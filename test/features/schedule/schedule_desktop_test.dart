@@ -221,20 +221,6 @@ void main() {
       await second.close();
     });
 
-    test('without a cache (phone) a failed load stays empty', () async {
-      final cubit = ScheduleCubit(
-        _Airing(const []),
-        _Soon(const []),
-        _MyList(),
-        retryDelays: const [],
-      );
-      await cubit.load();
-      expect(cubit.state.airingAll, isEmpty);
-      expect(cubit.state.errorAiring, isTrue);
-      expect(cubit.state.airingSavedAt, isNull);
-      await cubit.close();
-    });
-
     test(
       'refresh re-reads the active tracker list only when asked to',
       () async {

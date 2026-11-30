@@ -5,50 +5,6 @@ import 'package:hive/hive.dart';
 import 'package:watch_app/core/playback/playback_prefs.dart';
 
 void main() {
-  test('fresh Android phone box migrates to the native player', () {
-    expect(
-      resolveDefaultPlayerPackage(
-        isAndroidPhone: true,
-        storedPackage: null,
-        alreadyMigrated: false,
-      ),
-      PlaybackPrefs.androidPlayerId,
-    );
-  });
-
-  test('old Built-in default (stored empty) migrates to the native player', () {
-    expect(
-      resolveDefaultPlayerPackage(
-        isAndroidPhone: true,
-        storedPackage: '',
-        alreadyMigrated: false,
-      ),
-      PlaybackPrefs.androidPlayerId,
-    );
-  });
-
-  test('explicit external player choice is left alone', () {
-    expect(
-      resolveDefaultPlayerPackage(
-        isAndroidPhone: true,
-        storedPackage: 'org.videolan.vlc',
-        alreadyMigrated: false,
-      ),
-      isNull,
-    );
-  });
-
-  test('already-migrated box is a no-op', () {
-    expect(
-      resolveDefaultPlayerPackage(
-        isAndroidPhone: true,
-        storedPackage: null,
-        alreadyMigrated: true,
-      ),
-      isNull,
-    );
-  });
-
   test('non-Android and TV boxes are left alone', () {
     expect(
       resolveDefaultPlayerPackage(

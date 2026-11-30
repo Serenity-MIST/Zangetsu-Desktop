@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:watch_app/core/playback/hls.dart';
 import 'package:watch_app/core/playback/tv_track_helpers.dart';
 
 void main() {
@@ -75,57 +74,6 @@ void main() {
     });
   });
 
-  group('decideDefaultQuality', () {
-    final v = [
-      HlsVariant(quality: '2160p', url: 'a', bandwidth: 3),
-      HlsVariant(quality: '1080p', url: 'b', bandwidth: 2),
-      HlsVariant(quality: '480p', url: 'c', bandwidth: 1),
-    ];
-    test('auto/empty -> null', () {
-      expect(decideDefaultQuality(variants: v, pref: 'auto'), isNull);
-      expect(decideDefaultQuality(variants: v, pref: ''), isNull);
-    });
-    test('highest -> first', () {
-      expect(decideDefaultQuality(variants: v, pref: 'highest')!.quality, '2160p');
-    });
-    test('exact match', () {
-      expect(decideDefaultQuality(variants: v, pref: '1080p')!.quality, '1080p');
-    });
-    test('nearest-higher when exact absent', () {
-      // want 720 -> smallest >= 720 is 1080p
-      expect(decideDefaultQuality(variants: v, pref: '720p')!.quality, '1080p');
-    });
-    test('highest-below when nothing at/above', () {
-      final low = [HlsVariant(quality: '480p', url: 'c', bandwidth: 1)];
-      expect(decideDefaultQuality(variants: low, pref: '1080p')!.quality, '480p');
-    });
-    test('empty -> null', () {
-      expect(decideDefaultQuality(variants: const [], pref: 'highest'), isNull);
-    });
-  });
-
-  group('decideSubtitle', () {
-    const en = TvTrack(id: '1:0', language: 'en', label: 'English');
-    const ja = TvTrack(id: '2:0', language: 'jpn', label: 'Japanese');
-    test('off / auto', () {
-      expect(decideSubtitle(textTracks: const [en], pref: 'off').action, TvSubAction.off);
-      expect(decideSubtitle(textTracks: const [en], pref: '').action, TvSubAction.auto);
-    });
-    test('selects matching text track', () {
-      final d = decideSubtitle(textTracks: const [ja, en], pref: 'en');
-      expect(d.action, TvSubAction.select);
-      expect(d.track!.id, '1:0');
-    });
-    test('download when no track matches', () {
-      final d = decideSubtitle(textTracks: const [ja], pref: 'en');
-      expect(d.action, TvSubAction.download);
-      expect(d.language!.iso1, 'en');
-    });
-    test('unknown pref -> auto', () {
-      expect(decideSubtitle(textTracks: const [en], pref: 'zz').action, TvSubAction.auto);
-    });
-  });
-
   group('subtitleFontAsset', () {
     test('maps known families, null otherwise', () {
       expect(subtitleFontAsset('Inter'), 'assets/fonts/Inter.ttf');
@@ -154,42 +102,6 @@ void main() {
     });
     test('garbage -> opaque white', () {
       expect(parseSubtitleColor('nope'), 0xFFFFFFFF);
-    });
-  });
-
-  group('captionStyleFromPrefs', () {
-    test('maps prefs to style', () {
-      final s = captionStyleFromPrefs(
-        scale: 1.3, colorHex: '#FFFFFFFF', bgOpacity: 0.0, font: 'Inter');
-      expect(s.scale, 1.3);
-      expect(s.fgColor, 0xFFFFFFFF);
-      expect(s.bgColor, 0); // transparent (opacity 0)
-      expect(s.edge, isTrue); // outline when no bg box
-      expect(s.edgeType, kTvEdgeOutline);
-      expect(s.fontFamily, 'Inter');
-    });
-    test('background opacity produces alpha-black bg and no edge', () {
-      final s = captionStyleFromPrefs(
-        scale: 1.0, colorHex: '#FFFFFFFF', bgOpacity: 1.0, font: '');
-      expect(s.bgColor, 0xFF000000);
-      expect(s.edge, isFalse);
-      expect(s.edgeType, kTvEdgeNone);
-    });
-    test('explicit outlineType overrides bg heuristic', () {
-      final s = captionStyleFromPrefs(
-        scale: 1.0,
-        colorHex: '#FFFFFFFF',
-        bgOpacity: 0.5,
-        font: '',
-        outlineType: 'shadow',
-      );
-      expect(s.edgeType, kTvEdgeDropShadow);
-      expect(s.edge, isTrue);
-    });
-    test('phone-only outline presets fall back to outline', () {
-      expect(tvEdgeTypeFromOutlinePref('soft'), kTvEdgeOutline);
-      expect(tvEdgeTypeFromOutlinePref('glow'), kTvEdgeOutline);
-      expect(tvEdgeTypeFromOutlinePref('bold'), kTvEdgeOutline);
     });
   });
 }

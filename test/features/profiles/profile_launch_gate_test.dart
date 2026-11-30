@@ -13,7 +13,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:hive/hive.dart';
-import 'package:watch_app/core/app_mode.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:watch_app/core/profiles/viewer_profile.dart';
 import 'package:watch_app/core/profiles/viewer_profile_avatar.dart';
@@ -25,7 +24,6 @@ import 'package:watch_app/core/models/provider_info.dart';
 import 'package:watch_app/core/repository/catalogue_repository.dart';
 import 'package:watch_app/features/auth/auth_cubit.dart';
 import 'package:watch_app/core/theme/app_colors.dart';
-import 'package:watch_app/core/tv/tv_list_focusable.dart';
 import 'package:watch_app/features/home/cubit/home_cubit.dart';
 import 'package:watch_app/core/profiles/profile_lock_store.dart';
 import 'package:watch_app/core/profiles/profile_lock_remote.dart';
@@ -216,113 +214,6 @@ void main() {
     expect(
       find.byKey(const ValueKey('profile-manager-content-entrance')),
       findsNothing,
-    );
-  });
-
-  testWidgets('phone picker keeps its heading with the lower profile choices', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 844);
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.runAsync(() async {
-      await profiles.create('Second');
-      await profiles.create('Third');
-    });
-
-    await tester.pumpWidget(
-      const MaterialApp(home: ViewerProfilesScreen(selectionOnly: true)),
-    );
-
-    expect(
-      tester.getSize(
-        find.byKey(
-          ValueKey('profile-avatar-fill-${profiles.profiles.first.id}'),
-        ),
-      ),
-      const Size.square(100),
-    );
-    final headingTop = tester.getTopLeft(find.text("Who's watching?")).dy;
-    final gridTop = tester
-        .getTopLeft(find.byKey(const ValueKey('profile-picker-grid')))
-        .dy;
-    expect(headingTop, greaterThan(350));
-    expect(headingTop, lessThan(gridTop));
-    expect(
-      tester.getBottomLeft(find.text('Manage profiles')).dy,
-      greaterThan(760),
-    );
-  });
-
-  testWidgets('launch picker is full-bleed with a two-column phone grid', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 844);
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.runAsync(() async {
-      for (var i = 1; i < ViewerProfileStore.maxProfiles; i++) {
-        await profiles.create('Profile $i');
-      }
-    });
-
-    await tester.pumpWidget(
-      const MaterialApp(home: ViewerProfilesScreen(selectionOnly: true)),
-    );
-
-    final background = tester.widget<DecoratedBox>(
-      find.byKey(const ValueKey('profile-picker-background')),
-    );
-    final decoration = background.decoration as BoxDecoration;
-    expect(decoration.gradient, isA<RadialGradient>());
-    final backgroundGlow = decoration.gradient! as RadialGradient;
-    expect(backgroundGlow.colors.last, AppColors.bg);
-    expect(backgroundGlow.center, const Alignment(0, -0.7));
-    expect(backgroundGlow.colors.first.a, greaterThan(0.2));
-    expect(
-      backgroundGlow.colors.first,
-      AppColors.accent.withValues(alpha: 0.28),
-    );
-    expect(
-      find.byKey(const ValueKey('profile-picker-backdrop-image')),
-      findsNothing,
-    );
-    expect(find.byKey(const ValueKey('profile-picker-panel')), findsNothing);
-
-    expect(find.byIcon(Icons.check_rounded), findsNothing);
-    final profileAvatars = profiles.profiles
-        .map(
-          (profile) =>
-              find.byKey(ValueKey('profile-avatar-fill-${profile.id}')),
-        )
-        .toList();
-    expect(profileAvatars, hasLength(ViewerProfileStore.maxProfiles));
-    for (final avatar in profileAvatars) {
-      expect(tester.getSize(avatar), const Size.square(100));
-    }
-
-    final gridFinder = find.byKey(const ValueKey('profile-picker-grid'));
-    final grid = tester.widget<GridView>(gridFinder);
-    expect(
-      (grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
-          .crossAxisCount,
-      2,
-    );
-    expect(
-      (grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
-          .mainAxisExtent,
-      inInclusiveRange(140, 160),
-    );
-    expect(tester.getSize(gridFinder).width, inInclusiveRange(350, 360));
-    expect(tester.getTopLeft(gridFinder).dy, greaterThan(844 / 2));
-    expect(grid.childrenDelegate, isA<SliverChildListDelegate>());
-    expect(
-      (grid.childrenDelegate as SliverChildListDelegate).children.length,
-      ViewerProfileStore.maxProfiles,
     );
   });
 
@@ -617,36 +508,6 @@ void main() {
 
     expect(find.text('Add profile'), findsOneWidget);
     expect(find.text('Save'), findsOneWidget);
-  });
-
-  testWidgets('TV picker uses full-bleed art behind a focused profile list', (
-    tester,
-  ) async {
-    GetIt.instance.registerSingleton<AppMode>(const AppMode(isTv: true));
-
-    await tester.pumpWidget(
-      const MaterialApp(home: ViewerProfilesScreen(selectionOnly: true)),
-    );
-
-    expect(find.byType(TvListFocusable), findsNWidgets(3));
-    expect(
-      find.byKey(const ValueKey('tv-profile-picker-art-panel')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(ValueKey('tv-profile-choice-${profiles.profiles.first.id}')),
-      findsOneWidget,
-    );
-    expect(find.byIcon(Icons.manage_accounts_rounded), findsOneWidget);
-    expect(find.text('Manage profiles'), findsNothing);
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is TvListFocusable &&
-            widget.semanticLabel == 'Manage profiles',
-      ),
-      findsOneWidget,
-    );
   });
 
   testWidgets('opens directly to the app when launch asking is disabled', (

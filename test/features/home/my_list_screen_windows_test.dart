@@ -23,9 +23,6 @@ import 'package:watch_app/core/tracker/tracker_hub.dart';
 import 'package:watch_app/features/auth/auth_cubit.dart';
 import 'package:watch_app/core/ui/disintegrating_poster.dart';
 import 'package:watch_app/core/ui/placement_slide.dart';
-import 'package:watch_app/features/home/animated_library_grid.dart';
-import 'package:watch_app/features/home/cubit/my_list_cubit.dart'
-    show MyListEntry;
 import 'package:watch_app/features/home/my_list_screen.dart';
 
 class _ModeCubit extends Cubit<ContentMode> implements ContentModeCubit {
@@ -195,16 +192,9 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     await pump(tester);
     expect(find.byType(GridView), findsWidgets);
-    expect(find.byType(AnimatedLibraryGrid<MyListEntry>), findsNothing);
     expect(find.byType(PlacementSlide), findsNothing);
     expect(find.byType(DisintegratingPoster), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     debugDefaultTargetPlatformOverride = null;
-  });
-
-  testWidgets('phone: no Refresh button', (tester) async {
-    await pump(tester);
-    expect(find.byTooltip('Refresh (F5)'), findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

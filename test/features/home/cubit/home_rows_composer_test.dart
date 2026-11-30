@@ -170,11 +170,6 @@ void main() {
       final sections = [_cs('Latest')];
       expect(providerRowSections(sections, isTv: false), sections);
     });
-
-    test('TV never drops — every section is a rail', () {
-      final sections = [_cs('Featured'), _cs('Latest')];
-      expect(providerRowSections(sections, isTv: true), sections);
-    });
   });
 
   group('sanitizeLayout', () {

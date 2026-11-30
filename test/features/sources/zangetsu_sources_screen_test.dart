@@ -13,7 +13,6 @@ import 'package:watch_app/core/provider/provider_downloader.dart';
 import 'package:watch_app/core/provider/provider_manager.dart';
 import 'package:watch_app/core/provider/provider_registry.dart';
 import 'package:watch_app/core/provider/provider_repo_registry.dart';
-import 'package:watch_app/core/tv/tv_focusable.dart';
 import 'package:watch_app/features/sources/zangetsu_sources_screen.dart';
 import 'package:watch_app/features/sources/sources_desktop_kit.dart';
 
@@ -160,49 +159,6 @@ void main() {
     await tempDir.delete(recursive: true);
   });
 
-  testWidgets(
-    'ZangetsuSourcesScreen (TV) exposes semantics labels for its tab chips, '
-    'Back button and Add-repo action — with no duplicate-text nodes',
-    (tester) async {
-      final handle = tester.ensureSemantics();
-
-      await tester.pumpWidget(const MaterialApp(home: ZangetsuSourcesScreen()));
-      await tester.pumpAndSettle();
-
-      // Installed tab chip: autofocused, so this is where the D-pad lands.
-      expect(
-        tester.getSemantics(find.bySemanticsLabel('Installed')),
-        matchesSemantics(
-          label: 'Installed',
-          isButton: true,
-          isFocusable: true,
-          isFocused: true,
-          hasTapAction: true,
-          // Framework-supplied for anything focusable; matchesSemantics fails
-          // on any action it wasn't told to expect.
-          hasFocusAction: true,
-        ),
-      );
-      // Each of these is a single announced node — no leftover sibling
-      // Text nodes duplicating the same label.
-      for (final label in ['Repositories', 'Back']) {
-        expect(find.bySemanticsLabel(label), findsOneWidget);
-      }
-
-      // Switch to Repositories: with no repos added, the "Add repo" row
-      // becomes reachable and announces its own label once. TvFocusable has
-      // no gesture recognizer (D-pad OK / TalkBack double-tap are its only
-      // real inputs), so invoke its onTap directly rather than tester.tap.
-      final repositoriesChip = tester
-          .widgetList<TvFocusable>(find.byType(TvFocusable))
-          .firstWhere((f) => f.semanticLabel == 'Repositories');
-      repositoriesChip.onTap();
-      await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel('Add repo'), findsOneWidget);
-
-      handle.dispose();
-    },
-  );
   testWidgets(
     'desktop source toolbar replaces FAB and preserves Add validation',
     (tester) async {

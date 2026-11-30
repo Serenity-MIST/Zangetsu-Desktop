@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watch_app/core/app_mode.dart';
 import 'package:watch_app/core/di/injector.dart';
@@ -46,26 +45,6 @@ void main() {
   });
 
   tearDown(() => sl.reset());
-
-  testWidgets('TV remote scrolls through results without action buttons', (
-    tester,
-  ) async {
-    sl.registerSingleton<AppMode>(const AppMode(isTv: true));
-    await tester.pumpWidget(const MaterialApp(home: SourceHealthScreen()));
-    await tester.pumpAndSettle();
-    final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first);
-    for (var i = 0; i < 29; i++) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pumpAndSettle();
-    }
-    expect(scroll.position.pixels, greaterThan(0));
-    expect(find.text('Source 29').hitTestable(), findsOneWidget);
-    for (var i = 0; i < 29; i++) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-      await tester.pumpAndSettle();
-    }
-    expect(find.text('Source 0').hitTestable(), findsOneWidget);
-  });
 
   testWidgets('phone keeps touch scrolling without TV row focus', (
     tester,

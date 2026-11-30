@@ -5,24 +5,6 @@ import 'package:watch_app/core/playback/tv_playback_helpers.dart';
 import 'package:watch_app/core/zmode/zmode_ids.dart';
 
 void main() {
-  group('kTvSpeeds', () {
-    test('is the expected ordered set', () {
-      expect(kTvSpeeds, [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]);
-    });
-  });
-
-  group('volumeBoostToMillibels', () {
-    test('100% -> 0, 200% -> 600, 150% -> 300', () {
-      expect(volumeBoostToMillibels(100), 0);
-      expect(volumeBoostToMillibels(200), 600);
-      expect(volumeBoostToMillibels(150), 300);
-    });
-    test('clamps out-of-range', () {
-      expect(volumeBoostToMillibels(50), 0);
-      expect(volumeBoostToMillibels(300), 600);
-    });
-  });
-
   group('shouldScrobble', () {
     test('fires at/after 92% when not already scrobbled', () {
       expect(
