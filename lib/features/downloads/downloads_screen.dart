@@ -13,8 +13,6 @@ import '../../core/download/download_live_stats.dart'
     show formatTimeLeft, formatTransferRate;
 import 'dart:async';
 import 'dart:io' show FileSystemEntity;
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 // Windows desktop helpers: right-click menus, Explorer, drag-and-drop,
 // shortcuts, free disk space and the queue panel (dl-4, dl-5, dl-9, dl-13,
@@ -31,15 +29,12 @@ import '../../core/models/provider_info.dart' show ProviderType;
 import '../detail/detail_screen.dart' show DetailScreen;
 import 'desktop_active_downloads_panel.dart';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
-import '../../core/cache/app_image_cache.dart';
 import '../../core/ui/app_dialog.dart';
 import '../../core/ui/app_toast.dart';
 import '../../core/ui/settings_widgets.dart';
 
-import '../../core/app_mode.dart';
 import '../../core/di/injector.dart';
 import '../../core/download/chapter_download.dart';
 import '../../core/download/chapter_download_store.dart';
@@ -54,17 +49,13 @@ import '../../core/torrent/torrent_download_service.dart';
 import '../../core/playback/watch_history.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
-import '../../core/ui/states.dart';
-import '../../core/ui/poster_card.dart' show posterGridColumns;
 import '../../l10n/l10n.dart';
 import '../settings/download_location_screen.dart';
 import '../player/episode_player_route.dart';
 import '../player/player_screen.dart';
-import '../player/tv_playback_launch.dart';
 import 'downloaded_episode_playback.dart';
 import 'downloaded_my_list_add.dart';
 import 'chapter_downloads_screen.dart';
-import 'downloads_screen_tv.dart';
 import 'download_library_widgets.dart';
 
 /// One-line, plain-language summary of a folder scan for a toast.
@@ -90,8 +81,7 @@ Route<void> desktopDownloadCollectionRoute(
     DesktopDownloadCollection collection) {
   // Windows: a downloaded video show opens the real show page in its
   // downloaded mode (saved episodes, cached details, works offline).
-  if (collection.key.kind == 'video' &&
-      defaultTargetPlatform == TargetPlatform.windows) {
+  if (collection.key.kind == 'video') {
     return DetailScreen.downloadsRoute(
       downloadedShowItem(collection),
       downloads: liveCollectionRecords(collection.key),
@@ -176,12 +166,7 @@ class DownloadsScreen extends StatefulWidget {
 }
 
 class _DownloadsScreenState extends State<DownloadsScreen>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
-  final TextEditingController _searchCtrl = TextEditingController();
-  String _query = '';
-  bool _searching = false;
-  ContentMode _kind = ContentMode.anime;
-  late final TabController _tabs;
+    with WidgetsBindingObserver {
 
   /// Windows: when the disk was last reconciled, so focus changes (Alt-Tab)
   /// rescan at most once a minute (dl-13).
@@ -212,7 +197,6 @@ class _DownloadsScreenState extends State<DownloadsScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 3, vsync: this)..addListener(_onTabChanged);
     WidgetsBinding.instance.addObserver(this);
     _prune();
   }
@@ -220,9 +204,6 @@ class _DownloadsScreenState extends State<DownloadsScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _tabs.removeListener(_onTabChanged);
-    _tabs.dispose();
-    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -235,7 +216,7 @@ class _DownloadsScreenState extends State<DownloadsScreen>
     // rescan probes every saved file (slow on network drives), so rescan at
     // most once a minute there; F5 / Refresh still work any time (dl-13).
     final last = _lastRefresh;
-    if (defaultTargetPlatform == TargetPlatform.windows && last != null &&
+    if (last != null &&
         DateTime.now().difference(last) < _focusRefreshGap) {
       return;
     }
@@ -246,10 +227,8 @@ class _DownloadsScreenState extends State<DownloadsScreen>
   }
 
   /// Drop downloads whose file was deleted outside the app. Non-blocking.
-  /// Windows also recovers app-owned files first (see [_refreshLocalFiles]).
-  void _prune() => defaultTargetPlatform == TargetPlatform.windows
-      ? unawaited(_refreshLocalFiles())
-      : unawaited(sl<DownloadManager>().pruneMissing());
+  /// Recovers app-owned files first (see [_refreshLocalFiles]).
+  void _prune() => unawaited(_refreshLocalFiles());
 
   /// Updates may retain media while an older download index is absent. Recover
   /// known app-owned local files before reconciling the displayed library.
@@ -268,9 +247,7 @@ class _DownloadsScreenState extends State<DownloadsScreen>
         if (mounted) setState(() {});
       }
       // Files may have appeared or gone; the free space follows.
-      if (defaultTargetPlatform == TargetPlatform.windows) {
-        unawaited(_loadFreeSpace());
-      }
+      unawaited(_loadFreeSpace());
     }
     final future = run();
     _refreshRun = future;
@@ -375,153 +352,6 @@ class _DownloadsScreenState extends State<DownloadsScreen>
     return unwatched.length;
   }
 
-  void _toggleSearch() => setState(() {
-    _searching = !_searching;
-    if (!_searching) {
-      _searchCtrl.clear();
-      _query = '';
-    }
-  });
-
-  Widget _header() {
-    final l10n = context.l10n;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: AppColors.surface.withValues(alpha: .72),
-          borderRadius: BorderRadius.circular(26),
-          border: Border.all(color: AppColors.hairline, width: .5),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-          child: Row(
-            children: [
-              if (widget.showBack)
-                IconButton(
-                  style: IconButton.styleFrom(
-                    fixedSize: const Size.square(36),
-                    minimumSize: const Size.square(36),
-                    padding: EdgeInsets.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  icon: const Icon(Icons.arrow_back_rounded, size: 20),
-                  onPressed: _searching
-                      ? _toggleSearch
-                      : () => Navigator.of(context).maybePop(),
-                )
-              else
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 12),
-                  child: Icon(Icons.download_rounded, size: 22),
-                ),
-              Expanded(
-                child: _searching
-                    ? _searchField()
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            l10n.downloads,
-                            style: AppText.headline.copyWith(fontSize: 15.5),
-                          ),
-                          Text(
-                            l10n.downloadsSubtitleTv,
-                            style: AppText.caption.copyWith(fontSize: 11),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-              ),
-              _headerButton(
-                icon: _searching ? Icons.close_rounded : Icons.search_rounded,
-                tooltip: l10n.search,
-                onTap: _toggleSearch,
-              ),
-              const SizedBox(width: 8),
-              _headerButton(
-                icon: Icons.tune_rounded,
-                tooltip: l10n.downloadSettings,
-                onTap: _openDownloadSettings,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _headerButton({
-    required IconData icon,
-    required String tooltip,
-    required VoidCallback onTap,
-  }) => IconButton(
-    tooltip: tooltip,
-    onPressed: onTap,
-    icon: Icon(icon, size: 18),
-    color: AppColors.accent,
-    style: IconButton.styleFrom(
-      backgroundColor: AppColors.surface2,
-      fixedSize: const Size.square(36),
-      minimumSize: const Size.square(36),
-      padding: EdgeInsets.zero,
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    ),
-  );
-
-  /// "Saving to: `folder` · Change" — surfaces the download location right here
-  /// (opens the existing picker) instead of only burying it in Settings.
-  Widget _locationHeader() {
-    final l10n = context.l10n;
-    final prefs = sl<DownloadPrefs>();
-    final label = downloadDestinationLabel(
-      keepPrivate: prefs.keepPrivate,
-      locationLabel: prefs.locationLabel,
-      publicFallback: l10n.downloadsZangetsu,
-    );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 12, 4),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.folder_outlined,
-            size: 18,
-            color: AppColors.textSecondary,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              label,
-              style: AppText.caption.copyWith(fontSize: 11),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          TextButton(
-            onPressed: () async {
-              await Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const DownloadLocationScreen(),
-                ),
-              );
-              if (mounted) setState(() {}); // refresh the shown folder
-            },
-            child: Text(
-              l10n.change,
-              style: AppText.body.copyWith(
-                color: AppColors.accent,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   /// A Lucide icon from the bundled set, tinted like a secondary icon.
   Widget _lucide(String name, {double size = 20}) => SvgPicture.asset(
     'assets/icons/lucide/$name.svg', width: size, height: size,
@@ -537,9 +367,7 @@ class _DownloadsScreenState extends State<DownloadsScreen>
       locationLabel: prefs.locationLabel,
       // Windows has no shared "Downloads › Zangetsu" fallback: without a
       // folder the first download asks for one, so say exactly that.
-      publicFallback: defaultTargetPlatform == TargetPlatform.windows
-          ? 'Choose a folder before your first download'
-          : l10n.downloadsZangetsu,
+      publicFallback: 'Choose a folder before your first download',
     );
     return Tooltip(
       message: '${l10n.savingTo} $label',
@@ -591,130 +419,13 @@ class _DownloadsScreenState extends State<DownloadsScreen>
     showAppToast(context, describeFolderScan(result));
   }
 
-  /// Bottom sheet with the CloudStream-style download concurrency sliders.
-  /// Applies to the NEXT downloads started (running HLS jobs aren't retimed).
+  /// The download concurrency settings, shown as the desktop dialog.
   void _openDownloadSettings() {
-    if (defaultTargetPlatform == TargetPlatform.windows) {
-      unawaited(_openDesktopDownloadSettings());
-      return;
-    }
-    final l10n = context.l10n;
-    final prefs = sl<DownloadPrefs>();
-    // Hold the live drag value in local state so the sliders move smoothly —
-    // each tick isn't an async Hive write/read round-trip. Persist + apply on
-    // release (onCommit).
-    int parallel = prefs.parallelDownloads;
-    int connections = prefs.connectionsPerDownload;
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) {
-          Widget slider({
-            required String title,
-            required String subtitle,
-            required int value,
-            required int min,
-            required int max,
-            required ValueChanged<int> onChanged,
-            ValueChanged<int>? onCommit,
-          }) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(title, style: AppText.headline)),
-                      Text(
-                        '$value',
-                        style: AppText.headline.copyWith(
-                          color: AppColors.accent,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
-                  child: Text(subtitle, style: AppText.caption),
-                ),
-                Slider(
-                  value: value.toDouble(),
-                  min: min.toDouble(),
-                  max: max.toDouble(),
-                  divisions: max - min,
-                  activeColor: AppColors.accent,
-                  label: '$value',
-                  onChanged: (v) => setSheet(() => onChanged(v.round())),
-                  onChangeEnd: onCommit == null
-                      ? null
-                      : (v) => onCommit(v.round()),
-                ),
-              ],
-            );
-          }
-
-          return SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  margin: const EdgeInsets.only(top: 12, bottom: 4),
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.textTertiary.withValues(alpha: 0.5),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(l10n.downloadSettings, style: AppText.title),
-                  ),
-                ),
-                slider(
-                  title: l10n.parallelDownloads,
-                  subtitle: l10n.parallelDownloadsSubtitle,
-                  value: parallel,
-                  min: DownloadPrefs.parallelMin,
-                  max: DownloadPrefs.parallelMax,
-                  onChanged: (n) => parallel = n,
-                  // On release: persist + apply live to both paths (MP4 queue +
-                  // HLS service). Raising it starts queued episodes immediately;
-                  // lowering it just stops new ones spawning.
-                  onCommit: (n) {
-                    prefs.setParallelDownloads(n);
-                    sl<DownloadManager>().setParallel(n);
-                  },
-                ),
-                const SizedBox(height: 8),
-                slider(
-                  title: l10n.connectionsPerDownload,
-                  subtitle: l10n.connectionsPerDownloadSubtitle,
-                  value: connections,
-                  min: DownloadPrefs.connectionsMin,
-                  max: DownloadPrefs.connectionsMax,
-                  onChanged: (n) => connections = n,
-                  onCommit: (n) => prefs.setConnectionsPerDownload(n),
-                ),
-                const SizedBox(height: 12),
-              ],
-            ),
-          );
-        },
-      ),
-    );
+    unawaited(_openDesktopDownloadSettings());
   }
 
   /// Windows: the same two download settings as a centered graphite dialog
-  /// (no phone bottom sheet or drag handle). Values save when a slider is
+  /// (no bottom sheet or drag handle). Values save when a slider is
   /// released, by mouse or keyboard, and once more when the dialog closes,
   /// so nothing set here is ever lost.
   Future<void> _openDesktopDownloadSettings() async {
@@ -753,24 +464,16 @@ class _DownloadsScreenState extends State<DownloadsScreen>
 
   @override
   Widget build(BuildContext context) {
-    if (sl<AppMode>().isTv) {
-      return DownloadsScreenTv(resume: sl<ResumeStore>());
-    }
     final manager = sl<DownloadManager>();
     final store = sl<ChapterDownloadStore>();
     return Scaffold(
       backgroundColor: AppColors.bg,
-      // Windows keeps its app bar and desktop library; phones get upstream's
-      // in-body header (SafeArea + _header) instead of an app bar.
-      appBar: defaultTargetPlatform != TargetPlatform.windows
-          ? null
-          : settingsAppBar(
+      appBar: settingsAppBar(
             showBack: widget.showBack,
             context.l10n.downloads,
             actions: [
               // Windows only: bring in show folders that carry a Zangetsu manifest,
               // for example ones moved to another drive.
-              if (defaultTargetPlatform == TargetPlatform.windows)
                 IconButton(
                   key: const ValueKey('downloads-scan-folder'),
                   tooltip: 'Scan a folder for downloads',
@@ -779,7 +482,6 @@ class _DownloadsScreenState extends State<DownloadsScreen>
                 ),
               // Windows: rescan the disk now (also F5); focus changes only
               // rescan once a minute (dl-13).
-              if (defaultTargetPlatform == TargetPlatform.windows)
                 IconButton(
                   key: const ValueKey('downloads-refresh'),
                   tooltip: '${context.l10n.refresh} (F5)',
@@ -791,16 +493,12 @@ class _DownloadsScreenState extends State<DownloadsScreen>
                 ),
               IconButton(
                 tooltip: context.l10n.downloadSettings,
-                // Lucide sliders on Windows; the Material icon stays on other platforms.
-                icon: defaultTargetPlatform == TargetPlatform.windows
-                    ? _lucide('sliders-horizontal')
-                    : const Icon(Icons.tune_rounded),
+                icon: _lucide('sliders-horizontal'),
                 onPressed: _openDownloadSettings,
               ),
             ],
             ),
-      body: defaultTargetPlatform == TargetPlatform.windows
-          ? CallbackShortcuts(
+      body: CallbackShortcuts(
               // F5 rescans the disk (dl-13); keys reach it from the library,
               // which keeps keyboard focus.
               bindings: _refreshBindings(),
@@ -875,230 +573,9 @@ class _DownloadsScreenState extends State<DownloadsScreen>
               // Drop hint while a drag from Explorer hovers the library.
               if (_dropHover) Positioned.fill(child: IgnorePointer(
                 child: _DropHint(key: const ValueKey('downloads-drop-hint')))),
-            ])))
-          : ListenableBuilder(
-        listenable: manager,
-        builder: (context, _) {
-          final groups = manager.byShow;
-          return SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                _header(),
-                _chapterLinks(store),
-                _locationHeader(),
-                Expanded(
-                  child: TabBarView(
-                    controller: _tabs,
-                    children: [
-                      DownloadEntrance(
-                        child: groups.isEmpty
-                            ? EmptyState(
-                                icon: Icons.download_outlined,
-                                message:
-                                    context.l10n.episodesYouDownloadAppearHere,
-                              )
-                            : _list(groups, manager),
-                      ),
-                      for (final mode in const [
-                        ContentMode.manga,
-                        ContentMode.novel,
-                      ])
-                        DownloadEntrance(
-                          key: ValueKey(mode),
-                          child: ChapterDownloadsScreen(
-                            key: PageStorageKey(mode),
-                            mode: mode,
-                            embedded: true,
-                            query: _query,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
+            ]))),
     );
   }
-
-  // Chapter counts update independently of the video library.
-  Widget _chapterLinks(ChapterDownloadStore store) {
-    return ValueListenableBuilder<Box<Map>>(
-      valueListenable: store.listenable(),
-      builder: (context, box, _) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: TabBar(
-          controller: _tabs,
-          labelColor: AppColors.accent,
-          unselectedLabelColor: AppColors.textSecondary,
-          labelStyle: AppText.body.copyWith(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-          ),
-          unselectedLabelStyle: AppText.body.copyWith(fontSize: 13),
-          labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-          indicatorColor: AppColors.accent,
-          indicatorWeight: 2,
-          indicatorSize: TabBarIndicatorSize.label,
-          dividerColor: AppColors.hairline,
-          tabs: [
-            Tab(height: 34, text: context.l10n.episodes),
-            for (final mode in const [ContentMode.manga, ContentMode.novel])
-              Tab(
-                height: 34,
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: mode == ContentMode.novel
-                            ? context.l10n.novels
-                            : context.l10n.modeManga,
-                      ),
-                      if (store.countDone(mode) > 0)
-                        TextSpan(
-                          text: '  ${store.countDone(mode)}',
-                          style: const TextStyle(fontSize: 10),
-                        ),
-                    ],
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _onTabChanged() => _selectKind(ContentMode.values[_tabs.index]);
-
-  void _selectKind(ContentMode mode) {
-    if (_kind == mode) return;
-    setState(() {
-      _kind = mode;
-      _query = '';
-      _searchCtrl.clear();
-    });
-  }
-
-  Widget _searchField() => TextField(
-    controller: _searchCtrl,
-    autofocus: true,
-    onChanged: (value) => setState(() => _query = value),
-    style: AppText.body.copyWith(fontSize: 13, color: AppColors.textPrimary),
-    decoration: InputDecoration(
-      isDense: true,
-      hintText: context.l10n.searchDownloads,
-      hintStyle: AppText.body.copyWith(
-        fontSize: 13,
-        color: AppColors.textTertiary,
-      ),
-      border: InputBorder.none,
-      enabledBorder: InputBorder.none,
-      focusedBorder: InputBorder.none,
-      contentPadding: const EdgeInsets.symmetric(vertical: 8),
-    ),
-  );
-
-  Widget _list(
-    Map<String, List<DownloadRecord>> groups,
-    DownloadManager manager,
-  ) {
-    final q = _query.trim().toLowerCase();
-    final done = manager.all.where((r) => r.status == DownloadStatus.done);
-    final totalBytes = done.fold<int>(0, (s, r) => s + r.bytesTotal);
-    final shown =
-        <
-          ({
-            String id,
-            List<DownloadRecord> records,
-            List<DownloadRecord> episodes,
-          })
-        >[];
-    for (final entry in groups.entries) {
-      if (entry.value.isEmpty) continue;
-      final records = [
-        ...entry.value,
-      ]..sort((a, b) => (a.episodeNumber ?? 0).compareTo(b.episodeNumber ?? 0));
-      final showMatch = records.first.showTitle.toLowerCase().contains(q);
-      final episodes = q.isEmpty || showMatch
-          ? records
-          : records.where((r) => _episodeSearchText(r).contains(q)).toList();
-      if (episodes.isNotEmpty) {
-        shown.add((id: entry.key, records: records, episodes: episodes));
-      }
-    }
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final columns = posterGridColumns(context);
-        final cellWidth =
-            (constraints.maxWidth - 32 - 12 * (columns - 1)) / columns;
-        final textHeight = MediaQuery.textScalerOf(context).scale(12);
-        return CustomScrollView(
-          key: const PageStorageKey('downloads-grid'),
-          slivers: [
-            SliverToBoxAdapter(
-              child: _summaryStrip(count: done.length, bytes: totalBytes),
-            ),
-            if (shown.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: EmptyState(
-                  icon: Icons.search_off_rounded,
-                  message: context.l10n.noDownloadsMatchYourSearch,
-                ),
-              )
-            else ...[
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                sliver: SliverGrid(
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: columns,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 16,
-                    mainAxisExtent: cellWidth * 1.5 + textHeight * 6.5,
-                  ),
-                  delegate: SliverChildBuilderDelegate((context, index) {
-                    final group = shown[index];
-                    return _DownloadPoster(
-                      records: group.records,
-                      onOpen: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => _DownloadedShowScreen(
-                            showId: group.id,
-                            query: _query,
-                          ),
-                        ),
-                      ),
-                      onDelete: () =>
-                          _confirmDeleteShow(context, group.records, manager),
-                    );
-                  }, childCount: shown.length),
-                ),
-              ),
-            ],
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: MediaQuery.paddingOf(context).bottom + 16,
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _summaryStrip({required int count, required int bytes}) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-    child: Text(
-      context.l10n.downloadedSummary(count, fmtDownloadSize(bytes)),
-      style: AppText.caption.copyWith(fontSize: 11),
-    ),
-  );
 }
 
 /// Dashed accent frame shown while folders are dragged over the library
@@ -1184,7 +661,7 @@ class _DesktopVideoDownloadsPageState extends State<_DesktopVideoDownloadsPage> 
   /// Set once the page decided to go back after its last episode went.
   bool _leaving = false;
 
-  /// Back to the grid once nothing is left, like the phone page (dl-8).
+  /// Back to the grid once nothing is left (dl-8).
   void _leaveWhenEmpty() {
     if (_leaving) return;
     _leaving = true;
@@ -1275,70 +752,6 @@ class _DesktopVideoDownloadsPageState extends State<_DesktopVideoDownloadsPage> 
   }
 }
 
-/// Lowercased text a download is matched against when searching.
-String _episodeSearchText(DownloadRecord r) {
-  final n = r.episodeNumber?.toInt();
-  return 'e${n ?? ''} ${r.episodeTitle}'.toLowerCase();
-}
-
-class _DownloadPoster extends StatelessWidget {
-  const _DownloadPoster({
-    required this.records,
-    required this.onOpen,
-    required this.onDelete,
-  });
-
-  final List<DownloadRecord> records;
-  final VoidCallback onOpen;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final head = records.first;
-    final done = records.where((r) => r.status == DownloadStatus.done);
-    final bytes = done.fold<int>(0, (sum, r) => sum + r.bytesTotal);
-    final pending = records.where((r) => r.status != DownloadStatus.done);
-    final active = pending.where((r) => r.status == DownloadStatus.downloading);
-    final current = active.isNotEmpty
-        ? active.first
-        : (pending.isEmpty ? null : pending.first);
-    final status = switch (current?.status) {
-      DownloadStatus.downloading => l10n.downloadProgressPercent(
-        (current!.progress * 100).round(),
-      ),
-      DownloadStatus.paused => l10n.downloadPausedProgress(
-        (current!.progress * 100).round(),
-      ),
-      DownloadStatus.finalizing => l10n.downloadFinalizing,
-      DownloadStatus.queued => l10n.downloadQueued,
-      DownloadStatus.resolving => l10n.downloadPreparing,
-      DownloadStatus.failed => l10n.downloadFailedStatus,
-      DownloadStatus.unsupported => l10n.notAvailableOfflineYet,
-      DownloadStatus.canceled => l10n.downloadCanceled,
-      _ => null,
-    };
-    return DownloadLibraryPoster(
-      title: head.showTitle,
-      heroTag: ('download-video', head.showId),
-      cover: head.cover,
-      coverHeaders: head.coverHeaders,
-      countLabel: '${done.length}/${records.length}',
-      sizeLabel: fmtDownloadSize(bytes),
-      status: status,
-      progress:
-          current?.status == DownloadStatus.downloading ||
-              current?.status == DownloadStatus.paused
-          ? current!.progress
-          : null,
-      isDownloading: active.isNotEmpty,
-      onOpen: onOpen,
-      onDelete: onDelete,
-      deleteTooltip: l10n.deleteAllEpisodesTooltip,
-    );
-  }
-}
-
 Future<void> _confirmDeleteShow(
   BuildContext context,
   List<DownloadRecord> records,
@@ -1361,236 +774,9 @@ Future<void> _confirmDeleteShow(
   if (ok == true) await manager.deleteAll([...records, ...failed]);
 }
 
-class _DownloadedShowScreen extends StatefulWidget {
-  const _DownloadedShowScreen({required this.showId, required this.query});
-  final String showId;
-  final String query;
-
-  @override
-  State<_DownloadedShowScreen> createState() => _DownloadedShowScreenState();
-}
-
-class _DownloadedShowScreenState extends State<_DownloadedShowScreen> {
-  final Set<String> _selected = {};
-  bool _selecting = false;
-  bool _busy = false;
-
-  void _clearSelection() {
-    if (_busy) return;
-    setState(() {
-      _selecting = false;
-      _selected.clear();
-    });
-  }
-
-  void _toggleSelection(String id) {
-    if (_busy) return;
-    setState(() {
-      _selecting = true;
-      if (!_selected.remove(id)) _selected.add(id);
-    });
-  }
-
-  Future<void> _deleteSelected(List<DownloadRecord> selected, int total) async {
-    if (_busy || selected.isEmpty) return;
-    final l10n = context.l10n;
-    try {
-      final confirmed = await AppDialog.confirm(
-        context,
-        title: l10n.delete,
-        message:
-            '${l10n.selectedEpisodesOfTotal(selected.length, total)}\n${selected.first.showTitle}',
-        confirmLabel: l10n.delete,
-        destructive: true,
-      );
-      if (!confirmed || !mounted || _busy) return;
-      setState(() => _busy = true);
-      final manager = sl<DownloadManager>();
-      final ids = selected.map((r) => r.id).toSet();
-      // Refresh records after the dialog: active downloads may have finished.
-      await manager.deleteAll(
-        manager.all.where((r) => ids.contains(r.id)).toList(),
-      );
-      if (mounted) {
-        setState(() {
-          _selected.clear();
-          _selecting = false;
-        });
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final manager = sl<DownloadManager>();
-    final l10n = context.l10n;
-    return ListenableBuilder(
-      listenable: manager,
-      builder: (context, _) {
-        final records = [...?manager.byShow[widget.showId]]
-          ..sort(
-            (a, b) => (a.episodeNumber ?? 0).compareTo(b.episodeNumber ?? 0),
-          );
-        final q = widget.query.trim().toLowerCase();
-        final episodes = records.isEmpty
-            ? <DownloadRecord>[]
-            : q.isEmpty || records.first.showTitle.toLowerCase().contains(q)
-            ? records
-            : records.where((r) => _episodeSearchText(r).contains(q)).toList();
-        if (episodes.isEmpty) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
-              Navigator.of(context).pop();
-            }
-          });
-          return const SizedBox.shrink();
-        }
-        final head = records.first;
-        final chosen = episodes.where((r) => _selected.contains(r.id)).toList();
-        final allSelected = chosen.length == episodes.length;
-        final done = records.where((r) => r.status == DownloadStatus.done);
-        final bytes = done.fold<int>(0, (sum, r) => sum + r.bytesTotal);
-        return PopScope<Object?>(
-          canPop: !_selecting && !_busy,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) _clearSelection();
-          },
-          child: Scaffold(
-            backgroundColor: AppColors.bg,
-            appBar: AppBar(
-              backgroundColor: AppColors.bg,
-              surfaceTintColor: Colors.transparent,
-              title: Text(
-                _selecting
-                    ? l10n.selectedEpisodesOfTotal(
-                        chosen.length,
-                        episodes.length,
-                      )
-                    : l10n.downloads,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.headline,
-              ),
-              leading: IconButton(
-                key: const ValueKey('downloads-back-to-grid'),
-                tooltip: _selecting
-                    ? l10n.cancel
-                    : MaterialLocalizations.of(context).backButtonTooltip,
-                icon: Icon(
-                  _selecting ? Icons.close_rounded : Icons.arrow_back_rounded,
-                ),
-                onPressed: _busy
-                    ? null
-                    : _selecting
-                    ? _clearSelection
-                    : () => Navigator.of(context).pop(),
-              ),
-              actions: [
-                if (_selecting) ...[
-                  IconButton(
-                    tooltip: allSelected ? l10n.clear : l10n.selectAll,
-                    icon: Icon(
-                      allSelected
-                          ? Icons.deselect_rounded
-                          : Icons.select_all_rounded,
-                    ),
-                    onPressed: _busy
-                        ? null
-                        : () => setState(() {
-                            if (allSelected) {
-                              _selected.clear();
-                            } else {
-                              _selected.addAll(episodes.map((r) => r.id));
-                            }
-                          }),
-                  ),
-                  IconButton(
-                    tooltip: l10n.delete,
-                    icon: _busy
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.delete_outline_rounded),
-                    onPressed: _busy || chosen.isEmpty
-                        ? null
-                        : () => _deleteSelected(chosen, episodes.length),
-                  ),
-                ] else
-                  IconButton(
-                    tooltip: l10n.selectEpisodes,
-                    icon: const Icon(Icons.checklist_rounded),
-                    onPressed: () => setState(() => _selecting = true),
-                  ),
-              ],
-            ),
-            body: CustomScrollView(
-              slivers: [
-                SliverToBoxAdapter(
-                  child: DownloadTitleSummary(
-                    title: head.showTitle,
-                    heroTag: ('download-video', widget.showId),
-                    cover: head.cover,
-                    coverHeaders: head.coverHeaders,
-                    subtitle:
-                        '${l10n.ofTotalDownloaded(done.length, records.length)} · ${fmtDownloadSize(bytes)}',
-                    deleteTooltip: l10n.deleteAllEpisodesTooltip,
-                    onDelete: _selecting || _busy
-                        ? null
-                        : () => _confirmDeleteShow(context, records, manager),
-                  ),
-                ),
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 12,
-                  ),
-                  sliver: SliverToBoxAdapter(
-                    child: Text(
-                      l10n.episodes,
-                      style: AppText.body.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ),
-                SliverList.builder(
-                  itemCount: episodes.length,
-                  itemBuilder: (context, index) {
-                    final record = episodes[index];
-                    return DownloadTile(
-                      record: record,
-                      manager: manager,
-                      resume: sl<ResumeStore>(),
-                      compact: true,
-                      selected: _selected.contains(record.id),
-                      onSelect: _selecting
-                          ? () => _toggleSelection(record.id)
-                          : null,
-                      onLongPress: () => _toggleSelection(record.id),
-                    );
-                  },
-                ),
-                SliverToBoxAdapter(
-                  child: SizedBox(
-                    height: MediaQuery.paddingOf(context).bottom + 24,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
 /// Launches playback of a completed [DownloadRecord].
-/// Called by both [DownloadTile] (phone touch path) and [DownloadsScreenTv]
-/// (TV D-pad OK path) so the play logic lives in one place.
-///
-/// Phone plays through [PlayerScreen] (media_kit); TV routes to the same two
-/// ExoPlayer paths streaming already uses, so nothing on TV touches media_kit.
+/// Called by the download rows and the downloaded show pages so the play
+/// logic lives in one place; playback runs in [PlayerScreen].
 Future<void> launchDownloadedEpisode(
   BuildContext context,
   DownloadRecord record, {
@@ -1660,8 +846,8 @@ Future<void> launchDownloadedEpisode(
     return [downloadedVideoSource(downloaded)];
   }
 
-  // External players and TV call this resolver directly. The in-app phone
-  // player checks the dedicated local callback before any progressive sweep.
+  // External players call this resolver directly. The in-app player checks
+  // the dedicated local callback before any progressive sweep.
   // Downloads itself intentionally has no network fallback.
   Future<List<VideoSource>> resolveSources(String episodeUrl) async {
     final local = await resolveDownloadedSources(episodeUrl);
@@ -1671,27 +857,8 @@ Future<void> launchDownloadedEpisode(
 
   final scrobbleTitle = record.malId != null ? record.showTitle : null;
 
-  if (sl<AppMode>().isTv) {
-    await launchTvPlayback(
-      context: context,
-      sourceId: record.sourceId,
-      episodes: queue.episodes,
-      startIndex: queue.startIndex,
-      resume: sl<ResumeStore>(),
-      resolveSources: resolveSources,
-      showUrl: record.showUrl,
-      showTitle: record.showTitle,
-      cover: record.cover,
-      coverHeaders: record.coverHeaders,
-      category: record.category,
-      malId: record.malId,
-      scrobbleTitle: scrobbleTitle,
-    );
-    return;
-  }
-
   // Playing a saved file adds the show to My List as Watching, just like
-  // pressing Play online does (Windows only; the phone is unchanged).
+  // pressing Play online does.
   maybeAddDownloadedShowToMyList(record, listItem: listItem);
 
   await Navigator.of(context).push(
@@ -1740,8 +907,8 @@ Future<void> playDownloadedRecord(
     showRecords: manager.byShow[record.showId] ?? const [],
     record: record,
     filePresent: manager.filePresent,
-    // Windows keeps Next inside the tapped season (desktop behaviour).
-    sameSeason: defaultTargetPlatform == TargetPlatform.windows,
+    // Next stays inside the tapped season (desktop behaviour).
+    sameSeason: true,
   );
   if (!context.mounted) return;
   await launchDownloadedEpisode(
@@ -1798,8 +965,7 @@ class DownloadTile extends StatelessWidget {
         manager.torrentProgress[record.id]?.status == 'copying') {
       return l10n.savingToYourFolder;
     }
-    if (defaultTargetPlatform == TargetPlatform.windows &&
-        record.status == DownloadStatus.queued && record.retryAt != null) {
+    if (record.status == DownloadStatus.queued && record.retryAt != null) {
       return record.error ?? 'Waiting for source cooldown; retrying automatically.';
     }
     final pct = ((progress ?? record.progress) * 100).round();
@@ -1821,12 +987,9 @@ class DownloadTile extends StatelessWidget {
       DownloadStatus.queued => l10n.downloadQueued,
       DownloadStatus.resolving => l10n.downloadPreparing,
       DownloadStatus.unsupported => record.error ?? l10n.notAvailableOfflineYet,
-      // Windows rewrites raw errors into plain language; other platforms
-      // show the error as stored.
-      DownloadStatus.failed => defaultTargetPlatform == TargetPlatform.windows
-          ? downloadFailureMessage(
-              record.error, fallback: l10n.downloadFailedStatus)
-          : record.error ?? l10n.downloadFailedStatus,
+      // Raw errors are rewritten into plain language.
+      DownloadStatus.failed => downloadFailureMessage(
+          record.error, fallback: l10n.downloadFailedStatus),
       DownloadStatus.canceled => l10n.downloadCanceled,
     };
   }
@@ -1870,117 +1033,7 @@ class DownloadTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final isDone = record.status == DownloadStatus.done;
-    // Windows keeps its compact desktop row (artwork + status glyph) inside
-    // DesktopDownloadSelection; phone uses upstream's card tile below.
-    if (defaultTargetPlatform == TargetPlatform.windows) {
-      return _desktopRow(context, l10n, isDone);
-    }
-    final active =
-        record.status == DownloadStatus.downloading ||
-        record.status == DownloadStatus.paused;
-    final selecting = onSelect != null;
-    final thumb = (record.episodeThumbnail?.trim().isNotEmpty ?? false)
-        ? record.episodeThumbnail!
-        : record.cover;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onSelect ?? (isDone ? () => _play(context) : null),
-        onLongPress: onLongPress,
-        splashColor: AppColors.accentSoft,
-        highlightColor: AppColors.surface,
-        child: Container(
-          decoration: BoxDecoration(
-            color: selected && selecting
-                ? AppColors.accentSoft
-                : AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: selected && selecting
-                  ? AppColors.accent
-                  : AppColors.hairline,
-            ),
-          ),
-          padding: const EdgeInsets.fromLTRB(10, 10, 6, 10),
-          child: Row(
-            children: [
-              _TileThumb(
-                url: thumb,
-                headers: record.coverHeaders,
-                record: record,
-                resume: resume,
-                width: compact ? 64 : 68,
-                selecting: selecting,
-                selected: selected,
-                onSelect: onSelect,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      _epLabel(l10n),
-                      style: AppText.body.copyWith(
-                        color: AppColors.textPrimary,
-                        fontSize: compact ? 13 : 13.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _subtitle(l10n),
-                      style: AppText.caption.copyWith(
-                        color: isDone
-                            ? AppColors.textSecondary
-                            : AppColors.accent,
-                        fontWeight: isDone ? null : FontWeight.w600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (isDone) ...[
-                      const SizedBox(height: 4),
-                      _WatchMeta(record: record, resume: resume),
-                    ],
-                    if (active) ...[
-                      const SizedBox(height: 8),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(2),
-                        child: LinearProgressIndicator(
-                          value: record.progress > 0 ? record.progress : null,
-                          minHeight: 3,
-                          color: AppColors.accent,
-                          backgroundColor: AppColors.surface2,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              if (selecting)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Icon(
-                    selected
-                        ? Icons.check_circle_rounded
-                        : Icons.circle_outlined,
-                    color: selected ? AppColors.accent : AppColors.textTertiary,
-                    size: 22,
-                  ),
-                )
-              else
-                _TileMenu(record: record, manager: manager),
-            ],
-          ),
-        ),
-      ),
-    );
+    return _desktopRow(context, l10n, isDone);
   }
 
   /// Right-click / Menu key rows for one episode (dl-4): Play, Show in
@@ -2098,278 +1151,6 @@ class DownloadTile extends StatelessWidget {
   }
 }
 
-/// Square episode still with quality and progress pills plus a status veil.
-/// Falls back to the show cover for records saved before stills were
-/// captured; dims when selected.
-class _TileThumb extends StatelessWidget {
-  const _TileThumb({
-    required this.url,
-    required this.headers,
-    required this.record,
-    required this.resume,
-    required this.width,
-    required this.selecting,
-    required this.selected,
-    required this.onSelect,
-  });
-
-  final String? url;
-  final Map<String, String>? headers;
-  final DownloadRecord record;
-  final ResumeStore? resume;
-  final double width;
-  final bool selecting;
-  final bool selected;
-  final VoidCallback? onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final done = record.status == DownloadStatus.done;
-    // Windows keeps its live % ring and corner chip on the thumbnail.
-    final windows = defaultTargetPlatform == TargetPlatform.windows;
-    final active =
-        windows &&
-        (record.status == DownloadStatus.downloading ||
-            record.status == DownloadStatus.paused);
-    final pct = (record.progress * 100).round();
-    return SizedBox(
-      width: width,
-      height: width,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: ColoredBox(
-          color: AppColors.surface2,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (url != null && url!.isNotEmpty)
-                CachedNetworkImage(
-                  imageUrl: url!,
-                  cacheManager: AppImageCache.cacheManagerOrDefault,
-                  httpHeaders: headers,
-                  fit: BoxFit.cover,
-                  memCacheWidth: 260,
-                  placeholder: (c, u) => ColoredBox(color: AppColors.surface2),
-                  errorWidget: (c, u, e) =>
-                      ColoredBox(color: AppColors.surface2),
-                ),
-              if (selected)
-                const DecoratedBox(
-                  decoration: BoxDecoration(color: Color(0x8C000000)),
-                ),
-              // ponytail: off Windows the thumbnail owns the status glyph
-              // only — the row owns "% + bar".
-              if (!done && !selecting) Center(child: _veil(active, pct)),
-              if (done && !selecting)
-                _ThumbWatchBadge(record: record, resume: resume),
-              if (done && !selecting)
-                _ThumbDuration(record: record, resume: resume),
-              if (active && pct > 0 && !selecting)
-                Align(
-                  alignment: Alignment.bottomRight,
-                  child: Padding(
-                    padding: const EdgeInsets.all(5),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: const Color(0xD2000000),
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 2,
-                        ),
-                        child: Text(
-                          '$pct%',
-                          style: const TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              if (selecting)
-                Center(
-                  child: Checkbox(
-                    value: selected,
-                    activeColor: AppColors.accent,
-                    checkColor: Colors.white,
-                    side: const BorderSide(color: Colors.white, width: 2),
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    onChanged: (_) => onSelect?.call(),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Center badge while the row still carries state. On Windows an active
-  /// download ([active] is only ever true there) shows a [pct]% ring; every
-  /// other case, and every other platform, shows the status glyph. Finished
-  /// episodes show nothing here — the watch badge owns that corner.
-  Widget _veil(bool active, int pct) {
-    if (active && pct > 0) {
-      return DecoratedBox(
-        decoration: const BoxDecoration(
-          color: Color(0x99000000),
-          shape: BoxShape.circle,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(7),
-          child: Text(
-            '$pct%',
-            style: const TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-            ),
-          ),
-        ),
-      );
-    }
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: Color(0x99000000),
-        shape: BoxShape.circle,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(6),
-        child: SizedBox(
-          width: 14,
-          height: 14,
-          child: FittedBox(
-            fit: BoxFit.contain,
-            child: _StatusGlyph(record: record),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Watch state on a finished thumbnail: red check when done, white play ring
-/// when resumed mid-episode. Reads the same resume box [_WatchMeta] does.
-class _ThumbWatchBadge extends StatelessWidget {
-  const _ThumbWatchBadge({required this.record, required this.resume});
-
-  final DownloadRecord record;
-  final ResumeStore? resume;
-
-  @override
-  Widget build(BuildContext context) {
-    final resume = this.resume;
-    if (resume == null) return const SizedBox.shrink();
-    return ValueListenableBuilder<Box<Map>>(
-      valueListenable: Hive.box<Map>(ResumeStore.boxName).listenable(),
-      builder: (context, _, __) {
-        final mark = resume.get(
-          record.sourceId,
-          record.showUrl,
-          record.episodeId,
-        );
-        if (mark?.finished ?? false) {
-          return Align(
-            alignment: Alignment.topRight,
-            child: Padding(
-              padding: const EdgeInsets.all(5),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: AppColors.accent,
-                  shape: BoxShape.circle,
-                ),
-                child: const Padding(
-                  padding: EdgeInsets.all(4),
-                  child: Icon(
-                    Icons.check_rounded,
-                    color: Colors.white,
-                    size: 10,
-                  ),
-                ),
-              ),
-            ),
-          );
-        }
-        final hasPos = (mark?.duration.inMilliseconds ?? 0) > 0;
-        if (!hasPos) return const SizedBox.shrink();
-        return const Center(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: Color(0x99000000),
-              shape: BoxShape.circle,
-            ),
-            child: Padding(
-              padding: EdgeInsets.all(9),
-              child: Icon(
-                Icons.play_arrow_rounded,
-                color: Colors.white,
-                size: 12,
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// Total runtime chip on a finished thumbnail, bottom-right. Only there when
-/// the resume box actually knows the duration — never guessed.
-class _ThumbDuration extends StatelessWidget {
-  const _ThumbDuration({required this.record, required this.resume});
-
-  final DownloadRecord record;
-  final ResumeStore? resume;
-
-  @override
-  Widget build(BuildContext context) {
-    final resume = this.resume;
-    if (resume == null) return const SizedBox.shrink();
-    return ValueListenableBuilder<Box<Map>>(
-      valueListenable: Hive.box<Map>(ResumeStore.boxName).listenable(),
-      builder: (context, _, __) {
-        final total = resume
-            .get(record.sourceId, record.showUrl, record.episodeId)
-            ?.duration;
-        if (total == null || total.inMilliseconds <= 0) {
-          return const SizedBox.shrink();
-        }
-        return Align(
-          alignment: Alignment.bottomRight,
-          child: Padding(
-            padding: const EdgeInsets.all(5),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: const Color(0xD2000000),
-                borderRadius: BorderRadius.circular(5),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 5,
-                  vertical: 2,
-                ),
-                child: Text(
-                  _clock(total),
-                  style: const TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
 /// "quality · CC langs · watched / total" under a finished download, so the
 /// offline list answers "which episode was I on?" without opening one.
 ///
@@ -2471,8 +1252,7 @@ class _StatusGlyph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (defaultTargetPlatform == TargetPlatform.windows &&
-        record.status == DownloadStatus.queued && record.retryAt != null) {
+    if (record.status == DownloadStatus.queued && record.retryAt != null) {
       return const Icon(Icons.schedule_rounded, size: 26,
           color: AppColors.textSecondary);
     }
@@ -2545,20 +1325,18 @@ class _StatusGlyph extends StatelessWidget {
 /// the Windows right-click menu (dl-4) so they never drift apart.
 List<({String value, IconData icon, String label})> _tileActions(
     DownloadRecord r, AppLocalizations l10n, DownloadManager manager) {
-  final windows = defaultTargetPlatform == TargetPlatform.windows;
-  // Local media workers are Windows-only; phone and TV retain their menus.
-  final localAudio = windows && r.pendingAudioFinalization;
-  final waitingRetry = windows &&
+  final localAudio = r.pendingAudioFinalization;
+  final waitingRetry =
       r.autoResumePending && r.retryAt != null && r.status == DownloadStatus.queued;
   // Windows: an item still waiting for a slot (or resolving its source) can
   // be held back with Pause instead of only removed (dl-6).
-  final waiting = windows && !r.isTorrent &&
+  final waiting = !r.isTorrent &&
       const {DownloadStatus.queued, DownloadStatus.resolving}.contains(r.status);
   // Windows: "Download next" moves an item to the front of the queue (dl-6).
   // Only items that wait (queued / resolving / paused) can jump; failed ones
   // keep Retry as their way back. The manager then decides (hidden when the
   // item is already first in line).
-  final canJump = windows && !r.isTorrent &&
+  final canJump = !r.isTorrent &&
       const {
         DownloadStatus.queued,
         DownloadStatus.resolving,

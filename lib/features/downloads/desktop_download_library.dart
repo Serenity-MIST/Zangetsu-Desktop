@@ -5,8 +5,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, listEquals;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:path/path.dart' as p;
@@ -603,9 +602,8 @@ class _DesktopDownloadLibraryState extends State<DesktopDownloadLibrary> {
                   crossAxisCount: columns, crossAxisSpacing: 16, mainAxisSpacing: 18,
                   // Windows: the art box is a true 2:3 poster (width x 1.5),
                   // the same shape as the other poster cards, so posters are
-                  // never cropped. Other platforms keep the older shape.
-                  mainAxisExtent: cardWidth * (defaultTargetPlatform == TargetPlatform.windows
-                      ? 1.5 : 1.25) + 100 * textScale),
+                  // never cropped.
+                  mainAxisExtent: cardWidth * 1.5 + 100 * textScale),
                 delegate: SliverChildBuilderDelegate(childCount: visible.length,
                   (context, i) {
                     final c = visible[i];
@@ -718,7 +716,9 @@ class _DownloadPosterState extends State<_DownloadPoster>
               // smallest CDN size that covers them (sharp, but not a
               // several-megabyte original for a small tile).
               final decode = desktopArtworkDecodeWidth(box.maxWidth, MediaQuery.devicePixelRatioOf(context));
-              final fitWhole = defaultTargetPlatform == TargetPlatform.windows;
+              // Windows-only app: posters are always fitted whole (this was a
+              // platform check that is always true on Windows).
+              const fitWhole = true;
               // The saved posters, then [next] when none of them opens.
               Widget savedOr(Widget next, {String? except}) => SavedArtwork(
                 paths: [for (final path in c.savedPosters)

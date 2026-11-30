@@ -97,10 +97,8 @@ class ListIdleRunner {
 
   Box get _prefs => Hive.box(prefsBox);
 
-  /// Default: on for the Windows build, off elsewhere (phone unchanged
-  /// unless the user switches it on).
-  static bool get defaultEnabled =>
-      defaultTargetPlatform == TargetPlatform.windows;
+  /// Default: on (this is a Windows-only build).
+  static bool get defaultEnabled => true;
 
   /// Whether idle titles are moved automatically.
   bool get enabled => _boxesOpen
@@ -326,17 +324,16 @@ class ListIdleRunner {
     return 'Moved ${applied.length} idle titles: $names$more';
   }
 
-  /// One notice with Undo: the desktop toast on Windows, a SnackBar elsewhere.
+  /// One notice with Undo: the desktop toast, or a SnackBar when no
+  /// navigator overlay is available yet.
   void _announce(List<(ListIdleMove, MediaItem)> applied) {
     final message = noticeText(applied);
     void undo() => unawaited(_undo(applied));
     const duration = Duration(seconds: 10);
-    if (defaultTargetPlatform == TargetPlatform.windows) {
-      final ctx = _toastContext();
-      if (ctx != null) {
-        showUndoToast(ctx, message: message, onUndo: undo, duration: duration);
-        return;
-      }
+    final ctx = _toastContext();
+    if (ctx != null) {
+      showUndoToast(ctx, message: message, onUndo: undo, duration: duration);
+      return;
     }
     rootMessengerKey.currentState?.showSnackBar(SnackBar(
       key: const ValueKey('list-idle-status'),

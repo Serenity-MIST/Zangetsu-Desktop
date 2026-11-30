@@ -1,6 +1,3 @@
-import 'dart:io';
-
-import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/painting.dart';
 
 /// Raises Flutter's image cache for as long as a chapter is open, and puts it
@@ -76,14 +73,10 @@ class ReaderImageBudget {
   static Future<int> _ram() async {
     final memo = _ramMb;
     if (memo != null) return memo;
-    if (!Platform.isAndroid) return _ramMb = 0;
-    try {
-      final info = await DeviceInfoPlugin().androidInfo;
-      return _ramMb = info.physicalRamSize;
-    } catch (_) {
-      // No answer is not permission to take more memory.
-      return _ramMb = 0;
-    }
+    // The device RAM lookup only existed for Android; on Windows it always
+    // answered 0 (leave the app budget alone), so only the [debugRamMb] test
+    // seam can supply a value now.
+    return _ramMb = 0;
   }
 
   /// Test seam — lets a test drive [acquire] without a platform channel.

@@ -1,8 +1,6 @@
 import 'dart:async';
 import '../../core/playback/list_auto_status.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 
 import '../../core/di/injector.dart';
@@ -408,20 +406,18 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
       flush: flush,
     );
     // Windows: keeps My List in step with reading (Plan to read -> Reading,
-    // the last chapter of a finished series -> Completed). No-op elsewhere.
-    if (defaultTargetPlatform == TargetPlatform.windows) {
-      unawaited(
-        ListAutoStatus.instance.onReadProgress(
-          widget.showUrl,
-          ep.number,
-          finished: sl<ReadStore>().finished(
-            widget.sourceId,
-            widget.showId,
-            ep.id,
-          ),
+    // the last chapter of a finished series -> Completed).
+    unawaited(
+      ListAutoStatus.instance.onReadProgress(
+        widget.showUrl,
+        ep.number,
+        finished: sl<ReadStore>().finished(
+          widget.sourceId,
+          widget.showId,
+          ep.id,
         ),
-      );
-    }
+      ),
+    );
     if (sl<ReadStore>().finished(widget.sourceId, widget.showId, ep.id)) {
       _maybeScrobble(ep);
     }
@@ -479,15 +475,10 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
     _load();
   }
 
-  bool get _desktopReader => defaultTargetPlatform == TargetPlatform.windows;
 
   void _toggleChrome() {
     // Windows: the bars follow the mouse; this pins them open or closed.
-    if (_desktopReader) {
-      _inputKey.currentState?.toggleBars();
-      return;
-    }
-    setState(() => _chromeVisible = !_chromeVisible);
+    _inputKey.currentState?.toggleBars();
   }
 
   /// Shares the visible scroll controller so wheel/key input saves progress.
@@ -511,7 +502,7 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
 
   /// Windows paged mode has an end page after the last text page
   /// (reader-6 B); phones keep their pages exactly as before.
-  bool get _hasEndPage => _desktopReader && _pages.isNotEmpty;
+  bool get _hasEndPage => _pages.isNotEmpty;
 
   /// Index of the end page in the PageView (only meaningful with one).
   int get _endPageIndex => _pages.length;
@@ -628,8 +619,7 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
     final theme = _readerTheme(prefs.theme);
     return Scaffold(
       backgroundColor: _dimmedBg(theme, prefs.novelBgOpacity),
-      body: _desktopReader
-          ? DesktopReaderInput(
+      body: DesktopReaderInput(
               key: _inputKey,
               direction: !prefs.novelPaginated
                   ? 'vertical'
@@ -664,8 +654,7 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
                   bottomVisible: bottom,
                 ),
               ),
-            )
-          : _buildReaderStack(theme, prefs),
+            ),
     );
   }
 
@@ -692,7 +681,7 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
             onPointerUp: (_) => _autoScroll.resumeAfterTouch(),
             onPointerCancel: (_) => _autoScroll.resumeAfterTouch(),
             child: ReaderPullChapter(
-              enabled: !_desktopReader && prefs.overscrollChapter,
+              enabled: false, // pull-to-change is a touch gesture; off on Windows
               hasPrev: _prevIndex != null,
               hasNext: _nextIndex != null,
               prevLabel: _chapterLabel(_prevIndex),
@@ -702,7 +691,7 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
               child: Center(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
-                    maxWidth: _desktopReader ? 960 : double.infinity,
+                    maxWidth: 960,
                   ),
                   child: _buildBody(theme, prefs),
                 ),
@@ -715,14 +704,6 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
       // IgnorePointer inside each for why that doesn't eat page taps.
       _buildTopBar(visible: topVisible),
       _buildBottomBar(visible: bottomVisible),
-      if (!_desktopReader && prefs.autoScrollButton)
-        ReaderAutoScrollButton(
-          autoScroll: _autoScroll,
-          onTap: _openAutoScrollSheet,
-          initialX: prefs.autoScrollButtonX,
-          initialY: prefs.autoScrollButtonY,
-          onMoved: prefs.setAutoScrollButtonPos,
-        ),
     ],
   );
 
@@ -865,13 +846,11 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
   }
 
   /// Windows (reader-11 A): chapter text can be selected and copied, with a
-  /// right-click menu. Phones keep their plain, tap-driven text.
-  Widget _selectable(Widget child) => _desktopReader
-      ? NovelSelectionArea(
-          onSelectionText: (text) => _selectedText = text,
-          child: child,
-        )
-      : child;
+  /// right-click menu. Always on: this is the Windows-only build.
+  Widget _selectable(Widget child) => NovelSelectionArea(
+        onSelectionText: (text) => _selectedText = text,
+        child: child,
+      );
 
   Widget _buildError(_ReaderTheme theme) {
     return Center(
@@ -1153,27 +1132,11 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
   /// Paged and scroll mode use different layouts: turning a page means nothing
   /// in a continuous scroll, and scrolling means nothing on a fixed page.
   void _dispatchTap(Offset global) {
-    if (_desktopReader) return;
-    final size = MediaQuery.sizeOf(context);
-    if (size.width <= 0 || size.height <= 0) return;
-    final prefs = sl<ReaderPrefs>();
-    // Novels are laid out left-to-right whichever manga mode is set, so the
-    // paged layout is read directly rather than through the reading mode.
-    final layout = prefs.tapZones(
-      prefs.novelPaginated ? TapZoneLayout.paged : TapZoneLayout.webtoon,
-    );
-    _runReaderAction(
-      layout.actionAt(
-        Offset(
-          (global.dx / size.width).clamp(0.0, 1.0),
-          (global.dy / size.height).clamp(0.0, 1.0),
-        ),
-      ),
-    );
+    // Windows routes clicks through DesktopReaderInput (_desktopPageClick);
+    // the opaque detector stays only so it keeps absorbing taps as before.
   }
 
   void _runReaderAction(ReaderAction action) {
-    const dur = Duration(milliseconds: 200);
     switch (action) {
       case ReaderAction.none:
         return;
@@ -1181,18 +1144,10 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
         _toggleChrome();
       // Windows clicks go through the same paging as the keys, so the end
       // page and "next on the last page" behave alike (reader-6/7).
-      case ReaderAction.nextPage when _desktopReader:
-        _desktopPage(true);
-      case ReaderAction.prevPage when _desktopReader:
-        _desktopPage(false);
       case ReaderAction.nextPage:
-        if (_pageController.hasClients) {
-          _pageController.nextPage(duration: dur, curve: Curves.easeOut);
-        }
+        _desktopPage(true);
       case ReaderAction.prevPage:
-        if (_pageController.hasClients) {
-          _pageController.previousPage(duration: dur, curve: Curves.easeOut);
-        }
+        _desktopPage(false);
       case ReaderAction.scrollUp:
         _scrollBy(-1);
       case ReaderAction.scrollDown:
@@ -1305,7 +1260,7 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
     showReaderPanel<void>(
       context: context,
       builder: (_) => ReaderAutoScrollSheet(
-        desktop: _desktopReader,
+        desktop: true, // Windows-only app: always the side-panel layout.
         running: _autoScroll.running.value,
         speed: prefs.autoScrollSpeed,
         showButton: prefs.autoScrollButton,
@@ -1428,7 +1383,6 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
     }
     // Windows (reader-10 B): filter box, read/downloaded markers, keyboard
     // navigation and a right-click menu.
-    if (_desktopReader) {
       showReaderPanel<void>(
         context: context,
         builder: (ctx) => NovelChapterListPanel(
@@ -1444,127 +1398,6 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
           },
         ),
       );
-      return;
-    }
-    const rowHeight = 52.0;
-    // Side panel on Windows, bottom sheet on phones (see showReaderPanel).
-    showReaderPanel<void>(
-      context: context,
-      // Not readerSheetBody: that wraps its children in a SingleChildScrollView,
-      // and a lazy ListView inside one has no bounded height — it would try to
-      // build all 100+ rows at once. Same grabber and title, own scrolling.
-      builder: (ctx) => ReaderSheetShell(
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_desktopReader) const SizedBox(height: 12),
-              if (!_desktopReader)
-                Center(
-                  child: Container(
-                    margin: const EdgeInsets.fromLTRB(0, 8, 0, 4),
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: AppColors.textTertiary.withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 2),
-                child: Text(context.l10n.chapters, style: AppText.headline),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                child: Text(
-                  '${chapterNumberLabel(_chapters, _index)}'
-                  ' of ${chapterCountLabel(_chapters)}',
-                  style: AppText.caption.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-              ),
-              // Capped at half the screen: a long list would otherwise let the
-              // shrink-wrapped ListView grow the sheet to full height, which
-              // reads as a new page rather than a sheet over the reader.
-              Flexible(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: MediaQuery.sizeOf(context).height * 0.5,
-                  ),
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    controller: ScrollController(
-                      initialScrollOffset: ((_index - 2) * rowHeight).clamp(
-                        0,
-                        double.infinity,
-                      ),
-                    ),
-                    itemCount: _chapters.length,
-                    itemExtent: rowHeight,
-                    itemBuilder: (context, i) {
-                      final current = i == _index;
-                      return InkWell(
-                        onTap: () {
-                          Navigator.of(ctx).pop();
-                          if (i != _index) _goToChapter(i);
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 18),
-                          child: Row(
-                            children: [
-                              SizedBox(
-                                width: 46,
-                                child: Text(
-                                  chapterNumberLabel(_chapters, i),
-                                  style: AppText.caption.copyWith(
-                                    color: current
-                                        ? AppColors.accent
-                                        : AppColors.textSecondary,
-                                  ),
-                                ),
-                              ),
-                              Expanded(
-                                child: Text(
-                                  _chapters[i].title.trim().isNotEmpty
-                                      ? _chapters[i].title
-                                      : 'Chapter '
-                                            '${chapterNumberLabel(_chapters, i)}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppText.body.copyWith(
-                                    color: current
-                                        ? AppColors.accent
-                                        : Colors.white,
-                                    fontWeight: current
-                                        ? FontWeight.w700
-                                        : FontWeight.w400,
-                                  ),
-                                ),
-                              ),
-                              if (current)
-                                Icon(
-                                  Icons.play_arrow_rounded,
-                                  size: 18,
-                                  color: AppColors.accent,
-                                ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   /// Font size + line height only — the two things people reach for mid-read.
@@ -1655,10 +1488,6 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
             if (mounted) setState(() {});
           }
 
-          final fontOptions = <({String value, String label})>[
-            for (final f in const ['inter', 'serif', 'system'])
-              (value: f, label: _fontLabel(f)),
-          ];
           final alignmentOptions = <({String value, String label})>[
             (value: 'left', label: context.l10n.left),
             (value: 'justify', label: context.l10n.justify),
@@ -1687,27 +1516,11 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // A drag handle means nothing on a desktop panel.
-                        if (!_desktopReader)
-                          Center(
-                            child: Container(
-                              margin: const EdgeInsets.only(bottom: 4),
-                              width: 36,
-                              height: 4,
-                              decoration: BoxDecoration(
-                                color: AppColors.textTertiary.withValues(
-                                  alpha: 0.5,
-                                ),
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                          ),
                         _readerPanelTitle(ctx, context.l10n.readerSettings),
                         readerSheetSection('Text'),
                         readerSheetGroup([
                           // Windows (reader-11 B): any installed font, from a
-                          // searchable list; phones keep the three choices.
-                          if (_desktopReader)
+                          // searchable list.
                             readerSheetRow(
                               icon: Icons.text_fields_rounded,
                               label: context.l10n.font,
@@ -1738,17 +1551,6 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
                                   apply(() => prefs.setFontFamily(picked));
                                 }
                               },
-                            )
-                          else
-                            readerSheetRow(
-                              icon: Icons.text_fields_rounded,
-                              label: context.l10n.font,
-                              child: ReaderSegmentedControl(
-                                options: fontOptions,
-                                selected: prefs.fontFamily,
-                                onSelect: (v) =>
-                                    apply(() => prefs.setFontFamily(v)),
-                              ),
                             ),
                           readerSheetRow(
                             icon: Icons.format_size_rounded,
@@ -1958,7 +1760,6 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
                           ),
                           // Windows (reader-7): clicking the sides of a
                           // page turns it in paged mode.
-                          if (_desktopReader)
                             readerSheetRow(
                               icon: Icons.ads_click_rounded,
                               label: context.l10n.clickToTurnPages,
@@ -1967,17 +1768,6 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
                                 activeThumbColor: AppColors.accent,
                                 onChanged: (v) =>
                                     apply(() => prefs.setClickToTurn(v)),
-                              ),
-                            ),
-                          if (!_desktopReader)
-                            readerSheetRow(
-                              icon: Icons.swipe_vertical_rounded,
-                              label: context.l10n.pullToChangeChapter,
-                              trailing: Switch(
-                                value: prefs.overscrollChapter,
-                                activeThumbColor: AppColors.accent,
-                                onChanged: (v) =>
-                                    apply(() => prefs.setOverscrollChapter(v)),
                               ),
                             ),
                         ]),
@@ -2024,7 +1814,6 @@ class _NovelReaderScreenState extends State<NovelReaderScreen>
   /// a close button, since there is no sheet to swipe away.
   Widget _readerPanelTitle(BuildContext sheetContext, String title) {
     final text = Text(title, style: AppText.headline);
-    if (!_desktopReader) return text;
     return Row(
       children: [
         Expanded(child: text),
@@ -2113,11 +1902,6 @@ _ReaderTheme _readerTheme(String theme) {
 
 /// Maps the `fontFamily` pref to a [TextStyle.fontFamily]. 'inter' uses the
 /// bundled Inter family (same one the rest of the app's UI text uses);
-/// 'serif' hands the engine the generic 'serif' name, which the Android
-/// engine resolves to a real system serif font — no bundled asset needed;
-/// 'system' returns null so the platform's default text font renders
-/// untouched.
-///
 /// Windows has no generic 'serif' alias in its font manager, so Serif would
 /// silently fall back to the sans default there; it names Georgia (shipped
 /// with every Windows) instead. System names Segoe UI, the Windows UI font,
@@ -2126,18 +1910,16 @@ String? novelFontFamily(String key) {
   // Windows (reader-11 B): an installed font picked by name is used as is.
   final installed = ReaderPrefs.installedFontName(key);
   if (installed != null) return installed;
-  final windows = defaultTargetPlatform == TargetPlatform.windows;
   return switch (key) {
-    'serif' => windows ? 'Georgia' : 'serif',
-    'system' => windows ? 'Segoe UI' : null,
+    'serif' => 'Georgia',
+    'system' => 'Segoe UI',
     _ => 'Inter',
   };
 }
 
 /// Further serif faces for Windows in case Georgia is missing a glyph or was
-/// removed; null everywhere else so other platforms are unchanged.
+/// removed.
 List<String>? novelFontFallback(String key) {
-  if (defaultTargetPlatform != TargetPlatform.windows) return null;
   if (key == 'serif') return const ['Cambria', 'Times New Roman'];
   // An installed font missing a glyph falls back to the Windows UI font.
   if (ReaderPrefs.installedFontName(key) != null) return const ['Segoe UI'];

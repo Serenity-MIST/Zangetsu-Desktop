@@ -4,7 +4,6 @@
 // player_screen.dart). Pure presentation: no reader state or behavior lives
 // here, callers wire every callback through unchanged.
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -98,8 +97,6 @@ class _ReaderSliderState extends State<ReaderSlider> {
   double? _hoverValue;
   double _hoverX = 0;
 
-  bool get _desktop => defaultTargetPlatform == TargetPlatform.windows;
-
   /// Converts a hover x position into the value a click there would pick,
   /// snapped to the divisions like the slider itself.
   void _hover(double x, double width) {
@@ -127,9 +124,8 @@ class _ReaderSliderState extends State<ReaderSlider> {
 
   @override
   Widget build(BuildContext context) {
-    final labelFor = _desktop ? widget.labelFor : null;
-    final slider = _slider(context, labelFor);
-    if (!_desktop) return slider;
+    // Windows-only app: the hover label is always on.
+    final slider = _slider(context, widget.labelFor);
     // Windows (reader-9): the slider never takes keyboard focus, so arrow
     // keys keep turning pages instead of nudging the thumb after a drag.
     final unfocusable = ExcludeFocus(child: slider);
@@ -232,14 +228,13 @@ Widget readerBarButton(
   Color color = Colors.white,
   String? tooltip,
 }) {
-  final desktop = defaultTargetPlatform == TargetPlatform.windows;
   final button = IconButton(
     icon: Icon(icon, color: enabled ? color : color.withValues(alpha: 0.3)),
-    visualDensity: desktop ? VisualDensity.compact : VisualDensity.standard,
+    visualDensity: VisualDensity.compact,
     tooltip: tooltip,
     onPressed: enabled ? onTap : null,
   );
-  return desktop ? ExcludeFocus(child: button) : button;
+  return ExcludeFocus(child: button);
 }
 
 // ---------------------------------------------------------------------------
@@ -326,8 +321,9 @@ class ReaderPillIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final button = SizedBox(
-      width: (defaultTargetPlatform == TargetPlatform.windows) ? 42 : size,
-      height: (defaultTargetPlatform == TargetPlatform.windows) ? 42 : size,
+      // Windows sizing: a fixed 42px box; [size] still sets the radius.
+      width: 42,
+      height: 42,
       child: ReaderPillSurface(
         radius: size / 2,
         onTap: onTap,
@@ -344,9 +340,7 @@ class ReaderPillIconButton extends StatelessWidget {
           );
     // Windows (reader-9): bar buttons never hold keyboard focus, so the
     // reader's page keys keep working after a click.
-    return defaultTargetPlatform == TargetPlatform.windows
-        ? ExcludeFocus(child: labelled)
-        : labelled;
+    return ExcludeFocus(child: labelled);
   }
 }
 
@@ -386,13 +380,9 @@ class ReaderTitlePill extends StatelessWidget {
         // Still inside a Flexible, so a screen too narrow for this plus the two
         // buttons clamps it down instead of overflowing.
         child: SizedBox(
-          width: (defaultTargetPlatform == TargetPlatform.windows)
-              ? 420
-              : MediaQuery.sizeOf(context).width * 0.52,
+          width: 420,
           child: SizedBox(
-            height: (defaultTargetPlatform == TargetPlatform.windows)
-                ? 42
-                : kReaderPillHeight,
+            height: 42,
             child: ReaderPillSurface(
               radius: kReaderPillHeight / 2,
               onTap: onTap,
@@ -432,9 +422,7 @@ class ReaderTitlePill extends StatelessWidget {
       ),
     );
     // Windows (reader-9): clicking the pill must not steal the page keys.
-    return defaultTargetPlatform == TargetPlatform.windows
-        ? ExcludeFocus(child: pill)
-        : pill;
+    return ExcludeFocus(child: pill);
   }
 }
 
@@ -520,7 +508,6 @@ Widget readerSheetBody({
   String? subtitle,
   required List<Widget> children,
 }) {
-  final desktop = defaultTargetPlatform == TargetPlatform.windows;
   return ReaderSheetShell(
     child: SafeArea(
       top: false,
@@ -539,8 +526,7 @@ Widget readerSheetBody({
               children: [
                 // Windows shows this in a docked side panel (showReaderPanel):
                 // no drag handle to grab there, so it gets a close button.
-                if (desktop)
-                  Row(
+                Row(
                     children: [
                       Expanded(child: Text(title, style: AppText.headline)),
                       IconButton(
@@ -553,21 +539,7 @@ Widget readerSheetBody({
                         color: AppColors.textSecondary,
                       ),
                     ],
-                  )
-                else ...[
-                  Center(
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 4),
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: AppColors.textTertiary.withValues(alpha: 0.5),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
                   ),
-                  Text(title, style: AppText.headline),
-                ],
                 if (subtitle != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),

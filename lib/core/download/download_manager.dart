@@ -322,7 +322,6 @@ class DownloadManager extends ChangeNotifier {
     });
     _listenBackgroundService();
     _listenTorrentDownloads();
-    unawaited(_publishPreviouslyDownloadedSubtitles());
     unawaited(_recoverBackgroundHlsJobs());
   }
 
@@ -753,22 +752,6 @@ class DownloadManager extends ChangeNotifier {
       throw StateError(
         'Could not inspect existing downloads. Restart the app before starting more.',
       );
-    }
-  }
-
-  /// Existing completed downloads predate public subtitle copies. Publish them
-  /// once in the background too, so users can open those videos directly from
-  /// a file browser without having to download the episode again. The publisher
-  /// checks each video's actual path, so private videos remain private even if
-  /// the setting changes later.
-  Future<void> _publishPreviouslyDownloadedSubtitles() async {
-    if (!Platform.isAndroid) return;
-    for (final rec in _records.values.toList()) {
-      if (rec.status == DownloadStatus.done &&
-          rec.filePath != null &&
-          rec.subtitles.any((s) => s.publicPath == null)) {
-        await _publishExternalSubtitles(rec);
-      }
     }
   }
 
@@ -3165,62 +3148,11 @@ class DownloadManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Native TS→MP4 remux channel (Android only). See MainActivity + TsRemuxer.
-  static const MethodChannel _downloadChannel = MethodChannel(
-    'zangetsu/download',
-  );
-
-  /// Remux the concatenated-TS file at [input] into a real MP4 at [output] via
-  /// the native MediaMuxer (stream-copy). Returns true on success; false on
-  /// non-Android and on any native failure, so callers fall back to a `.ts`.
-  Future<bool> _remuxToMp4(String input, String output) async {
-    if (!Platform.isAndroid) return false;
-    try {
-      final ok = await _downloadChannel
-          .invokeMethod<bool>('remuxTsToMp4', {
-            'input': input,
-            'output': output,
-          })
-          // MediaMuxer can sit forever on a stream it cannot parse, and a
-          // native call that never returns is not an error — nothing throws,
-          // the await simply never completes and the download is stuck at
-          // 100% until the app is force-stopped. Falling back to the .ts
-          // costs seeking; hanging costs the download.
-          .timeout(_remuxTimeout, onTimeout: () => false);
-      return ok ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Long enough for a slow phone to stream-copy a 1080p episode, short
-  /// enough that a wedged muxer doesn't hold the download all day.
-  static const Duration _remuxTimeout = Duration(minutes: 5);
-
-  /// Storage volumes downloads can target WITHOUT the SAF picker (internal +
-  /// any USB/SSD/SD drive), for the TV location picker. Each is a plain
-  /// app-specific external path stored as the download location. Android only;
-  /// empty elsewhere.
+  /// Storage volumes downloads can target without the SAF picker. That list
+  /// came from an Android-only native channel, so on Windows it is always
+  /// empty (kept because the downloads screens and test fakes reference it).
   Future<List<({String path, String label, bool removable})>>
-  listDownloadVolumes() async {
-    if (!Platform.isAndroid) return const [];
-    try {
-      final raw = await _downloadChannel.invokeMethod<List<dynamic>>(
-        'listDownloadVolumes',
-      );
-      if (raw == null) return const [];
-      return raw.map((e) {
-        final m = (e as Map).cast<String, dynamic>();
-        return (
-          path: m['path'] as String,
-          label: (m['label'] as String?) ?? 'Storage',
-          removable: (m['removable'] as bool?) ?? false,
-        );
-      }).toList();
-    } catch (_) {
-      return const [];
-    }
-  }
+  listDownloadVolumes() async => const [];
 
   /// Finalizes an HLS download the isolate left as a local `.ts` temp: on Android
   /// remux it into a real, seekable `.mp4` (falling back to the `.ts` if the
@@ -3245,45 +3177,15 @@ class DownloadManager extends ChangeNotifier {
       locationUri: customUri,
     );
     final isVolume = dest == VideoDestination.detectedVolume;
-    if (isVolume && Platform.isAndroid) {
-      try {
-        final destDir = Directory('$customUri/$dir');
-        await destDir.create(recursive: true);
-        final mp4 =
-            '${destDir.path}/${_withExt(tsPath.split('/').last, 'mp4')}';
-        if (await _remuxToMp4(tsPath, mp4)) {
-          try {
-            await File(tsPath).delete();
-          } catch (_) {}
-          return mp4;
-        }
-        // Remux couldn't handle the stream → keep the .ts, on the volume.
-        return await _moveToVolume(tsPath, customUri!, dir) ?? tsPath;
-      } catch (_) {
-        return tsPath; // volume write failed → keep the local temp
-      }
-    }
     if (isVolume) {
       // iOS (no MediaMuxer): just move the .ts onto the chosen location.
       return await _moveToVolume(tsPath, customUri!, dir) ?? tsPath;
     }
 
     // ── Picked SAF folder / default public Downloads (unchanged) ──
-    var publish = tsPath; // already an honest .ts
-    if (Platform.isAndroid) {
-      final mp4 = _withExt(tsPath, 'mp4');
-      final remuxed = mp4 != tsPath && await _remuxToMp4(tsPath, mp4);
-      debugPrint(
-        '[dl] HLS finalize: ${remuxed ? 'remuxed to mp4' : 'kept .ts'}',
-      );
-      if (remuxed) {
-        publish = mp4;
-        try {
-          await File(tsPath).delete();
-        } catch (_) {}
-      }
-      // Remux failed on an odd stream → keep the honestly-labelled .ts.
-    }
+    // The Android-only MediaMuxer remux to .mp4 was removed: Windows keeps the
+    // honestly-labelled .ts.
+    final publish = tsPath; // already an honest .ts
     if (dest == VideoDestination.safTree) {
       final moved = await _moveIntoTree(
         publish,
@@ -3329,14 +3231,6 @@ class DownloadManager extends ChangeNotifier {
     } catch (_) {
       return null;
     }
-  }
-
-  /// [path] with its extension swapped to [ext] (e.g. `foo.ts` → `foo.mp4`).
-  String _withExt(String path, String ext) {
-    final slash = path.lastIndexOf('/');
-    final dot = path.lastIndexOf('.');
-    final base = dot > slash ? path.substring(0, dot) : path;
-    return '$base.$ext';
   }
 
   /// Save this download's subtitles beside it, from both places they come in:

@@ -1,7 +1,5 @@
 import 'dart:ui' show Color;
 
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
 import 'package:hive/hive.dart';
 import 'package:watch_app/core/hive/safe_box.dart';
 
@@ -29,25 +27,22 @@ class ReaderPrefs {
 
   Box get _box => Hive.box(boxName);
 
-  /// Windows gets wider typography ranges (reader-11): a desktop monitor is
-  /// read from further away and has room for larger text. Phones keep the
-  /// ranges they always had.
-  static bool get _wideRanges =>
-      defaultTargetPlatform == TargetPlatform.windows;
-
   /// Text size the reader starts with, and what Ctrl+0 returns to.
   static const double defaultFontSize = 16.0;
 
+  // The ranges below are the wide desktop ones (reader-11): a monitor is
+  // read from further away and has room for larger text.
+
   /// Smallest and largest novel text size the sliders and Ctrl+=/- allow.
-  static double get minFontSize => _wideRanges ? 10 : 12;
-  static double get maxFontSize => _wideRanges ? 40 : 28;
+  static double get minFontSize => 10;
+  static double get maxFontSize => 40;
 
   /// Line-height range for novel text.
-  static double get minLineHeight => _wideRanges ? 1.0 : 1.2;
-  static double get maxLineHeight => _wideRanges ? 3.0 : 2.4;
+  static double get minLineHeight => 1.0;
+  static double get maxLineHeight => 3.0;
 
   /// Largest gap between paragraphs, in logical pixels.
-  static double get maxParagraphSpacing => _wideRanges ? 48 : 24;
+  static double get maxParagraphSpacing => 48;
 
   // ── Novel ───────────────────────────────────────────────────────────────
   /// Reader text size in logical pixels.
@@ -104,22 +99,11 @@ class ReaderPrefs {
   bool get keepScreenOn => _box.get('keepScreenOn', defaultValue: true) as bool;
   Future<void> setKeepScreenOn(bool value) => _box.put('keepScreenOn', value);
 
-  /// Hide the status and navigation bars while reading. Shared by both
-  /// readers via `ReaderComfortMixin`.
+  /// Full-screen reading. Shared by both readers via `ReaderComfortMixin`.
   ///
-  /// ON by default, matching every other reader: a page is the content, and
-  /// a clock and three nav buttons sitting over it are not. `immersiveSticky`
-  /// rather than plain `immersive`, so a swipe from either edge brings the
-  /// bars back for a moment without leaving the page.
-  ///
-  /// Windows defaults to OFF (reader-4 C): a desktop reader opens in the
-  /// user's own window, and F / F11 is the quick way into full screen.
-  bool get fullscreen =>
-      _box.get(
-            'fullscreen',
-            defaultValue: defaultTargetPlatform != TargetPlatform.windows,
-          )
-          as bool;
+  /// Defaults to OFF (reader-4 C): a desktop reader opens in the user's own
+  /// window, and F / F11 is the quick way into full screen.
+  bool get fullscreen => _box.get('fullscreen', defaultValue: false) as bool;
   Future<void> setFullscreen(bool value) => _box.put('fullscreen', value);
 
   /// Windows (reader-7): a left click on the page turns it in paged modes —

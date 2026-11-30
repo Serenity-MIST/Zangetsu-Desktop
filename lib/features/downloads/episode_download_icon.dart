@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../core/desktop/desktop_context_menu.dart';
 import '../../core/desktop/desktop_dialogs.dart';
@@ -18,11 +17,9 @@ import 'downloads_screen.dart' show launchDownloadedEpisode;
 /// What an episode's download icon should stand for. On Windows a download
 /// that failed or turned out unsupported left no episode behind, so the row
 /// simply offers the download again (the queue panel in Downloads tells why it
-/// failed). Phone and TV keep their own icons for those.
+/// failed).
 DownloadStatus? shownDownloadStatus(DownloadStatus? status) =>
-    defaultTargetPlatform == TargetPlatform.windows &&
-        (status == DownloadStatus.failed ||
-            status == DownloadStatus.unsupported)
+    (status == DownloadStatus.failed || status == DownloadStatus.unsupported)
     ? null
     : status;
 
@@ -66,8 +63,7 @@ class EpisodeDownloadIcon extends StatelessWidget {
         final finished =
             finishedMenu &&
             rec != null &&
-            s == DownloadStatus.done &&
-            defaultTargetPlatform == TargetPlatform.windows;
+            s == DownloadStatus.done;
         return Builder(
           // Builder: the menu anchors to the icon itself.
           builder: (iconContext) => _glyph(

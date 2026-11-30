@@ -1,7 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
 import 'package:path/path.dart' as p;
 
 import 'download_folder_sync.dart';
@@ -113,11 +111,12 @@ class FolderManifestScanner {
       final file = File(path);
       if (!await file.exists()) continue;
       final stat = await file.stat();
-      // Windows only: also skip files cut short (see looksFinished).
+      // Also skip files cut short (see looksFinished). The size check was
+      // Windows-only before; this app only runs on Windows, so it is always on.
       if (!looksFinished(
         actualBytes: stat.size,
         manifestBytes: episode.bytes,
-        sizeCheck: defaultTargetPlatform == TargetPlatform.windows,
+        sizeCheck: true,
       )) {
         continue;
       }

@@ -69,9 +69,8 @@ class DownloadPrefs {
   }
 
   /// Windows default download folder (`Downloads\Zangetsu`), or null when the
-  /// app storage layer has not resolved it (other platforms, tests).
-  static String? get windowsDefaultFolder =>
-      Platform.isWindows ? DesktopStorage.downloadsRoot : null;
+  /// app storage layer has not resolved it (tests).
+  static String? get windowsDefaultFolder => DesktopStorage.downloadsRoot;
 
   /// Whether new downloads already go to the platform default location.
   bool get isDefaultLocation {
@@ -103,8 +102,7 @@ class DownloadPrefs {
 
   /// Joins concurrent folder prompts when Windows lacks a usable filesystem path.
   Future<bool> ensureDesktopFolder() async {
-    if (!Platform.isWindows ||
-        (locationUri?.isNotEmpty == true && !isUriPath(locationUri!)))
+    if (locationUri?.isNotEmpty == true && !isUriPath(locationUri!))
       return true;
     return await (_folderPick ??= chooseDesktopFolder().whenComplete(
       () => _folderPick = null,
@@ -116,7 +114,7 @@ class DownloadPrefs {
   static Future<void> init() async {
     if (!Hive.isBoxOpen(boxName)) {
       await openBoxSafely(boxName);
-      if (Platform.isWindows && DesktopStorage.downloadsRoot != null) {
+      if (DesktopStorage.downloadsRoot != null) {
         final box = Hive.box(boxName);
         // Application-data upgrades must never reset an explicit download path.
         final existing = box.get('locationUri') as String?;
@@ -186,9 +184,8 @@ class DownloadPrefs {
   ///
   /// Off by default: files in the private directory are invisible to every
   /// file manager and are deleted when the app is uninstalled.
-  bool get keepPrivate =>
-      !Platform.isWindows &&
-      (_box.get('keepPrivate', defaultValue: false) as bool);
+  // Windows has no app-private download storage, so this is always off.
+  bool get keepPrivate => false;
 
   Future<void> setKeepPrivate(bool value) => _box.put('keepPrivate', value);
 

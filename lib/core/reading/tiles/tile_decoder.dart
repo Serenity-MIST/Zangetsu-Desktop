@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
@@ -95,12 +94,12 @@ abstract class TileSource {
 class TileDecoder implements TileSource {
   static const _channel = MethodChannel('zangetsu/tiles');
 
-  /// The channel only exists on Android — iOS never registers it, so a call
-  /// there would just throw [MissingPluginException]. Checked as a plain
-  /// platform fact (no I/O) so [TiledPageImage] can decide before it ever
-  /// asks for a tile, rather than after a decode has already failed.
+  /// The native channel is never registered on Windows, so tiling is never
+  /// available here (this was `Platform.isAndroid`, which is always false on
+  /// Windows). Checked as a plain fact (no I/O) so [TiledPageImage] can decide
+  /// before it ever asks for a tile, rather than after a decode has failed.
   @override
-  bool get available => Platform.isAndroid;
+  bool get available => false;
 
   /// Paths this decoder has told the native side to open, so a repeat
   /// `decode()` for the same page doesn't reopen it, and so `dispose()` knows

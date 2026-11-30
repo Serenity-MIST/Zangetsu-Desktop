@@ -7,7 +7,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../platform/apple_tv.dart';
 import 'download_prefs.dart';
 import 'hls_download_journal.dart';
 import 'hls_downloader.dart';
@@ -28,11 +27,9 @@ class DownloadService {
 
   /// Configure the service once at app start (does not start it).
   ///
-  /// No-op on Apple TV / any platform without a registered background-service
-  /// plugin — tvOS has none, and [FlutterBackgroundServicePlatform.instance]
-  /// throws a string if nothing registered.
+  /// The plugin's configure call takes both platform configs as required
+  /// arguments; if no implementation is registered it throws, which is caught.
   static Future<void> initialize() async {
-    if (isAppleTv) return;
     try {
       await _service.configure(
         androidConfiguration: AndroidConfiguration(
@@ -59,9 +56,8 @@ class DownloadService {
 
   /// Directory where the background isolate drops completion markers.
   static Future<Directory> resultsDir() async {
-    final docs = Platform.isWindows
-        ? await getApplicationSupportDirectory()
-        : await getApplicationDocumentsDirectory();
+    // Windows keeps download results under the app support directory.
+    final docs = await getApplicationSupportDirectory();
     return Directory('${docs.path}/$sharedDir/$resultsDirName');
   }
 
@@ -332,9 +328,8 @@ Future<void> _writeResult(
   String? sharedSubDir,
 }) async {
   try {
-    final docs = Platform.isWindows
-        ? await getApplicationSupportDirectory()
-        : await getApplicationDocumentsDirectory();
+    // Windows keeps download results under the app support directory.
+    final docs = await getApplicationSupportDirectory();
     final dir = Directory(
       '${docs.path}/${DownloadService.sharedDir}/${DownloadService.resultsDirName}',
     );

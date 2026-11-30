@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:watch_app/core/hive/safe_box.dart';
 import 'package:watch_app/core/hive/hive_key.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -97,12 +96,11 @@ class ReadEntry {
   /// Same finished rule as [ReadStore]: total == 1000 is the novel
   /// scroll-permille convention (>=950 counts as done); otherwise last
   /// page/chapter (manga). On Windows manga also gets ReadStore's 95%
-  /// variable-height scroll tolerance; phone and TV keep the exact rule.
+  /// variable-height scroll tolerance (Windows is the only platform).
   bool get finished {
     if (total <= 0) return false;
     if (total == 1000) return pos >= 950;
     final last = total - 1;
-    if (defaultTargetPlatform != TargetPlatform.windows) return pos >= last;
     // Match ReadStore: variable-height webtoon pages can estimate slightly
     // short of the literal final index even at the chapter's visible end.
     return pos >= last || pos >= last * 0.95;
@@ -486,13 +484,11 @@ class ReadHistory {
     final pendingWrite = _markPending(key, profileId);
     try {
       // Windows: bounded so a dead connection cannot hold the reader; the
-      // entry stays pending and is retried later. Phone and TV keep waiting.
+      // entry stays pending and is retried later.
       final upsert = _remote.upsert(_rowFor(uid, e, profileId));
       await Future.wait([
         pendingWrite,
-        defaultTargetPlatform == TargetPlatform.windows
-            ? upsert.timeout(const Duration(seconds: 5))
-            : upsert,
+        upsert.timeout(const Duration(seconds: 5)),
       ]);
       if (_matchesLocalEntry(key, e)) await _clearPending(key, profileId);
     } catch (_) {

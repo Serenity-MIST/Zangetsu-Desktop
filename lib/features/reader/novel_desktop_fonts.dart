@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform, visibleForTesting;
+    show visibleForTesting;
 import 'package:flutter/material.dart';
 
 import '../../core/desktop/desktop_dialogs.dart';
@@ -106,12 +106,11 @@ List<String> parseRegQueryValueNames(String output) {
 Future<List<String>>? _installedFonts;
 
 /// Every font family installed for this PC and this user, read once from
-/// the Fonts registry keys. Empty off Windows or when reading fails.
+/// the Fonts registry keys. Empty when reading fails.
 Future<List<String>> installedWindowsFonts() =>
     _installedFonts ??= _readInstalledFonts();
 
 Future<List<String>> _readInstalledFonts() async {
-  if (!Platform.isWindows) return const [];
   const key = r'\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts';
   final names = <String>[];
   for (final hive in const ['HKLM', 'HKCU']) {
@@ -131,11 +130,11 @@ Future<List<String>> _readInstalledFonts() async {
 String novelFontLabel(String key, {String systemLabel = 'System'}) {
   final installed = ReaderPrefs.installedFontName(key);
   if (installed != null) return installed;
-  final windows = defaultTargetPlatform == TargetPlatform.windows;
+  // Windows-only app: always the Windows face names.
   return switch (key) {
     // Font names (Georgia, Segoe UI) are not translated.
-    'serif' => windows ? appL10n.fontSerifNamed('Georgia') : 'Serif',
-    'system' => windows ? '$systemLabel (Segoe UI)' : systemLabel,
+    'serif' => appL10n.fontSerifNamed('Georgia'),
+    'system' => '$systemLabel (Segoe UI)',
     _ => 'Inter',
   };
 }

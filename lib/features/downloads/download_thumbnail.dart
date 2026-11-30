@@ -2,7 +2,6 @@ import 'dart:io';
 import '../../core/desktop/desktop_storage.dart';
 import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
@@ -158,11 +157,9 @@ class _DownloadThumbnailState extends State<DownloadThumbnail> {
     return ClipRRect(borderRadius: BorderRadius.circular(8), child: LayoutBuilder(
       builder: (context, box) {
         // Windows decodes at exactly the real screen pixels (no extra margin,
-        // these tiles never grow on hover); other platforms keep their width.
+        // these tiles never grow on hover).
         final dpr = MediaQuery.devicePixelRatioOf(context);
-        final decode = defaultTargetPlatform == TargetPlatform.windows
-            ? desktopArtworkDecodeWidth(box.maxWidth, dpr)
-            : artworkDecodeWidth(box.maxWidth, dpr);
+        final decode = desktopArtworkDecodeWidth(box.maxWidth, dpr);
         // Each picture shows [next] when it cannot be loaded.
         Widget coverOr(Widget next) => cover?.isNotEmpty == true && image != cover
             ? CachedNetworkImage(imageUrl: cover!, httpHeaders: headers, fit: BoxFit.cover,

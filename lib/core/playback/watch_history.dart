@@ -446,14 +446,11 @@ class WatchHistory {
       // Bounded: the cloud client has no timeout of its own, and the player
       // waits on this when you change episode, so a dead connection used to
       // freeze "next episode" for as long as the OS took to give up. On timeout
-      // the entry simply stays marked pending and is retried later. Windows
-      // only; phone and TV keep waiting for the cloud as upstream does.
+      // the entry simply stays marked pending and is retried later.
       final upsert = _remote.upsert(_rowFor(uid, e, profileId));
       await Future.wait([
         pendingWrite,
-        defaultTargetPlatform == TargetPlatform.windows
-            ? upsert.timeout(const Duration(seconds: 5))
-            : upsert,
+        upsert.timeout(const Duration(seconds: 5)),
       ]);
       if (_matchesLocalEntry(key, e)) await _clearPending(key, profileId);
     } catch (_) {

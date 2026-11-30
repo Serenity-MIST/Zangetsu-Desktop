@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -316,21 +314,14 @@ class _DesktopReaderKeyScopeState extends State<DesktopReaderKeyScope> {
   );
 }
 
-/// Shows reader settings and other reader panels. Phones keep the bottom
-/// sheet; Windows gets a floating side panel that leaves the page visible on
-/// the left, so every setting previews live while it is changed.
+/// Shows reader settings and other reader panels as a floating side panel
+/// that leaves the page visible on the left, so every setting previews live
+/// while it is changed. (The phone bottom-sheet branch was removed: this app
+/// only runs on Windows.)
 Future<T?> showReaderPanel<T>({
   required BuildContext context,
   required WidgetBuilder builder,
 }) {
-  if (defaultTargetPlatform != TargetPlatform.windows) {
-    return showModalBottomSheet<T>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: builder,
-    );
-  }
   return showGeneralDialog<T>(
     context: context,
     barrierDismissible: true,

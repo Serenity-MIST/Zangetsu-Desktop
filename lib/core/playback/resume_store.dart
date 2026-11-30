@@ -114,19 +114,14 @@ class ResumeStore {
     );
   }
 
-  /// Windows keeps an explicit "unwatched" row instead of deleting (see
-  /// [setWatched]); phone keeps its original delete behaviour unchanged.
-  static bool get _keepUnwatchedOverride =>
-      defaultTargetPlatform == TargetPlatform.windows;
-
   /// Mark an episode watched (or not) by hand, from the episode list.
   ///
   /// Unmarking clears the stale position rather than keeping it: "not
   /// watched" and "watched 4 minutes in" are different states, and keeping a
   /// stale position would leave the episode showing a progress bar it no
-  /// longer deserves. On Windows the row is replaced by a zero-position
-  /// override ([ResumeMark.markedUnwatched]) so a connected tracker's
-  /// progress can't keep the episode ticked; elsewhere the row is deleted.
+  /// longer deserves. The row is replaced by a zero-position override
+  /// ([ResumeMark.markedUnwatched]) so a connected tracker's progress can't
+  /// keep the episode ticked.
   Future<void> setWatched(
     String sourceId,
     String showId,
@@ -135,16 +130,14 @@ class ResumeStore {
   }) async {
     final key = _key(sourceId, showId, episodeId);
     if (!watched) {
-      if (_keepUnwatchedOverride) {
-        // Zero duration => no progress bar; the flag vetoes tracker ticks.
-        await _box.put(key, {
-          'positionMs': 0,
-          'durationMs': 0,
-          'markedUnwatched': true,
-        });
-      } else {
-        await _box.delete(key);
-      }
+      // Windows-only app: always keep an explicit "unwatched" row instead of
+      // deleting it (the old phone delete branch never ran on Windows).
+      // Zero duration => no progress bar; the flag vetoes tracker ticks.
+      await _box.put(key, {
+        'positionMs': 0,
+        'durationMs': 0,
+        'markedUnwatched': true,
+      });
       return;
     }
     final raw = _box.get(key);

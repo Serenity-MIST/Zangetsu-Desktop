@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'download_thumbnail.dart';
 import 'dart:async';
 
@@ -181,10 +180,10 @@ class _ChapterDownloadsScreenState extends State<ChapterDownloadsScreen> {
           onExtra: failed > 0 ? () => _clearFailed(l10n) : null,
           // Windows: re-queue every failed chapter at once (dl-10). Partial
           // pages are kept, so only what is missing is fetched again.
-          retry: _desktop && failed > 0
+          retry: failed > 0
               ? l10n.retryFailedCount(failed)
               : null,
-          onRetry: _desktop && failed > 0 ? _retryFailed : null,
+          onRetry: failed > 0 ? _retryFailed : null,
         ),
         for (final c in active)
           () => _ChapterProgressTile(
@@ -364,9 +363,6 @@ class _ChapterDownloadsScreenState extends State<ChapterDownloadsScreen> {
     }
   }
 
-  /// Windows desktop UI only: phone keeps its original chapter rows.
-  static bool get _desktop => defaultTargetPlatform == TargetPlatform.windows;
-
   /// Re-queues the failed chapters this view shows (dl-10). A title-scoped
   /// view only touches its own title, like Clear failed.
   Future<void> _retryFailed() async {
@@ -516,8 +512,8 @@ class _ChapterProgressTile extends StatelessWidget {
             : sl<ChapterDownloadStore>().remove(chapter.id),
       ),
     );
-    // Failed rows on the Windows desktop UI also get a Retry button.
-    final retryable = !live && defaultTargetPlatform == TargetPlatform.windows;
+    // Failed rows get a Retry button.
+    final retryable = !live;
     return ListTile(
       dense: compact,
       minLeadingWidth: compact ? 28 : null,
@@ -882,33 +878,10 @@ class _SavedChapterTile extends StatelessWidget {
       minLeadingWidth: compact ? 28 : null,
       onTap: onTap,
       contentPadding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
-      // Windows keeps its scoped-header artwork tile; other platforms use the
-      // upstream chapter thumbnail.
-      leading: defaultTargetPlatform == TargetPlatform.windows
-          ? SizedBox(width: 72, height: 48, child: DownloadThumbnail(
-              thumbnail: chapter.thumbnail, cover: chapter.cover, headers: chapter.coverHeaders,
-              fallback: Center(child: Icon(chapterIcon(chapter.mode), color: AppColors.accent, size: 26))))
-          : (chapter.thumbnail?.trim().isNotEmpty ?? false)
-          ? ClipRRect(
-              borderRadius: BorderRadius.circular(5),
-              child: SizedBox(
-                width: compact ? 30 : 36,
-                height: compact ? 40 : 48,
-                child: CachedNetworkImage(
-                  imageUrl: chapter.thumbnail!,
-                  fit: BoxFit.cover,
-                  memCacheWidth: 110,
-                  placeholder: (c, u) => ColoredBox(color: AppColors.surface2),
-                  errorWidget: (c, u, e) =>
-                      ColoredBox(color: AppColors.surface2),
-                ),
-              ),
-            )
-          : Icon(
-              chapterIcon(chapter.mode),
-              color: AppColors.accent,
-              size: compact ? 21 : 26,
-            ),
+      // Scoped-header artwork tile (the Windows desktop row layout).
+      leading: SizedBox(width: 72, height: 48, child: DownloadThumbnail(
+          thumbnail: chapter.thumbnail, cover: chapter.cover, headers: chapter.coverHeaders,
+          fallback: Center(child: Icon(chapterIcon(chapter.mode), color: AppColors.accent, size: 26)))),
       title: Text(
         chapter.chapterTitle.trim().isEmpty
             ? l10n.chapter

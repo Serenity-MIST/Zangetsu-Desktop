@@ -1,8 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import '../../core/app_mode.dart';
-import '../../core/di/injector.dart';
 import '../../core/download/download_manager.dart';
 import '../../core/download/download_record.dart';
 import '../../core/download/download_size_estimate.dart';
@@ -10,7 +8,6 @@ import '../../core/models/episode.dart';
 import '../../core/models/video_source.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
-import '../../core/tv/tv_list_focusable.dart';
 import '../../l10n/l10n.dart';
 import '../detail/cubit/detail_cubit.dart' show seasonOf;
 
@@ -286,28 +283,6 @@ class _EpisodeDownloadSourceSheetState
       ));
     }
 
-    if (sl<AppMode>().isTv) {
-      return TvListFocusable(
-        autofocus: i == 0,
-        onTap: onTap,
-        semanticLabel: '$label, $sub',
-        // This ListTile is only built on this TV branch — exclude its own
-        // title/subtitle so TalkBack doesn't hear them twice.
-        child: ExcludeSemantics(
-          child: ListTile(
-            contentPadding: const EdgeInsetsDirectional.only(end: 8),
-            leading: Icon(Icons.download_rounded, color: AppColors.accent),
-            title: Text(
-              label,
-              style: AppText.body.copyWith(color: AppColors.textPrimary),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            subtitle: Text(sub, style: AppText.caption),
-          ),
-        ),
-      );
-    }
     return ListTile(
       contentPadding: const EdgeInsetsDirectional.only(end: 8),
       leading: Icon(Icons.download_rounded, color: AppColors.accent),

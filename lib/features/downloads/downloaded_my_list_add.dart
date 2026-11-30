@@ -1,8 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
-
 import '../../core/di/injector.dart';
 import '../../core/download/download_record.dart';
 import '../../core/models/media_item.dart';
@@ -139,8 +136,8 @@ MediaItem? downloadedShowToAutoAdd({
   return item;
 }
 
-/// Adds the show behind a downloaded episode to My List as Watching, on
-/// Windows, when the viewer is signed in, "Auto-add to My List" is on and
+/// Adds the show behind a downloaded episode to My List as Watching when
+/// the viewer is signed in, "Auto-add to My List" is on and
 /// incognito is off. Fire-and-forget so it never delays playback.
 ///
 /// Once listed, the later list moves (2 minutes in, the finale) find the show
@@ -149,7 +146,6 @@ void maybeAddDownloadedShowToMyList(
   DownloadRecord record, {
   MediaItem? listItem,
 }) {
-  if (defaultTargetPlatform != TargetPlatform.windows) return;
   if (!sl.isRegistered<AuthCubit>() ||
       !sl.isRegistered<PlaybackPrefs>() ||
       !sl.isRegistered<MyListStore>() ||

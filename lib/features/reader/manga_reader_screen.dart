@@ -631,8 +631,7 @@ class _MangaReaderScreenState extends State<MangaReaderScreen>
         ? mq.size.width / 2
         : math.min(mq.size.width, _kDesktopPagedMaxWidth);
     return readerDecodeWidth(
-      ((Platform.isWindows ? desktopWidth : mq.size.width) *
-              mq.devicePixelRatio)
+      (desktopWidth * mq.devicePixelRatio)
           .round(),
     );
   }
@@ -661,10 +660,7 @@ class _MangaReaderScreenState extends State<MangaReaderScreen>
     final mq = MediaQuery.of(context);
     // Same cap as the strip itself (per-series page width on Windows).
     final device =
-        ((Platform.isWindows
-                    ? math.min(mq.size.width, _desktopStripMaxWidth)
-                    : mq.size.width) *
-                mq.devicePixelRatio)
+        (math.min(mq.size.width, _desktopStripMaxWidth) * mq.devicePixelRatio)
             .round();
     return readerDecodeWidth(
       device,
@@ -1956,8 +1952,8 @@ class _MangaReaderScreenState extends State<MangaReaderScreen>
       flush: flush,
     );
     // Windows: keeps My List in step with reading (Plan to read -> Reading,
-    // the last chapter of a finished series -> Completed). No-op elsewhere.
-    if (defaultTargetPlatform == TargetPlatform.windows) {
+    // the last chapter of a finished series -> Completed).
+    if (_desktopReader) {
       unawaited(
         ListAutoStatus.instance.onReadProgress(
           widget.showUrl,

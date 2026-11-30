@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart';
-
 import '../../core/download/download_record.dart';
 import '../../core/download/subtitle_sidecars.dart';
 import '../../core/models/episode.dart';
@@ -137,12 +135,7 @@ VideoSource downloadedVideoSource(DownloadRecord record) {
     // to show). Files that hold no cue (empty or header-only) are left out,
     // so the viewer is never offered a track that shows nothing and the
     // player's subtitle backfill sees the episode as missing subtitles.
-    // Other platforms use the record's list as saved.
-    subtitles: offlineSubtitleTracks(
-      defaultTargetPlatform == TargetPlatform.windows
-          ? usableSubtitlesFor(record)
-          : record.subtitles,
-    ),
+    subtitles: offlineSubtitleTracks(usableSubtitlesFor(record)),
   );
 }
 

@@ -30,8 +30,6 @@ Future<bool> resumeFromDownload(
   required Future<List<Episode>> Function() onlineEpisodes,
   required Future<List<VideoSource>> Function(String episodeUrl) onlineSources,
 }) async {
-  // Windows only; phone and TV keep upstream's streaming resume.
-  if (defaultTargetPlatform != TargetPlatform.windows) return false;
   if (!sl.isRegistered<DownloadManager>()) return false;
   final manager = sl<DownloadManager>();
   final record = await manager.finishedForEpisode(
@@ -66,7 +64,7 @@ Future<bool> resumeFromDownload(
       record: record,
       filePresent: manager.filePresent,
       // Windows keeps Next inside the same season, like the Downloads page.
-      sameSeason: defaultTargetPlatform == TargetPlatform.windows,
+      sameSeason: true,
     );
     episodes = queue.episodes;
     startIndex = queue.startIndex;
