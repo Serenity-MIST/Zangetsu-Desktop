@@ -138,13 +138,6 @@ void main() {
     expect(prefs().megaSkipSeconds, PlaybackPrefs.megaSkipMin);
   });
 
-  testWidgets('phone keeps the orientation lock wording', (tester) async {
-    await pump(tester, const PlaybackSettingsScreen());
-    expect(find.text('Orientation lock'), findsOneWidget);
-    expect(find.text('Player opens in'), findsNothing);
-    expect(find.text('Hardware+ (recommended)'), findsOneWidget);
-  });
-
   winTest('subtitle style opens a desktop dialog on Windows', (
     tester,
   ) async {

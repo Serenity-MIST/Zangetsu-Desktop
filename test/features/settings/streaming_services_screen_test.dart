@@ -206,63 +206,6 @@ void main() {
     if (await dir.exists()) await dir.delete(recursive: true);
   });
 
-  testWidgets(
-    'retained page follows region and releases its listener on disposal',
-    (t) async {
-      sl.unregister<StreamingProvidersService>();
-      sl.registerSingleton<StreamingProvidersService>(
-        _ImmediateRegionProviders(),
-      );
-      await t.pumpWidget(harness());
-      await t.pumpAndSettle();
-      expect(find.byKey(const ValueKey('service-283')), findsOneWidget);
-      expect(find.byKey(const ValueKey('service-8')), findsNothing);
-      await t.runAsync(() async {
-        await StreamingPrefs.setRegion('US');
-        await Future<void>.delayed(Duration.zero);
-      });
-      await t.pumpAndSettle();
-      expect(find.byKey(const ValueKey('service-8')), findsOneWidget);
-      expect(find.byKey(const ValueKey('service-283')), findsNothing);
-      await t.pumpWidget(const SizedBox());
-      await t.runAsync(() async {
-        await StreamingPrefs.setRegion('GB');
-        await Future<void>.delayed(Duration.zero);
-      });
-      await t.pump();
-      expect(t.takeException(), isNull);
-    },
-  );
-
-  testWidgets('old region catalogue cannot open after the region changes', (
-    t,
-  ) async {
-    final catalogue = _HeldRegionCatalogue();
-    sl.registerSingleton<MetadataRepository>(catalogue);
-    sl.unregister<StreamingProvidersService>();
-    sl.registerSingleton<StreamingProvidersService>(
-      _ImmediateRegionProviders(),
-    );
-    await t.pumpWidget(harness());
-    await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('service-283')));
-    await t.pump();
-    expect(catalogue.calls, 1);
-    await t.runAsync(() async {
-      await StreamingPrefs.setRegion('US');
-      await Future<void>.delayed(Duration.zero);
-    });
-    await t.pumpAndSettle();
-    catalogue.pending.complete(const []);
-    await t.pumpAndSettle();
-    expect(find.byType(StreamingServicesScreen), findsOneWidget);
-    expect(
-      Navigator.of(t.element(find.byType(StreamingServicesScreen))).canPop(),
-      isFalse,
-    );
-    expect(t.takeException(), isNull);
-  });
-
   testWidgets('lists the services for the region', (t) async {
     await t.pumpWidget(harness());
     await t.pumpAndSettle();

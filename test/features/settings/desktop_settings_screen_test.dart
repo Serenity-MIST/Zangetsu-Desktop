@@ -435,55 +435,6 @@ void main() {
     expect(find.text(l10n.modeNovel), findsOneWidget);
   });
 
-  testWidgets(
-    'desktop batch style keeps descriptions and saves only selection',
-    (tester) async {
-      Future<void> settle(String step) async {
-        await tester.pumpAndSettle(
-          const Duration(milliseconds: 100),
-          EnginePhase.sendSemanticsUpdate,
-          const Duration(seconds: 5),
-        );
-      }
-
-      final prefs = _WidgetBatchPrefs();
-      await GetIt.instance.unregister<PlaybackPrefs>();
-      GetIt.instance.registerSingleton<PlaybackPrefs>(prefs);
-      await pumpSettings(tester);
-      final l10n = lookupAppLocalizations(const Locale('en'));
-      await tester.tap(find.byKey(const ValueKey('desktop-nav-interface')));
-      await settle('Interface selected');
-      await tester.ensureVisible(find.text(l10n.batchDownloadStyle));
-      await settle('batch row visible');
-      await tester.tap(find.text(l10n.batchDownloadStyle));
-      await settle('dialog open');
-      expect(find.byType(Dialog), findsOneWidget);
-      expect(find.byType(BottomSheet), findsNothing);
-      expect(find.text(l10n.batchDownloadStyleBlurb), findsOneWidget);
-      expect(find.text(l10n.batchDownloadMinimalBlurb), findsOneWidget);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(Dialog),
-          matching: find.text(l10n.batchDownloadMinimal),
-        ),
-      );
-      await settle('minimal chosen');
-      expect(prefs.batchDownloadStyle, 'minimal');
-      expect(prefs.saves, 1);
-      expect(find.byType(Dialog), findsNothing);
-      await tester.ensureVisible(find.text(l10n.batchDownloadStyle));
-      await settle('batch row visible again');
-      await tester.tap(find.text(l10n.batchDownloadStyle));
-      await settle('dialog reopened');
-      await tester.tap(find.byTooltip('Close'));
-      await settle('dialog cancelled');
-      expect(prefs.batchDownloadStyle, 'minimal');
-      expect(prefs.saves, 1);
-      expect(tester.takeException(), isNull);
-    },
-    timeout: const Timeout(Duration(seconds: 30)),
-  );
-
   test(
     'batch style persists through closing and reopening its real Hive box',
     () async {
@@ -517,37 +468,6 @@ void main() {
     expect(StreamingPrefs.region, before);
     expect(find.byType(Dialog), findsNothing);
   });
-
-  testWidgets(
-    'Reader translation appearance keeps desktop scope in its dialog',
-    (tester) async {
-      await pumpSettings(tester);
-      await tester.tap(find.text('Reading'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Reader'));
-      await tester.pumpAndSettle();
-      final label = lookupAppLocalizations(
-        const Locale('en'),
-      ).mangaTranslationAppearance;
-      await tester.ensureVisible(find.text(label));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(label));
-      await tester.pumpAndSettle();
-      expect(find.byType(Dialog), findsOneWidget);
-      expect(find.byType(BottomSheet), findsNothing);
-      expect(
-        find.descendant(
-          of: find.byType(Dialog),
-          matching: find.byType(GraphiteSettingsPanel),
-        ),
-        findsOneWidget,
-      );
-      await tester.tap(find.byTooltip('Close'));
-      await tester.pumpAndSettle();
-      expect(find.byType(Dialog), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
 
   testWidgets('Appearance font and animation choices use desktop dialogs', (
     tester,

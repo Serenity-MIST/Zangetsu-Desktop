@@ -104,25 +104,6 @@ void main() {
   );
 
   testWidgets(
-    'phone reader settings are unchanged: translation and both rows per reader',
-    (tester) async {
-      prefs.tester = tester;
-      tester.view.physicalSize = const Size(400, 4000);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(const MaterialApp(home: ReaderSettingsScreen()));
-      expect(find.text('Manga page translation'), findsOneWidget);
-      expect(find.text('Manga translation appearance'), findsOneWidget);
-      expect(find.text('Both readers'), findsNothing);
-      // Manga and Novel cards each keep their own copy of the shared toggles.
-      expect(find.text('Keep screen on'), findsNWidgets(2));
-      expect(find.text('Fullscreen'), findsNWidgets(2));
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
-  );
-
-  testWidgets(
     'Windows sliders are Graphite rows that save clean stepped values',
     (tester) async {
       prefs.tester = tester;

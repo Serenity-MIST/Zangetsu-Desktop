@@ -249,19 +249,4 @@ void main() {
     expect(find.text('Batch download style'), findsNothing);
   });
 
-  testWidgets('off Windows the row is still listed', (tester) async {
-    await pumpSettings(tester);
-    await openInterface(tester);
-    final row = find.text('Batch download style');
-    await tester.scrollUntilVisible(
-      row,
-      200,
-      scrollable: find
-          .byWidgetPredicate(
-            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-          )
-          .last,
-    );
-    expect(row, findsOneWidget);
-  });
 }

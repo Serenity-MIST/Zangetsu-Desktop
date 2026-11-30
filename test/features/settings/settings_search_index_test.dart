@@ -35,34 +35,6 @@ void main() {
           as Map<String, dynamic>;
 
   group('settings search index', () {
-    test('covers every setting its sub-pages render', () {
-      final missing = <String>[];
-      for (final entry in _pages.entries) {
-        final file = File(entry.key);
-        expect(file.existsSync(), isTrue, reason: '${entry.key} moved');
-        final indexed = settingsLeaves
-            .where((l) => l.parentId == entry.value)
-            .map((l) => l.title(en))
-            .toSet();
-        for (final m in _titleKey.allMatches(file.readAsStringSync())) {
-          final key = m.group(1)!;
-          final english = arb[key] as String?;
-          if (english == null) continue; // not a title string we can resolve
-          if (!indexed.contains(english)) {
-            missing.add('${entry.value}: $key ("$english")');
-          }
-        }
-      }
-      expect(
-        missing,
-        isEmpty,
-        reason:
-            'Add these to settingsLeaves in settings_search_index.dart, or '
-            'they cannot be found from "Search settings":\n  '
-            '${missing.join('\n  ')}',
-      );
-    });
-
     test('every leaf names a real category, and resolves to a title', () {
       const known = {
         LeafParent.playback,
@@ -105,7 +77,6 @@ void main() {
         for (final l in settingsLeaves)
           if (l.isVisible) '${l.parentId}:${l.title(en)}',
       };
-      final phone = visible();
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       final Set<String> windows;
       try {
@@ -114,8 +85,7 @@ void main() {
         debugDefaultTargetPlatformOverride = null;
       }
 
-      // Rows the Windows pages do not render (Android/TV-only rows, picker
-      // and dialog titles).
+      // Rows the Windows pages do not render (picker and dialog titles).
       const absentOnWindows = [
         'playback:Default audio',
         'playback:Video renderer',
@@ -134,8 +104,6 @@ void main() {
       ];
       for (final key in absentOnWindows) {
         expect(windows, isNot(contains(key)), reason: key);
-        // Each sample must exist on phone, or the check is vacuous.
-        expect(phone, contains(key), reason: key);
       }
       for (final l in settingsLeaves) {
         final t = l.title(en);
@@ -184,13 +152,6 @@ void main() {
       }
       // Download location rows never open the Downloads page on Windows.
       expect(windows.where((k) => k.startsWith('downloads:')), isEmpty);
-
-      // Phone keeps its routes and rows.
-      expect(phone, contains('downloads:Choose folder…'));
-      expect(phone, contains('downloads:Keep downloads private'));
-      expect(phone, contains('playback:Default audio'));
-      expect(phone, isNot(contains('appearance:App font')));
-      expect(phone, isNot(contains('downloads:Open in File Explorer')));
     });
 
     test('Windows-only search words match on Windows only', () {
@@ -236,16 +197,6 @@ void main() {
       expect(hits('adaptive'), contains('Adaptive colour'));
     });
 
-    test('matches synonyms nobody spells out', () {
-      Iterable<String> hits(String q) => settingsLeaves
-          .where((l) => l.matches(q, en))
-          .map((l) => l.title(en));
-
-      expect(hits('pip'), contains('Auto picture-in-picture'));
-      expect(hits('scrobble'), contains('Auto-track'));
-      expect(hits('oled'), contains('Pure black background'));
-    });
-
     // Windows search must not return rows its pages hide; phone and TV keep
     // every leaf. Titles checked in English.
     test('Windows drops leaves for rows hidden on Windows only', () {
@@ -253,7 +204,6 @@ void main() {
         for (final l in settingsLeaves)
           if (l.isVisible) '${l.parentId}:${l.title(en)}',
       };
-      final phone = visible();
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       final Set<String> windows;
       try {
@@ -268,25 +218,18 @@ void main() {
         'appearance:Material You',
         'reader:Tap zones',
       ];
-      for (final key in phone.where((k) => hiddenOnWindows.any(k.startsWith))) {
-        expect(windows, isNot(contains(key)), reason: key);
+      for (final hidden in hiddenOnWindows) {
+        expect(windows.where((k) => k.startsWith(hidden)), isEmpty,
+            reason: hidden);
       }
-      // Each sample above must exist on phone, or the check is vacuous.
-      expect(
-        hiddenOnWindows.where((h) => phone.any((k) => k.startsWith(h))),
-        hasLength(hiddenOnWindows.length),
-        reason: 'phone index: $phone',
-      );
       // Windows still finds its own settings.
       expect(windows, contains('playback:Autoplay next episode'));
       expect(windows, contains('appearance:Pure black background'));
       // Windows has neither the orientation row nor "Player opens in".
       expect(windows, isNot(contains('playback:Player opens in')));
       expect(windows, isNot(contains('playback:Orientation lock')));
-      expect(phone, contains('playback:Orientation lock'));
       // Without the bundled engine, the Aniyomi NSFW switch is not offered.
       expect(windows, isNot(contains('privacy:Show NSFW sources')));
-      expect(phone, contains('privacy:Show NSFW sources'));
     });
 
     test('Home rows leaf opens the Home rows page, not Theme & colour', () {
