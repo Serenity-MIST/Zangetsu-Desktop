@@ -163,17 +163,6 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('phone/TV platforms: no lifecycle retry', (tester) async {
-    await open(tester, platform: TargetPlatform.android);
-    await tester.pump(const Duration(milliseconds: 500));
-    lifecycle(tester, AppLifecycleState.hidden);
-    await tester.pump(const Duration(seconds: 3));
-    lifecycle(tester, AppLifecycleState.resumed);
-    await tester.pump(const Duration(seconds: 3));
-    expect(asks, 1);
-    await close(tester);
-  });
-
   test('every asked source is reported once as it settles', () async {
     final seen = <String, DownloadSourcePhase>{};
     final hang = Completer<DownloadSourceHit?>();

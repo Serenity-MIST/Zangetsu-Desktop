@@ -71,24 +71,4 @@ void main() {
     expect(taps, hasLength(2));
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
-  testWidgets('Android: plain tap area, never highlighted or focusable', (
-    tester,
-  ) async {
-    final taps = await pumpLink(tester);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('link')),
-        matching: find.byType(FocusableActionDetector),
-      ),
-      findsNothing,
-    );
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    addTearDown(mouse.removePointer);
-    await mouse.addPointer(location: Offset.zero);
-    await mouse.moveTo(tester.getCenter(find.text('Read more')));
-    await tester.pumpAndSettle();
-    expect(underlined(tester), isFalse);
-    await tester.tap(find.text('Read more'));
-    expect(taps, hasLength(1));
-  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

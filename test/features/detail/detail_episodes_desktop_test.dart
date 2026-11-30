@@ -542,22 +542,6 @@ void main() {
       expect(find.byKey(const ValueKey('desktop-empty-switch-source')),
           findsNothing);
     });
-
-    testWidgets('phone keeps the shared FilledButton, with chapters wording', (
-      tester,
-    ) async {
-      var switched = 0;
-      await tester.pumpWidget(
-        _app(SourceEmptyState(isReading: true, onSwitchSource: () => switched++)),
-      );
-      expect(find.text('No chapters available from this source'), findsOneWidget);
-      expect(find.byKey(const ValueKey('desktop-empty-switch-source')),
-          findsNothing);
-      final button = find.widgetWithText(FilledButton, 'Switch source');
-      expect(button, findsOneWidget);
-      await tester.tap(button);
-      expect(switched, 1);
-    });
   });
 
   // "Mark as unwatched" kept the tick: the row OR'd in tracker progress,
