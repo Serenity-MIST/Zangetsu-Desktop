@@ -4,7 +4,6 @@ import 'desktop_offline_episodes.dart';
 import 'desktop_batch_download_dialog.dart';
 import 'desktop_single_download_dialog.dart';
 import 'download_source_lookup.dart';
-import '../downloads/download_size_preview.dart';
 import '../../core/download/download_server_preference.dart';
 import 'dart:async';
 
@@ -13,7 +12,6 @@ import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cue/cue.dart';
-import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -43,7 +41,6 @@ import '../../core/ui/app_toast.dart';
 import '../../core/download/download_size_estimate.dart';
 import '../../core/download/download_prefs.dart';
 import '../../core/download/windows_download_storage.dart';
-import '../../core/storage/storage_info.dart';
 import 'open_related.dart';
 import '../../core/ui/episode_unavailable_dialog.dart';
 import '../../core/zmode/playback_resolver.dart';
