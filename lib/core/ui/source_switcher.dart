@@ -1147,6 +1147,7 @@ class _SourcePickerSheetState extends State<_SourcePickerSheet> {
     // True inside the Windows side panel (show-2).
     final desktop = DesktopSheetScope.of(context);
 
+    return SafeArea(
       child: SizedBox(
         height: widget.height,
         child: DefaultTabController(
