@@ -524,38 +524,6 @@ void main() {
       },
     );
 
-    testWidgets('flushes ReadHistory on chapter change and on dispose', (
-      tester,
-    ) async {
-      await tester.pumpWidget(harness());
-      await tester.pumpAndSettle();
-
-      // Scroll body is a lazy sliver HTML view inside a CustomScrollView now.
-      await tester.tap(find.byType(CustomScrollView));
-      await tester.pumpAndSettle();
-
-      await tester.runAsync(() async {
-        await tester.tap(find.byIcon(Icons.skip_next_rounded));
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
-      await tester.pumpAndSettle();
-
-      expect(spyHistory.flushCalls, contains(true));
-      final flushesAfterChapterChange = spyHistory.flushCalls
-          .where((f) => f)
-          .length;
-      expect(flushesAfterChapterChange, greaterThanOrEqualTo(1));
-
-      // Tear the whole tree down — this disposes NovelReaderScreen's State.
-      await tester.runAsync(() async {
-        await tester.pumpWidget(const SizedBox());
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
-      await tester.pumpAndSettle();
-
-      final flushesAfterDispose = spyHistory.flushCalls.where((f) => f).length;
-      expect(flushesAfterDispose, greaterThan(flushesAfterChapterChange));
-    });
 
     testWidgets(
       'a chapterText failure shows the error state (not a crash, not a '

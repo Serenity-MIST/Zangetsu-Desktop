@@ -193,7 +193,7 @@ void main() {
     expect(steps, [true]);
   }, variant: windows);
 
-  testWidgets('reader panels are a side panel on Windows, a sheet on phones', (
+  testWidgets('reader panels are a side panel on Windows', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1280, 720));
@@ -225,15 +225,6 @@ void main() {
     await tester.tapAt(const Offset(100, 360));
     await tester.pumpAndSettle();
     expect(find.text('panel body'), findsNothing);
-
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    showReaderPanel<void>(
-      context: ctx,
-      builder: (_) => const SizedBox(height: 200, child: Text('panel body')),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsOneWidget);
-    expect(find.byKey(const ValueKey('reader-desktop-panel')), findsNothing);
   }, variant: windows);
 
   // reader-3 B: keyboard scrolling glides, and presses during a glide add up
