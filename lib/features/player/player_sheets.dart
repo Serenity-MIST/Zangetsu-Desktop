@@ -38,11 +38,7 @@ class _AudioSubsSheet extends StatefulWidget {
     required this.onLoadFile,
     required this.onSearchOnline,
     required this.onTranslate,
-    this.castMode = false,
     this.focus,
-    this.onAfterChange,
-    this.onSoftSubPicked,
-    this.onSubtitlesOff,
   });
   final PlayerCubit controller;
   final VoidCallback onInteract;
@@ -50,15 +46,9 @@ class _AudioSubsSheet extends StatefulWidget {
   final VoidCallback onSearchOnline;
   final VoidCallback onTranslate;
 
-  /// Chromecast can't switch muxed in-stream tracks or apply local files.
-  final bool castMode;
-
   /// Portrait entry point: show only the chosen column full-width instead of
   /// the side-by-side pair. Null (every existing caller) keeps both columns.
   final AudioSubsFocus? focus;
-  final VoidCallback? onAfterChange;
-  final ValueChanged<Subtitle>? onSoftSubPicked;
-  final VoidCallback? onSubtitlesOff;
 
   @override
   State<_AudioSubsSheet> createState() => _AudioSubsSheetState();
@@ -164,7 +154,7 @@ class _AudioSubsSheetState extends State<_AudioSubsSheet> {
                     ],
                   ),
                 ),
-                if (!widget.castMode) ...[
+                ...[
                   const Divider(color: AppColors.hairline, height: 18),
                   _DelayAdjuster(
                     label: context.l10n.subtitleDelay,
@@ -188,16 +178,16 @@ class _AudioSubsSheetState extends State<_AudioSubsSheet> {
                   // Hidden where the player cannot normalize audio (Windows
                   // libmpv has no dynaudnorm filter).
                   if (PlayerCubit.audioNormalizationSupported)
-                  _SheetRow(
-                    label: context.l10n.audioNormalization,
-                    subtitle: context.l10n.audioNormalizationSubtitle,
-                    active: sl<PlaybackPrefs>().audioNormalize,
-                    onTap: () async {
-                      await c.toggleAudioNormalize();
-                      if (mounted) setState(() {});
-                      widget.onInteract();
-                    },
-                  ),
+                    _SheetRow(
+                      label: context.l10n.audioNormalization,
+                      subtitle: context.l10n.audioNormalizationSubtitle,
+                      active: sl<PlaybackPrefs>().audioNormalize,
+                      onTap: () async {
+                        await c.toggleAudioNormalize();
+                        if (mounted) setState(() {});
+                        widget.onInteract();
+                      },
+                    ),
                   _SheetRow(
                     label: context.l10n.subtitleStyle,
                     icon: Icons.text_fields_rounded,
@@ -262,30 +252,28 @@ class _AudioSubsSheetState extends State<_AudioSubsSheet> {
                       if (!mounted) return;
                       setState(() => _category = cat);
                       widget.onInteract();
-                      widget.onAfterChange?.call();
                     },
                   ),
-              if (!widget.castMode)
-                for (final (i, t) in tracks.indexed)
-                  _SheetRow(
-                    label: _trackLabel(
-                      t.title,
-                      t.language,
-                      '${context.l10n.audio} ${i + 1}',
-                      titleSaysSomething: _titlesSaySomething(
-                        tracks.map((t) => t.title),
-                      ),
-                    ),
-                    subtitle: c.audioDetail(t),
-                    active: audioId == t.id,
-                    loading: _pendingAudio == t.id,
-                    onTap: () => _selectTrack(
-                      id: t.id,
-                      audio: true,
-                      apply: () => c.setAudioTrack(t),
+              for (final (i, t) in tracks.indexed)
+                _SheetRow(
+                  label: _trackLabel(
+                    t.title,
+                    t.language,
+                    '${context.l10n.audio} ${i + 1}',
+                    titleSaysSomething: _titlesSaySomething(
+                      tracks.map((t) => t.title),
                     ),
                   ),
-              if (cats.length <= 1 && (widget.castMode || tracks.length <= 1))
+                  subtitle: c.audioDetail(t),
+                  active: audioId == t.id,
+                  loading: _pendingAudio == t.id,
+                  onTap: () => _selectTrack(
+                    id: t.id,
+                    audio: true,
+                    apply: () => c.setAudioTrack(t),
+                  ),
+                ),
+              if (cats.length <= 1 && tracks.length <= 1)
                 _SheetRow(
                   label: context.l10n.defaultLabel,
                   active: true,
@@ -348,9 +336,7 @@ class _AudioSubsSheetState extends State<_AudioSubsSheet> {
                   id: 'no',
                   audio: false,
                   apply: () async {
-                    widget.onSubtitlesOff?.call();
                     await c.subtitlesOff();
-                    widget.onAfterChange?.call();
                   },
                 ),
               ),
@@ -380,28 +366,27 @@ class _AudioSubsSheetState extends State<_AudioSubsSheet> {
                     onTap: () => unawaited(c.loadAddonSubtitles(retry: true)),
                   ),
               ],
-              if (!widget.castMode)
-                for (final t in embedded)
-                  _SheetRow(
-                    label: _trackLabel(
-                      t.title,
-                      t.language,
-                      t.id,
-                      titleSaysSomething: _titlesSaySomething(
-                        embedded.map((t) => t.title),
-                      ),
-                    ),
-                    subtitle: c.sourceId == stremioSourceId
-                        ? context.l10n.builtIn
-                        : null,
-                    active: subId == t.id,
-                    loading: _pendingSubtitle == t.id,
-                    onTap: () => _selectTrack(
-                      id: t.id,
-                      audio: false,
-                      apply: () => c.setSubtitle(t),
+              for (final t in embedded)
+                _SheetRow(
+                  label: _trackLabel(
+                    t.title,
+                    t.language,
+                    t.id,
+                    titleSaysSomething: _titlesSaySomething(
+                      embedded.map((t) => t.title),
                     ),
                   ),
+                  subtitle: c.sourceId == stremioSourceId
+                      ? context.l10n.builtIn
+                      : null,
+                  active: subId == t.id,
+                  loading: _pendingSubtitle == t.id,
+                  onTap: () => _selectTrack(
+                    id: t.id,
+                    audio: false,
+                    apply: () => c.setSubtitle(t),
+                  ),
+                ),
               for (final s in soft)
                 _SheetRow(
                   label: s.label ?? s.lang,
@@ -412,13 +397,11 @@ class _AudioSubsSheetState extends State<_AudioSubsSheet> {
                     id: s.url,
                     audio: false,
                     apply: () async {
-                      widget.onSoftSubPicked?.call(s);
                       await c.setSoftSub(s);
-                      widget.onAfterChange?.call();
                     },
                   ),
                 ),
-              if (!widget.castMode) ...[
+              ...[
                 _SheetRow(
                   label: context.l10n.searchSubtitlesOnline,
                   icon: Icons.search_rounded,
