@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -59,80 +58,6 @@ Future<bool> _openWindowsUpdatesPage() async {
   } catch (_) {
     return false;
   }
-}
-
-/// Confirmation shown when the user flips the "Beta updates" switch on, so it's
-/// never a silent opt-in. Returns true if they chose to join.
-Future<bool> confirmJoinBeta(BuildContext context) async {
-  final joined = await showDialog<bool>(
-    context: context,
-    useRootNavigator: true,
-    builder: (ctx) => Dialog(
-        backgroundColor: AppColors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.science_outlined,
-                    color: AppColors.accent,
-                    size: 26,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(ctx.l10n.joinBetaUpdates, style: AppText.title),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                ctx.l10n.joinBetaUpdatesBody,
-                style: AppText.body.copyWith(
-                  color: AppColors.textSecondary,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: Wrap(
-                  spacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.of(ctx).pop(false),
-                      child: Text(
-                        ctx.l10n.notNow,
-                        style: AppText.button.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.accent,
-                      ),
-                      onPressed: () => Navigator.of(ctx).pop(true),
-                      child: Text(
-                        ctx.l10n.joinBeta,
-                        style: AppText.button.copyWith(color: Colors.white),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-  );
-  return joined ?? false;
 }
 
 class _UpdateDialog extends StatefulWidget {
