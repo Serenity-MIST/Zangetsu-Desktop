@@ -52,22 +52,15 @@ banner/
 poster/
 secrets.json
 
-# Supabase local env (service_role key is secret — never commit)
+# Local env files (secrets — never commit)
 .env
 .env.*
 *.local
-supabase/.env
-
-# Supabase CLI deploy scratch
-supabase/.temp/
 
 # FVM Version Cache
 .fvm/
 # Widget Preview related
 .widget_preview/
-
-# Wrangler local scratch (dev cache, telemetry state) — never commit
-**/.wrangler/
 
 # Local desktop integration backups, verification logs, and release packages.
 /merge-work/
