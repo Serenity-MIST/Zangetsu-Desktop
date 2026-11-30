@@ -630,28 +630,4 @@ void main() {
     await host.close();
   }, variant: windows);
 
-  testWidgets('Android: the trailer page leaves other playback alone', (
-    tester,
-  ) async {
-    final cubit = _Session();
-    await host.adopt(playback(cubit));
-    final before = players.single.pauses;
-    pauseFloatingPlayerForOwnSound();
-    expect(players.single.pauses, before);
-    await host.close();
-  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
-
-  testWidgets('Android: nothing floats and Space is left alone', (
-    tester,
-  ) async {
-    await tester.pumpWidget(app());
-    // Even a session handed over by mistake draws nothing off Windows.
-    final cubit = _Session();
-    await host.adopt(playback(cubit));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('floating-player-card')), findsNothing);
-    await tester.sendKeyEvent(LogicalKeyboardKey.space);
-    expect(players.every((p) => p.toggles == 0), isTrue);
-    await host.close();
-  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

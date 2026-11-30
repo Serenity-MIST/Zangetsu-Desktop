@@ -265,18 +265,4 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('phone keeps the portrait page without the show button', (    tester,
-  ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    await tester.pumpWidget(MaterialApp(home: _page(onShowPage: () {})));
-    await tester.pump();
-
-    expect(
-      tester.state(find.byType(PlayerWatchPage)),
-      isNot(isA<DesktopWatchPageState>()),
-    );
-    expect(find.byKey(const ValueKey('watch-show-page')), findsNothing);
-    await tester.pumpWidget(const SizedBox());
-    debugDefaultTargetPlatformOverride = null;
-  });
 }

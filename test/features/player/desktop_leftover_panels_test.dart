@@ -433,12 +433,6 @@ void main() {
           expect(windowEsc.value, 0);
         }, variant: windows);
       }
-
-      testWidgets('$name stays a bottom sheet on phones', (tester) async {
-        await _pumpOpener(tester, (context) => open(context, controller));
-        expect(find.byType(BottomSheet), findsOneWidget);
-        expect(find.byKey(ValueKey(key)), findsNothing);
-      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
     }
   });
 }

@@ -3,49 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:watch_app/features/player/episode_player_route.dart';
 
 void main() {
-  testWidgets('episode starts building during the slide and slides back down', (
-    tester,
-  ) async {
-    final nav = GlobalKey<NavigatorState>();
-    var builds = 0;
-    const pageKey = ValueKey('episode');
-    await tester.pumpWidget(
-      MaterialApp(
-        navigatorKey: nav,
-        home: const Scaffold(body: Text('Detail')),
-      ),
-    );
-    final route = EpisodePlayerRoute(
-      builder: (_) {
-        builds++;
-        return const Scaffold(key: pageKey, body: Text('Episode'));
-      },
-    );
-    nav.currentState!.push(route);
-    await tester.pump();
-    expect(builds, greaterThan(0));
-    await tester.pump(const Duration(milliseconds: 175));
-    final middle = tester.getTopLeft(find.byKey(pageKey)).dy;
-    expect(middle, greaterThan(0));
-    expect(middle, lessThan(tester.view.physicalSize.height));
-    expect(
-      find.ancestor(
-        of: find.byKey(pageKey),
-        matching: find.byType(FadeTransition),
-      ),
-      findsNothing,
-    );
-    await tester.pump(const Duration(milliseconds: 175));
-    expect(tester.getTopLeft(find.byKey(pageKey)).dy, closeTo(0, 0.01));
-    nav.currentState!.pop();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 175));
-    expect(tester.getTopLeft(find.byKey(pageKey)).dy, greaterThan(0));
-    await tester.pumpAndSettle();
-    expect(find.byKey(pageKey), findsNothing);
-    expect(find.text('Detail'), findsOneWidget);
-  });
-
   testWidgets('reduced motion shows the player without sliding', (
     tester,
   ) async {

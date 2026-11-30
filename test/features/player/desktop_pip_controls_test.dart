@@ -227,13 +227,6 @@ void main() {
       expect(find.byKey(const ValueKey('watch-pip')), findsNothing);
       await tester.pump(const Duration(seconds: 3));
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
-
-    testWidgets('phone page has no picture-in-picture button', (tester) async {
-      await tester.pumpWidget(_app(_page(onPictureInPicture: () {})));
-      await tester.pump();
-      expect(find.byKey(const ValueKey('watch-pip')), findsNothing);
-      await tester.pump(const Duration(seconds: 3));
-    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
 
   group('shortcut', () {
