@@ -590,11 +590,7 @@ class _TaskFileBytes implements TorrentByteSource {
   }
 }
 
-/// The torrent engine for this platform: [DesktopTorrentService] on the
-/// Windows app, the native-channel [TorrentService] everywhere else.
-TorrentService createPlatformTorrentService() {
-  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
-    return DesktopTorrentService();
-  }
-  return TorrentService();
-}
+/// The torrent engine for this app: always [DesktopTorrentService], since
+/// this build only runs on Windows (the Android native-channel fallback
+/// was removed).
+TorrentService createPlatformTorrentService() => DesktopTorrentService();

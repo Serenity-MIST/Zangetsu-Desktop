@@ -1,5 +1,4 @@
 import '../models/video_source.dart';
-import 'package:flutter/foundation.dart';
 import '../torrent/torrent_util.dart';
 
 /// Parses a quality label like `'1080p'` into a comparable int (height in px).
@@ -71,10 +70,11 @@ VideoSource? pickDefault(
   bool? torrentsSupported,
 }) {
   if (sources.isEmpty) return null;
-  // A magnet cannot play through media_kit without the Android torrent host.
-  // Prefer working direct mirrors on desktop while leaving explicit torrent
-  // choices visible so the player can explain the unsupported backend.
-  final supportsTorrents = torrentsSupported ?? defaultTargetPlatform == TargetPlatform.android;
+  // A magnet cannot play through media_kit, so by default prefer working
+  // direct mirrors while leaving explicit torrent choices visible so the
+  // player can explain the unsupported backend. (Windows-only build: the old
+  // platform check always evaluated to false here.)
+  final supportsTorrents = torrentsSupported ?? false;
   final direct = supportsTorrents ? sources : sources.where((source) => !isTorrentUrl(source.url)).toList();
   final candidates = direct.isNotEmpty ? direct : sources;
   final preferred = sortByQuality(sourcesForKind(candidates, prefer));

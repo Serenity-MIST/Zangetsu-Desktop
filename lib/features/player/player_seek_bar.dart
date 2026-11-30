@@ -59,29 +59,9 @@ class _SeekRowState extends State<PlayerSeekBar> {
   bool get _hoverTimeEnabled => defaultTargetPlatform == TargetPlatform.windows;
 
   SeekPreview? _preview;
-  String? _prewarmedUri;
 
-  bool get _supportsOnlinePreview {
-    if (!Platform.isAndroid || sl<AppMode>().isTv) return false;
-    final scheme = Uri.tryParse(widget.controller.previewUri ?? '')?.scheme;
-    return scheme == 'https' || scheme == 'http';
-  }
-
-  void _maybePrewarm() {
-    if (widget.duration <= Duration.zero || _dragMs != null) return;
-    final c = widget.controller;
-    final uri = c.previewUri;
-    if (uri == null || uri == _prewarmedUri || c.isLocalMedia) return;
-    if (!_supportsOnlinePreview) return;
-    _prewarmedUri = uri;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (_dragMs == null) {
-        _ensurePreview();
-        _warmPreview(c.player.state.position);
-      }
-    });
-  }
+  // The online (http/https) frame preview and its prewarm were Android phone
+  // only, so the Windows build never prewarms; only local media can preview.
 
   void _warmPreview(Duration position) {
     _preview?.warm(
@@ -97,7 +77,7 @@ class _SeekRowState extends State<PlayerSeekBar> {
     if (defaultTargetPlatform == TargetPlatform.windows) return false;
     final c = widget.controller;
     if (c.previewUri == null) return false;
-    return c.isLocalMedia || _supportsOnlinePreview;
+    return c.isLocalMedia;
   }
 
   void _ensurePreview() {
@@ -138,7 +118,6 @@ class _SeekRowState extends State<PlayerSeekBar> {
 
   @override
   Widget build(BuildContext context) {
-    _maybePrewarm();
     final totalMs = widget.duration.inMilliseconds;
     final max = totalMs > 0 ? totalMs.toDouble() : 1.0;
     // Playback time runs left to right even when the app language is RTL.

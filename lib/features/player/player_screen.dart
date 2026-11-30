@@ -21,7 +21,6 @@ import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:floating/floating.dart';
 import 'package:flutter_volume_controller/flutter_volume_controller.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -40,7 +39,6 @@ import '../../core/zmode/zmode_ids.dart';
 import '../../core/tracker/tracker_hub.dart';
 import '../../core/playback/external_player.dart';
 import '../../core/logging/app_logger.dart';
-import 'phone_playback_launch.dart';
 import 'desktop_buffering_gate.dart';
 import 'desktop_floating_player.dart';
 import 'desktop_pip_controls.dart';
@@ -94,8 +92,6 @@ import '../detail/detail_screen.dart' show DetailScreen;
 import '../../core/models/media_item.dart';
 import '../../core/models/provider_info.dart' show ProviderType;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
-import '../../core/cast/cast_controller.dart';
-import '../../core/cast/cast_proxy.dart';
 import '../watch_together/watch_together_controller.dart';
 import '../watch_together/ui/room_panel.dart';
 import '../../core/app_mode.dart';
@@ -109,7 +105,6 @@ import 'player_watch_page.dart';
 import 'watch_page_motion.dart';
 import 'watch_page_info.dart';
 import 'player_controls_config.dart';
-import 'player_tv_controls.dart';
 import 'parental_guide_card.dart';
 import 'seek_preview.dart';
 import 'color_profiles.dart';
@@ -117,7 +112,6 @@ import 'shader_presets.dart';
 import 'drm_player_screen.dart';
 import '../../l10n/l10n.dart';
 
-part 'player_cast_panel.dart';
 part 'player_overlays.dart';
 part 'player_controls_overlay.dart';
 part 'player_seek_bar.dart';
@@ -397,9 +391,6 @@ class PlayerScreen extends StatefulWidget {
     this.joinRoomCode,
     this.playerOverride,
     this.initialSource,
-    this.engineFallback,
-    this.onEngineChange,
-    this.engineRecovery = false,
     bool? isMovie,
     this.adopt,
   }) : _isMovie = isMovie;
@@ -443,9 +434,6 @@ class PlayerScreen extends StatefulWidget {
     availableCategories: availableCategories,
     playerOverride: playerOverride,
     initialSource: initialSource,
-    engineFallback: engineFallback,
-    onEngineChange: onEngineChange,
-    engineRecovery: engineRecovery,
     isMovie: _isMovie,
     adopt: playback,
   );
@@ -454,10 +442,6 @@ class PlayerScreen extends StatefulWidget {
   /// of the adaptive default. One-shot: the cubit clears it after the first
   /// episode so nothing later is affected.
   final VideoSource? initialSource;
-  final PlayerEngineFallback? engineFallback;
-  final void Function(PlaybackEngine, PhonePlaybackFailure, Future<void>)?
-  onEngineChange;
-  final bool engineRecovery;
 
   /// Uses movie wording without changing the playable entries.
   final bool? _isMovie;
@@ -558,155 +542,17 @@ class PlayerScreen extends StatefulWidget {
   /// the session is wired. Used by the Join-from-anywhere flow in the sheet.
   final String? joinRoomCode;
 
+  /// Always the in-app mpv player. The Android native-engine host (which let
+  /// a failing source swap between mpv and the native player) never runs on
+  /// Windows, so it is gone.
   @override
-  // Recovery keeps a stable host while replacing only the player session.
-  // ignore: no_logic_in_create_state
-  State<PlayerScreen> createState() {
-    final preferred = stremioPlayerPackage(
-      sourceId,
-      initialSource,
-      // P4: effective value = '' on Windows, so a phone backup's player id
-      // never redirects the Windows player; the phone reads the stored value.
-      playerOverride ?? sl<PlaybackPrefs>().effectiveExternalPlayerPackage,
-    );
-    // Not gated on autoPlayerFallback: a torrent must yield native→mpv even
-    // with the toggle off (see tryOtherPlayer), and only this host actually
-    // performs the swap via onEngineChange. Without it that handoff silently
-    // no-ops — the native player closes and nothing replaces it.
-    if (engineFallback == null &&
-        Platform.isAndroid &&
-        !sl<AppMode>().isTv &&
-        (preferred.isEmpty || preferred == PlaybackPrefs.androidPlayerId)) {
-      return _PlayerEngineHostState();
-    }
-    return _PlayerScreenState();
-  }
-}
-
-// Keep the route alive so returning to Detail still refreshes watched progress.
-class _PlayerEngineHostState extends State<PlayerScreen> {
-  final _fallback = PlayerEngineFallback();
-  PhonePlaybackFailure? _failure;
-  PlaybackEngine? _engine;
-  int _generation = 0;
-  bool _changing = false;
-
-  @override
-  Widget build(BuildContext context) {
-    // Opaque, not blank: the native Activity already finished by the time
-    // this shows, so an empty widget lets Detail flash through underneath
-    // for a frame. A full-bleed loader reads as "switching player", not
-    // "closed".
-    if (_changing) {
-      return ColoredBox(
-        color: Colors.black,
-        child: Center(
-          child: SizedBox(
-            width: 36,
-            height: 36,
-            child: CircularProgressIndicator(
-              color: AppColors.accent,
-              strokeWidth: 2.5,
-            ),
-          ),
-        ),
-      );
-    }
-    final failure = _failure;
-    return PlayerScreen(
-      key: ValueKey(_generation),
-      sourceId: widget.sourceId,
-      resume: widget.resume,
-      resolveSources: widget.resolveSources,
-      resolveDownloadedSources: widget.resolveDownloadedSources,
-      localOnly: widget.localOnly,
-      pollSources: widget.pollSources,
-      episodes: failure?.episodes ?? widget.episodes,
-      startIndex: failure?.index ?? widget.startIndex,
-      episodesResolver: failure == null ? widget.episodesResolver : null,
-      resumeEpisodeId: failure == null ? widget.resumeEpisodeId : null,
-      resumeEpisodeNumber: failure == null ? widget.resumeEpisodeNumber : null,
-      resumePosition: failure?.position ?? widget.resumePosition,
-      history: widget.history,
-      showTitle: widget.showTitle,
-      showDescription: widget.showDescription,
-      cover: widget.cover,
-      coverHeaders: widget.coverHeaders,
-      loadingLogo: widget.loadingLogo,
-      loadingBackdrop: widget.loadingBackdrop,
-      showUrl: widget.showUrl,
-      downloadShowId: widget.downloadShowId,
-      category: failure?.category ?? widget.category,
-      malId: widget.malId,
-      scrobbleTitle: widget.scrobbleTitle,
-      tmdbId: widget.tmdbId,
-      tmdbIsTv: widget.tmdbIsTv,
-      imdbId: widget.imdbId,
-      peek: widget.peek,
-      availableCategories: widget.availableCategories,
-      joinRoomCode: widget.joinRoomCode,
-      playerOverride: _engine == null
-          ? widget.playerOverride
-          : _engine == PlaybackEngine.mpv
-          ? ''
-          : PlaybackPrefs.androidPlayerId,
-      initialSource: failure == null
-          ? widget.initialSource
-          : _fallback
-                .blockedUrls(
-                  failure.episodes[failure.index].url,
-                  failure.category,
-                )
-                .contains(failure.source.url)
-          ? null
-          : failure.source,
-      engineFallback: _fallback,
-      engineRecovery: failure != null,
-      onEngineChange: (engine, request, teardown) async {
-        if (!mounted || _changing) return;
-        setState(() => _changing = true);
-        // Wait only for this session, not another paused player underneath it.
-        await teardown;
-        if (!mounted) return;
-        setState(() {
-          _engine = engine;
-          _failure = request;
-          _generation++;
-          _changing = false;
-        });
-      },
-      isMovie: widget.isMovie,
-    );
-  }
+  State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
 class _PlayerScreenState extends State<PlayerScreen> {
-  /// Which player this screen should hand off to: the episode list's one-off
-  /// pick when there is one, otherwise the standing Settings default.
-  ///
-  /// Resolved in a single place because three separate branches consult it —
-  /// the initState hand-off, the header-gated proxy path, and the launch call.
-  /// Reading prefs directly in each is how an override gets honoured by two of
-  /// them and silently dropped by the third.
-  String get _chosenPlayer => stremioPlayerPackage(
-    widget.sourceId,
-    widget.initialSource,
-    // P4: Windows ignores a stored phone player (see the getter's notes).
-    widget.playerOverride ?? sl<PlaybackPrefs>().effectiveExternalPlayerPackage,
-  );
-
-  late final PlayerEngineFallback _engineFallback =
-      widget.engineFallback ?? PlayerEngineFallback();
-  bool _switchingEngine = false;
-  Completer<void>? _engineTeardown;
-  PhonePlaybackFailure? _nativeEngineFailure;
-
-  bool get _canTryOtherPlayer =>
-      widget.onEngineChange != null &&
-      Platform.isAndroid &&
-      !sl<AppMode>().isTv &&
-      sl<PlaybackPrefs>().autoPlayerFallback &&
-      (_chosenPlayer.isEmpty || _chosenPlayer == PlaybackPrefs.androidPlayerId);
+  // The Windows build always plays in this in-app mpv player: the Android
+  // native/external hand-offs (and the engine swap between them) are gone,
+  // because the episode list only ever offers the built-in player here.
 
   late final PlayerCubit _c;
   final WatchTogetherController _room = sl<WatchTogetherController>();
@@ -891,14 +737,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   bool _chatOpen = false; // in-room chat panel visible
 
-  // ── Chromecast ────────────────────────────────────────────────────────────
-  CastState _prevCastState = CastState.unavailable;
-  // Soft-sub the user picked for the receiver. Null = no captions on the TV.
-  Subtitle? _castSubtitle;
-
-  // TV bar visibility — only used when [AppMode.isTv] is true.
-  // Stored here so [PopScope] can gate it at the Scaffold level.
-  bool _tvBarVisible = true;
+  // No Chromecast, TV bar or picture-in-picture state here: the Windows build
+  // has no cast channel, is never in TV mode, and its "picture-in-picture" is
+  // the desktop mini window ([_toggleDesktopPip]), not Android's PiP.
 
   bool _ready = false; // the player session (cubit) is built
   PlayerRouteTeardownLease? _routeTeardownLease;
@@ -906,21 +747,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
   // device — show a clear message instead of silently bouncing to a portrait
   // home screen.
   String? _loadError;
-
-  // Android uses its activity window. iOS uses the mpv video texture.
-  // `floating` powers the manual button + the status poll; auto-PiP-on-leave is
-  // done natively (MainActivity) because the plugin's OnLeavePiP only works on
-  // Android 12+ and silently no-ops on older devices.
-  final Floating _floating = Floating();
-  static const MethodChannel _pipChannel = MethodChannel('zangetsu/pip');
-  static const _iosPipChannel = MethodChannel('zangetsu/ios_pip');
-  bool _pipSupported = false; // device supports PiP + we're on Android
-  bool _inPip = false; // currently rendering inside the PiP window
-  StreamSubscription<PiPStatus>? _pipSub;
-  StreamSubscription<bool>? _iosPipPlaying;
-  // Playing / video-size listeners that keep the PiP window's buttons and
-  // aspect ratio current. PiP-only — they don't feed anything else.
-  final List<StreamSubscription<dynamic>> _pipStateSubs = [];
 
   /// Set while the dead-end dialog is up, so a stream of error states can't
   /// stack a second copy of it.
@@ -980,7 +806,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
           );
         });
       }
-    } else if (Platform.isWindows) {
+    } else {
+      // Always Windows here: note the window's full-screen state on open.
       unawaited(
         DesktopWindow.isFullscreen()
             .then((v) => _windowFullscreenOnOpen = v)
@@ -1013,53 +840,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // Refresh the "enhancement shaders downloaded?" flag so the in-player picker
     // gates correctly (they're fetched on demand from Settings). Fire-and-forget.
     unawaited(ShaderPresets.refreshDownloaded());
-    // Routed through resolvePhonePlayerRoute (unit-tested): the external
-    // branch matches any non-empty id, so the native choice must never fall
-    // through into it — that pops straight back to Detail.
-    switch (resolvePhonePlayerRoute(
-      isAndroid: Platform.isAndroid,
-      chosenPlayer: _chosenPlayer,
-      initialSource: widget.initialSource,
-    )) {
-      case PhonePlayerRoute.exo:
-        _launchExoThenPop();
-        return;
-      case PhonePlayerRoute.external:
-        _launchExternalThenPop();
-        return;
-      case PhonePlayerRoute.inApp:
-        break;
-    }
+    // Windows always plays in-app (the Android ExoPlayer / external-app
+    // routes and the phone orientation sensor never apply here).
     if (dockedPlayer.value == null) {
       _initInApp();
     } else {
       unawaited(_initAfterClosingDock());
-    }
-    if (Platform.isAndroid && !sl<AppMode>().isTv && _followSensor) {
-      _orientationTurns = const EventChannel('zangetsu/player_orientation')
-          .receiveBroadcastStream()
-          .listen(
-            (turn) {
-              if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
-              _followSensor = true;
-              // The observer only reports a settled posture (dead zone between),
-              // so hold it until the next turn; opening all four sides lets the
-              // system flip on a small tilt. 2 = Configuration.ORIENTATION_LANDSCAPE.
-              SystemChrome.setPreferredOrientations(
-                turn == 2
-                    ? const [
-                        DeviceOrientation.landscapeLeft,
-                        DeviceOrientation.landscapeRight,
-                      ]
-                    : const [DeviceOrientation.portraitUp],
-              );
-            },
-            onError: (Object error) {
-              AppLogger.instance.log(
-                '[player] Orientation sensor unavailable: $error',
-              );
-            },
-          );
     }
   }
 
@@ -1074,8 +860,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// new episode resets it so the list always opens on what is playing.
   int? _watchSeason;
 
-  bool get _watchPageEnabled =>
-      !sl<AppMode>().isTv && (!Platform.isAndroid || _chosenPlayer.isEmpty);
+  /// Always on in the Windows build (it was off only on TV and for the Android
+  /// native player hand-off).
+  bool get _watchPageEnabled => true;
 
   /// Live frames for the watch-page ambient glow. Sampled slowly from the
   /// playing texture (a blurred backdrop needs no frame rate), only while
@@ -1237,7 +1024,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_watchPageEnabled || _docked) return;
+    if (!_watchPageEnabled) return;
     final current = MediaQuery.orientationOf(context);
     if (_lastOrientation == null) {
       _lastOrientation = current;
@@ -1418,7 +1205,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// Follow the device sensor instead of locking, when the saved default is
   /// 'system'. The ⟳ button still locks to one side for the session.
-  StreamSubscription<dynamic>? _orientationTurns;
   // Windows never follows the window shape: the layout only changes when the
   // viewer picks theatre mode or full screen.
   bool _followSensor =
@@ -1429,12 +1215,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// screen pins orientation in more than one place (open, and either side of
   /// the Settings trip), and hardcoding landscape at each of them is what would
   /// throw you back to landscape after a detour.
-  List<DeviceOrientation> get _orientationLock => sl<AppMode>().isTv
-      ? const [
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ]
-      : _followSensor
+  /// (The TV-only landscape lock is gone: the Windows build is never in TV
+  /// mode.)
+  List<DeviceOrientation> get _orientationLock => _followSensor
       ? DeviceOrientation.values
       : PlaybackPrefs.orientationLockFor(
           _portraitMode ? 'portrait' : 'landscape',
@@ -1464,7 +1247,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _orientationApplied = false;
 
   void _applyOrientation() {
-    if (_orientationApplied || !mounted || _docked) return;
+    if (_orientationApplied || !mounted) return;
     _orientationApplied = true;
     SystemChrome.setPreferredOrientations(_orientationLock);
   }
@@ -1514,7 +1297,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // This State may have been created during a build of the navigator.
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
-    await PhoneNativePlayer.closeDockedPlayback();
+    // (No Android native docked player to close first on Windows.)
     final dock = dockedPlayer.value;
     if (dock != null) {
       dock.onClose();
@@ -1543,13 +1326,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (_gesturesEnabled) {
       FlutterVolumeController.updateShowSystemUI(false);
     }
-    _setupPip();
-    // Cast state listener — wired here so it is active even before the episode
-    // list resolves. The callbacks are guarded on _ready (session built) and on
-    // state.active != null, so they are always safe to call.
-    _prevCastState = sl<CastController>().state;
-    sl<CastController>().removeListener(_onCastStateChanged); // idempotent
-    sl<CastController>().addListener(_onCastStateChanged);
+    // No Android/iOS picture-in-picture or Chromecast listener to set up here.
     if (adopted != null) {
       // Same session, already playing: no resolve, no re-open.
       _startSession(adopted.cubit.episodes, adopted.cubit.state.currentIndex);
@@ -1576,697 +1353,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  // ── Chromecast handoff / disconnect-resume ────────────────────────────────
+  // No Chromecast hand-off, Android/iOS picture-in-picture, phone in-app mini
+  // player or Android native / external player launch here: none of them can
+  // run on Windows (no cast, pip or player channels, and playback always
+  // stays in this in-app player).
 
-  void _onCastStateChanged() {
-    if (!mounted) return;
-    final castCtrl = sl<CastController>();
-    final newState = castCtrl.state;
-    final prev = _prevCastState;
-    _prevCastState = newState;
-
-    if (!_ready) return; // session not built yet; nothing to pause/resume
-
-    // --- Handoff: local → cast ---
-    if (newState == CastState.connected && prev != CastState.connected) {
-      final active = _c.state.active;
-      if (active == null) return;
-      if (_c.player.state.playing) _c.player.pause(); // pause local mpv first
-      _castHandoff(active); // async: start proxy → load onto the receiver
-      if (mounted) setState(() {}); // show the "Casting to <TV>" panel
-      return;
-    }
-
-    // --- Disconnect-resume: cast → local ---
-    if (prev == CastState.connected && newState != CastState.connected) {
-      sl<CastProxyServer>().stop(); // tear down the LAN proxy
-      final resumePos = castCtrl.position;
-      if (resumePos > Duration.zero) _c.seekTo(resumePos);
-      _c.player.play();
-      if (mounted) setState(() {}); // restore the normal player UI
-      return;
-    }
-
-    // ProgressListener ticks ~1s while playing so resume keeps up.
-    if (newState == CastState.connected) {
-      _c.syncExternalProgress(castCtrl.position, castCtrl.duration);
-    }
-  }
-
-  /// Route the current stream through the on-device proxy so the Chromecast
-  /// can fetch header-locked HLS (Referer / UA / cookies the Cast receiver
-  /// can't send itself), then load it onto the receiver at the current
-  /// position. Falls back to the direct URL when no LAN proxy is available —
-  /// casting then works only for un-protected streams.
-  Future<void> _castHandoff(VideoSource active) async {
-    final castCtrl = sl<CastController>();
-    final proxy = sl<CastProxyServer>();
-    // Prefer the TV's clock once a session is live (source/caption recast).
-    final startAt = castCtrl.position > Duration.zero
-        ? castCtrl.position
-        : _c.currentPosition;
-    final duration = castCtrl.duration > Duration.zero
-        ? castCtrl.duration
-        : _c.player.state.duration;
-    // The proxy URL carries no extension, so send the real mime explicitly.
-    final mime = castMimeFor(active.container, active.url);
-
-    var url = active.url;
-    try {
-      final proxied = await proxy.serve(active.url, active.headers);
-      if (proxied != null) url = proxied;
-    } catch (_) {
-      // Proxy failed to start — fall through with the direct URL.
-    }
-    if (!mounted) return;
-
-    // One VTT track, or none. DMR rejects SRT/ASS/untyped tracks with
-    // Invalid Request / 2001; the proxy converts SRT → VTT.
-    final chosen = _matchCastSub(active.subtitles);
-    _castSubtitle = chosen;
-    final tracks = <Subtitle>[];
-    if (chosen != null && canCastSubtitle(chosen)) {
-      final proxiedSub = proxy.proxify(chosen.url);
-      tracks.add(
-        Subtitle(
-          url: proxiedSub ?? chosen.url,
-          lang: chosen.lang,
-          label: chosen.label,
-          format: 'vtt',
-        ),
-      );
-    }
-
-    castCtrl.loadCurrent(
-      url: url,
-      container: active.container,
-      mime: mime,
-      // Headers are injected by the proxy now (the native side ignores them).
-      title: widget.showTitle,
-      poster: widget.cover,
-      subtitles: tracks,
-      startAt: startAt,
-      duration: duration,
-      hlsSegmentFormat: proxy.lastHlsSegmentFormat,
-      hlsVideoSegmentFormat: proxy.lastHlsVideoSegmentFormat,
-    );
-  }
-
-  /// Soft-sub intended for the receiver, rematched after a source change.
-  Subtitle? _matchCastSub(List<Subtitle> list) {
-    final want = _castSubtitle;
-    if (want == null) return null;
-    for (final s in list) {
-      if (s.url == want.url) return s;
-    }
-    for (final s in list) {
-      if (s.lang == want.lang) return s;
-    }
-    return want;
-  }
-
-  /// Re-send the active stream after the user picks a source or caption.
-  Future<void> _maybeRecast() async {
-    final castCtrl = sl<CastController>();
-    if (castCtrl.state != CastState.connected) return;
-    final active = _c.state.active;
-    if (active == null) return;
-    if (_c.player.state.playing) _c.player.pause();
-    await _castHandoff(active);
-  }
-
-  // ── Picture-in-Picture ────────────────────────────────────────────────────
-
-  /// Detect PiP support (Android only), then arm auto-PiP on app-leave and
-  /// track the PiP status so the UI can collapse to video-only inside the
-  /// floating window. Best-effort — any failure just leaves PiP disabled.
-  Future<void> _setupPip() async {
-    if (Platform.isIOS && !sl<AppMode>().isTv) {
-      try {
-        final supported = await _iosPipChannel.invokeMethod<bool>('supported');
-        if (mounted && supported == true) setState(() => _pipSupported = true);
-      } on PlatformException {
-        // PiP is optional on this device.
-      } on MissingPluginException {
-        // This host has no iOS PiP bridge.
-      }
-      return;
-    }
-    if (!Platform.isAndroid) return;
-    try {
-      final available = await _floating.isPipAvailable;
-      if (!mounted || !available) return;
-      setState(() => _pipSupported = true);
-      _pipSub = _floating.pipStatusStream.listen((status) {
-        if (!mounted) return;
-        final inPip = status == PiPStatus.enabled;
-        if (inPip != _inPip) {
-          debugPrint(
-            '[pip] ${inPip ? 'entered' : 'left'} · '
-            'ep=${_c.state.currentIndex} '
-            'pos=${_c.player.state.position.inSeconds}s',
-          );
-          setState(() => _inPip = inPip);
-          if (!inPip && _docked) {
-            SystemChrome.setPreferredOrientations(const [
-              DeviceOrientation.portraitUp,
-            ]);
-          }
-        }
-        // Re-push on entry. The stream listeners below only fire on CHANGE,
-        // and playback usually starts before this async setup finishes — so
-        // the playing stream has already emitted and won't again, leaving the
-        // window's icon stuck at whatever the first read happened to catch.
-        // This is the one moment the icon is definitely about to be seen.
-        if (inPip) _pushPipState();
-      });
-      // Arm auto-PiP-on-leave natively (works on Android 8.0+, unlike the
-      // plugin's OnLeavePiP which needs 12+) — gated by the Playback setting.
-      // The manual PiP button is unaffected by this toggle.
-      await _pipChannel.invokeMethod('setAutoPip', sl<PlaybackPrefs>().autoPip);
-
-      // The PiP window's own buttons come back up this channel. They call the
-      // same controller methods the on-screen transport does — no separate
-      // playback path, nothing here changes how the player itself behaves.
-      _pipChannel.setMethodCallHandler((call) async {
-        if (!mounted) return null;
-        switch (call.method) {
-          case 'play_pause':
-            _c.togglePlay();
-          case 'rewind':
-            _c.seekBy(const Duration(seconds: -10));
-          case 'forward':
-            _c.seekBy(const Duration(seconds: 10));
-          case 'dismissed':
-            if (_ready) await _c.player.pause();
-        }
-        return null;
-      });
-
-      _pushPipState();
-      _pipStateSubs.addAll([
-        _c.player.stream.playing.listen((_) => _pushPipState()),
-        // Fires on the first decoded frame and on every source/quality switch,
-        // so the window re-sizes when the video actually changes shape.
-        _c.player.stream.height.listen((_) => _pushPipState()),
-      ]);
-    } catch (_) {
-      /* PiP just stays off */
-    }
-  }
-
-  /// Hand the PiP window the current playback state and video size.
-  ///
-  /// Android bakes the play/pause icon into the window's action list, so there
-  /// is no way to update a single button — the whole set has to be rebuilt and
-  /// re-sent. The size rides along on the same call, which is what lets the
-  /// window match the real aspect instead of assuming 16:9.
-  void _pushPipState() {
-    if (!mounted || !_pipSupported || !_ready) return;
-    _pipChannel
-        .invokeMethod('setState', {
-          'playing': _c.player.state.playing,
-          'width': _c.player.state.width ?? 0,
-          'height': _c.player.state.height ?? 0,
-        })
-        .catchError((_) => null);
-  }
-
-  /// Enter PiP immediately (the player's PiP button).
-  Future<void> _enterPip() async {
-    if (!_pipSupported) return;
-    if (Platform.isIOS) {
-      if (!_ready) return;
-      final id = _c.videoController.id.value;
-      if (id == null) return;
-      _iosPipChannel.setMethodCallHandler((call) async {
-        if (!mounted) return;
-        if (call.method == 'setPlaying' && call.arguments is bool) {
-          if (_c.player.state.playing != call.arguments) _c.togglePlay();
-        } else if (call.method == 'skip') {
-          final seconds = call.arguments;
-          if (seconds is num && seconds.isFinite) {
-            _c.seekBy(Duration(milliseconds: (seconds * 1000).round()));
-          }
-        } else if (call.method == 'stopped') {
-          await _iosPipPlaying?.cancel();
-          _iosPipPlaying = null;
-        }
-      });
-      try {
-        final started = await _iosPipChannel.invokeMethod<bool>('start', {
-          'textureId': id,
-          'playing': _c.player.state.playing,
-        });
-        if (mounted && started == true) {
-          await _iosPipPlaying?.cancel();
-          _iosPipPlaying = _c.player.stream.playing.listen((playing) {
-            _iosPipChannel
-                .invokeMethod<void>('playing', playing)
-                .catchError((_) {});
-          });
-        }
-      } on PlatformException {
-        // Playback can continue in the watch page.
-      }
-      return;
-    }
-    try {
-      await _floating.enable(
-        const ImmediatePiP(aspectRatio: Rational.landscape()),
-      );
-    } catch (_) {}
-  }
-
-  bool _docked = false;
-
-  /// Set while the page reopens from the mini player so it can animate out
-  /// of the dock; cleared after that first frame.
-  bool _restoredFromDock = false;
-
-  /// Back asks the watch page to minimize with its own morph.
+  /// Back asks the watch page to minimize with its own morph. Nothing sends
+  /// it on Windows (the phone mini player was Android/iOS only), but the watch
+  /// page still takes the notifier.
   final _minimizeRequests = ValueNotifier<int>(0);
 
-  bool get _supportsMinimize =>
-      (Platform.isAndroid || Platform.isIOS) &&
-      !sl<AppMode>().isTv &&
-      sl<PlaybackPrefs>().inAppMiniPlayer &&
-      ModalRoute.of(context) is EpisodePlayerRoute;
-
-  VoidCallback? get _minimizeAction =>
-      _supportsMinimize && _ready && !_inPip && _c.state.active != null
-      ? _minimize
-      : null;
-
-  /// [morphed]: the watch page already carried the video to the dock's spot,
-  /// so the mini player appears there as-is instead of fading in.
-  void _minimize({bool morphed = false}) {
-    final route = ModalRoute.of(context);
-    if (route is! EpisodePlayerRoute ||
-        !route.isCurrent ||
-        !_ready ||
-        _c.state.active == null ||
-        _inPip) {
-      return;
-    }
-    final labels = context.l10n;
-    route.dock((video, restore) {
-      setState(() => _docked = true);
-      _stopAmbientSampler();
-      SystemChrome.setPreferredOrientations(const [
-        DeviceOrientation.portraitUp,
-      ]);
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      return InAppMiniPlayer(
-        video: video,
-        entranceReady: morphed
-            ? null
-            : _c.videoController.waitUntilFirstFrameRendered,
-        playing: _c.player.state.playing,
-        playingChanges: _c.player.stream.playing,
-        systemPipChanges: Platform.isAndroid && _pipSupported
-            ? _floating.pipStatusStream.map(
-                (status) => status == PiPStatus.enabled,
-              )
-            : null,
-        playPauseLabel: _c.player.state.playing ? labels.pause : labels.play,
-        playLabel: labels.play,
-        pauseLabel: labels.pause,
-        closeLabel: labels.close,
-        restoreLabel: labels.openingLayoutFullscreen,
-        onTogglePlayback: _c.togglePlay,
-        onClose: _leavePlayer,
-        onRestore: () {
-          _lastOrientation = MediaQuery.orientationOf(context);
-          setState(() {
-            _docked = false;
-            _restoredFromDock = true;
-          });
-          WidgetsBinding.instance.addPostFrameCallback(
-            (_) => _restoredFromDock = false,
-          );
-          _orientationApplied = false;
-          if (_presentation == PlayerPresentation.fullscreen) {
-            _applyOrientationWhenCovered();
-          } else {
-            _startAmbientSampler();
-          }
-          _applyPlayerSystemUi();
-          restore();
-        },
-      );
-    });
-  }
-
-  /// Open the native ExoPlayer activity, then leave this screen. Source errors
-  /// stay in that player so the user can retry or go back.
-  ///
-  /// Uses the very player the TV build ships ([launchTvPlayback] →
-  /// TvPlayerActivity): a separate Activity with its own SurfaceView, so there
-  /// is no media_kit, no libmpv and no Flutter platform view involved. It
-  /// carries resume, history, the episode list, the server picker and
-  /// subtitles, so switching to it gives up far less than embedding a view
-  /// here would.
-  ///
-  /// Runs INSTEAD of [_initInApp], never after it: that builds a [PlayerCubit]
-  /// whose constructor makes a media_kit `Player`, which is exactly what throws
-  /// on a device where libmpv never loaded.
-  ///
-  /// A launch failure is reported here; playback failures are handled by the
-  /// native player's retry screen.
-  Future<void> _launchExoThenPop() async {
-    try {
-      var eps = widget.episodes;
-      if (eps.isEmpty && widget.episodesResolver != null) {
-        eps = await widget.episodesResolver!();
-      }
-      if (eps.isEmpty) throw StateError('no episodes');
-      var idx = widget.startIndex;
-      if (widget.resumeEpisodeId != null) {
-        var i = eps.indexWhere((e) => e.id == widget.resumeEpisodeId);
-        if (i < 0 && widget.resumeEpisodeNumber != null) {
-          i = eps.indexWhere((e) => e.number == widget.resumeEpisodeNumber);
-        }
-        if (i >= 0) idx = i;
-      }
-      if (!mounted) return;
-      final opened = await launchPhonePlayback(
-        context: context,
-        sourceId: widget.sourceId,
-        episodes: eps,
-        startIndex: idx.clamp(0, eps.length - 1),
-        resume: widget.resume,
-        resolveSources: widget.resolveSources,
-        resolveDownloadedSources: widget.resolveDownloadedSources,
-        pollSources: widget.pollSources,
-        resumePosition: widget.resumePosition.inMilliseconds,
-        peek: widget.peek,
-        showUrl: widget.showUrl,
-        downloadShowId: widget.downloadShowId,
-        allowDownloads: !widget.localOnly,
-        showTitle: widget.showTitle,
-        showDescription: widget.showDescription,
-        cover: widget.cover,
-        coverHeaders: widget.coverHeaders,
-        loadingArtwork: widget.loadingBackdrop,
-        loadingLogo: _loadingLogo,
-        category: widget.category ?? 'sub',
-        availableCategories: widget.availableCategories,
-        history: widget.history,
-        initialSource: widget.initialSource,
-        malId: widget.malId,
-        scrobbleTitle: widget.scrobbleTitle,
-        tmdbId: widget.tmdbId,
-        tmdbIsTv: widget.tmdbIsTv,
-        imdbId: widget.imdbId,
-        isMovie: widget.isMovie,
-        // Passed untoggled: the handler yields torrents to mpv even with the
-        // auto-switch toggle off (native can never play them); everything
-        // else still needs the toggle. See tryOtherPlayer.
-        engineFallback: _engineFallback,
-        forceInitialResume: widget.engineRecovery,
-        onEngineFallback: (failure) => _nativeEngineFailure = failure,
-        onDocked: () {
-          if (!mounted) return null;
-          final route = ModalRoute.of(context);
-          return route is EpisodePlayerRoute ? route.detachForDock() : null;
-        },
-        onMinimizing: (reveal) {
-          if (!mounted) return;
-          final route = ModalRoute.of(context);
-          if (route is EpisodePlayerRoute) route.revealBehind(reveal);
-        },
-      );
-      final failure = _nativeEngineFailure;
-      if (mounted && failure != null) {
-        await _replacePlayerEngine(
-          engine: PlaybackEngine.mpv,
-          episodes: failure.episodes,
-          index: failure.index,
-          source: failure.source,
-          position: failure.position,
-          category: failure.category,
-        );
-        return;
-      }
-      if (!opened) {
-        if (await _recoverUnavailableNative()) return;
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.androidPlayerUnavailable)),
-        );
-        _leavePlayer();
-        return;
-      }
-      _leavePlayer();
-    } catch (e, st) {
-      AppLogger.instance.logError(e, st);
-      if (await _recoverUnavailableNative()) return;
-      if (!mounted) return;
-      Navigator.of(context).maybePop();
-    }
-  }
-
-  Future<bool> _recoverUnavailableNative() async {
-    final source = widget.initialSource;
-    final index = widget.startIndex;
-    if (!mounted ||
-        !widget.engineRecovery ||
-        !_canTryOtherPlayer ||
-        source == null ||
-        source.isDrm ||
-        isTorrentUrl(source.url) ||
-        index < 0 ||
-        index >= widget.episodes.length) {
-      return false;
-    }
-    _engineFallback.next(
-      enabled: true,
-      failedEngine: PlaybackEngine.nativePlayer,
-      episodeUrl: widget.episodes[index].url,
-      category: widget.category ?? 'sub',
-      source: source,
-    );
-    await _replacePlayerEngine(
-      engine: PlaybackEngine.mpv,
-      episodes: widget.episodes,
-      index: index,
-      source: source,
-      position: widget.resumePosition,
-      category: widget.category ?? 'sub',
-    );
-    return true;
-  }
-
-  Future<bool> _onMpvSourceFailure(
-    VideoSource source,
-    Duration position,
-  ) async {
-    if (!mounted || _switchingEngine || !_canTryOtherPlayer) return false;
-    final target = _engineFallback.next(
-      enabled: true,
-      failedEngine: PlaybackEngine.mpv,
-      episodeUrl: _c.currentEpisode.url,
-      category: _c.activeCategory,
-      source: source,
-    );
-    if (target == null) return false;
-    await _replacePlayerEngine(
-      engine: target,
-      episodes: _c.episodes,
-      index: _c.state.currentIndex,
-      source: source,
-      position: position,
-      category: _c.activeCategory,
-    );
-    return true;
-  }
-
-  Future<void> _replacePlayerEngine({
-    required PlaybackEngine engine,
-    required List<Episode> episodes,
-    required int index,
-    required VideoSource source,
-    required Duration position,
-    required String category,
-  }) async {
-    if (!mounted || _switchingEngine) return;
-    _switchingEngine = true;
-    _engineTeardown = Completer<void>();
-    widget.onEngineChange?.call(engine, (
-      episodes: episodes,
-      index: index,
-      source: source,
-      position: position,
-      category: category,
-    ), _engineTeardown!.future);
-  }
-
-  /// Manual switch back to the native player from mpv. Only for sources the
-  /// native engine can actually open — a torrent or DRM stays in mpv.
-  bool get _canSwitchToNative {
-    final active = _c.state.active;
-    return widget.onEngineChange != null &&
-        Platform.isAndroid &&
-        !sl<AppMode>().isTv &&
-        active != null &&
-        !active.isDrm &&
-        !isNativeBlockedTorrent(active);
-  }
-
-  Future<void> _switchToNativePlayer() async {
-    final source = _c.state.active;
-    if (!mounted || _switchingEngine || source == null || !_canSwitchToNative) {
-      return;
-    }
-    await _replacePlayerEngine(
-      engine: PlaybackEngine.nativePlayer,
-      episodes: _c.episodes,
-      index: _c.state.currentIndex,
-      source: source,
-      position: _c.player.state.position,
-      category: _c.activeCategory,
-    );
-  }
-
-  Future<void> _launchExternalThenPop() async {
-    try {
-      var eps = widget.episodes;
-      if (eps.isEmpty && widget.episodesResolver != null) {
-        eps = await widget.episodesResolver!();
-      }
-      if (eps.isEmpty) throw StateError('no episodes');
-      var idx = widget.startIndex;
-      if (widget.resumeEpisodeId != null) {
-        var i = eps.indexWhere((e) => e.id == widget.resumeEpisodeId);
-        if (i < 0 && widget.resumeEpisodeNumber != null) {
-          i = eps.indexWhere((e) => e.number == widget.resumeEpisodeNumber);
-        }
-        if (i >= 0) idx = i;
-      }
-      final ep = eps[idx.clamp(0, eps.length - 1)];
-      final sources =
-          stremioSeedSources(widget.sourceId, widget.initialSource) ??
-          await widget.resolveSources(ep.url);
-      final prefer = widget.category == 'dub' ? AudioKind.dub : AudioKind.sub;
-      final src = pickDefault(sources, prefer: prefer);
-      if (src == null) throw StateError('no source');
-      // A torrent can't be handed to an external player as a magnet — stream it
-      // through our engine via the in-app player instead.
-      if (isTorrentUrl(src.url)) {
-        _initInApp();
-        if (mounted) setState(() {});
-        return;
-      }
-      // Header-gated source + a player that can't forward headers. Two cases:
-      //  • DASH (.mpd): our proxy only rewrites HLS and external players can't do
-      //    header-gated DASH → play in the built-in player (mpv handles it).
-      //  • otherwise (remote HLS, or an extractor's own localhost proxy): hand
-      //    the player our localhost proxy URL (no headers — the proxy injects
-      //    them upstream).
-      // Extractor-local URLs used to be passed through untouched, on the
-      // assumption they were already header-injected. They aren't: those proxies
-      // forward whatever UA called them, so mpv (source UA) played fine while VLC
-      // (VLC/3.0.23) drew a 403 off Cloudflare and the extractor answered 500.
-      // Fetching through our proxy puts the source UA back on the wire.
-      // MX/Just Player (header-forwarding) and non-header-gated sources never
-      // reach this branch — the unchanged direct hand-off below covers them.
-      final extPkg = _chosenPlayer;
-      var playUrl = src.url;
-      var launchHeaders = src.headers ?? const <String, String>{};
-      if (headerGatedButPlayerCant(src.headers, extPkg)) {
-        if (isDashUrl(src.url)) {
-          _initInApp(); // DASH → built-in (external can't do header-gated DASH)
-          if (mounted) {
-            setState(() {});
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(context.l10n.usingTheBuiltInPlayerForThisSource),
-              ),
-            );
-          }
-          return;
-        }
-        final local = await ExternalPlayer().proxyStreamUrl(
-          src.url,
-          src.headers!,
-        );
-        if (!mounted) return;
-        if (local == null) {
-          _initInApp(); // proxy unavailable → built-in (never a black screen)
-          setState(() {});
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                context.l10n.thisSourceNeedsSpecialHeadersUsingBuiltIn,
-              ),
-            ),
-          );
-          return;
-        }
-        // Play the proxied URL; headers are injected upstream, so none are
-        // needed on the intent (VLC/SPlayer ignore them anyway).
-        playUrl = local;
-        launchHeaders = const <String, String>{};
-      }
-      // External players give no progress callback and the in-app scrobbler
-      // never runs for them — so scrobble the episode at hand-off (the only
-      // reliable signal). Anime-gated + de-duped inside the service.
-      final epNum = ep.number;
-      if (epNum != null && epNum > 0 && epNum == epNum.truncateToDouble()) {
-        sl<TrackerHub>().scrobble(
-          malId: widget.malId,
-          title: widget.scrobbleTitle,
-          tmdbId: widget.tmdbId,
-          tmdbIsTv: widget.tmdbIsTv,
-          imdbId: widget.imdbId,
-          episode: epNum.toInt(),
-          season: ep.season,
-          seasonEpisode: seasonEpisodeOf(widget.episodes, ep),
-        );
-      }
-      final subs = src.subtitles
-          .map(
-            (s) => {
-              'url': s.url,
-              'name': s.label ?? s.lang,
-              'default': s.isDefault.toString(),
-            },
-          )
-          .toList();
-      final title = [
-        widget.showTitle,
-        ep.title,
-      ].whereType<String>().where((s) => s.isNotEmpty).join(' • ');
-      final res = await ExternalPlayer().launch(
-        url: playUrl,
-        package: _chosenPlayer,
-        title: title.isEmpty ? null : title,
-        headers: launchHeaders,
-        subtitles: subs,
-        positionMs: 0,
-      );
-      if (!mounted) return;
-      // If the player LAUNCHED, trust it — it took the stream. Many players
-      // (VLC especially) open the video in their own task and return to us
-      // immediately with no progress report, so `played` is NOT a reliable
-      // failure signal; using it made the app spuriously fall back to the
-      // built-in player (double playback) even while the external player was
-      // playing fine. Only a genuine launch failure (not installed / no
-      // activity) falls back to the built-in player.
-      if (res.launched) {
-        _leavePlayer();
-      } else {
-        _initInApp(); // not installed / no activity → built-in
-        setState(() {});
-      }
-    } catch (_) {
-      if (mounted) {
-        _initInApp();
-        setState(() {});
-      }
-    }
-  }
+  /// The phone in-app mini player action. Always null on Windows, so every
+  /// caller falls back to its close / desktop mini player action.
+  VoidCallback? get _minimizeAction => null;
 
   StreamSubscription<bool>? _completedSub;
   // Wake-lock bound to playback: screen stays on while playing OR buffering and
@@ -2451,9 +1550,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       onDrmSource: _handoffToNativeDrm,
       localDownloadFinder: _findLocalDownload,
       confirmLocalFallback: _confirmLocalFallback,
-      onSourceFailure: _canTryOtherPlayer ? _onMpvSourceFailure : null,
-      engineFallback: _canTryOtherPlayer ? _engineFallback : null,
-      forceInitialResume: widget.engineRecovery,
+      // No onSourceFailure / engineFallback: switching to the Android native
+      // player was Android only, so a failing source stays with mpv's own
+      // failover on Windows.
     )..init(startIndex);
   }
 
@@ -2636,10 +1735,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   // DRM handoff, load failure) and once the user has confirmed a close.
   void _leavePlayer() {
     if (!mounted) return;
-    if (_docked) {
-      dockedPlayer.value = null;
-      return;
-    }
+    // (Never docked in the phone mini player on Windows.)
     final nav = Navigator.of(context);
     if (nav.canPop()) nav.pop();
   }
@@ -2701,7 +1797,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // Windows: restore the window's fullscreen state from before the player
     // (back button, end of playback, mouse back: every exit lands here).
     // The native setter is idempotent, so this is safe when already windowed.
-    if (Platform.isWindows && _windowFullscreenOnOpen != true) {
+    if (_windowFullscreenOnOpen != true) {
       unawaited(DesktopWindow.setFullscreen(false).catchError((Object _) {}));
     }
     // Windows: leaving the player from the mini window restores the normal
@@ -2712,7 +1808,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
       unawaited(DesktopWindow.exitMiniPlayer());
     }
     _watchHud.dispose();
-    _orientationTurns?.cancel();
     AppLogger.instance.log(
       '[player-route] dispose ready=$_ready '
       'loading=${_ready ? _c.state.loadingSources : 'uninitialized'} '
@@ -2752,22 +1847,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
         }
       } catch (_) {}
     }
-    _pipSub?.cancel();
-    for (final s in _pipStateSubs) {
-      s.cancel();
-    }
-    _pipStateSubs.clear();
-    sl<CastController>().removeListener(_onCastStateChanged);
-    // Disarm auto-PiP so leaving the closed player can't trigger it, and drop
-    // the handler so a stray window button can't reach a dead controller.
-    if (_pipSupported && Platform.isIOS) {
-      _iosPipPlaying?.cancel();
-      _iosPipChannel.setMethodCallHandler(null);
-      _iosPipChannel.invokeMethod<void>('stop').catchError((_) {});
-    } else if (_pipSupported) {
-      _pipChannel.setMethodCallHandler(null);
-      _pipChannel.invokeMethod('setAutoPip', false);
-    }
     // Hand brightness back to the system when leaving the player.
     if (_gesturesEnabled) {
       ScreenBrightness.instance.resetApplicationScreenBrightness().catchError(
@@ -2787,12 +1866,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
       unawaited(
         _c.nativeTeardown.whenComplete(() {
           routeLease?.release();
-          _engineTeardown?.complete();
         }),
       );
     } else {
       routeLease?.release();
-      _engineTeardown?.complete();
     }
     // Detach from the app-level party controller (nulls out player hooks and,
     // if this client is host, marks the room lobby). Does NOT leave the party —
@@ -2802,17 +1879,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       // The floating card keeps the room following this playback.
       if (!_handedOff) _room.detachPlayer();
     }
-    // On TV the app is always landscape — restoring portrait here (correct for
-    // phones) would squish the 10-foot layout into a narrow strip after exiting
-    // the player. So on TV we restore landscape; phones keep portrait as before.
-    SystemChrome.setPreferredOrientations(
-      sl<AppMode>().isTv
-          ? const [
-              DeviceOrientation.landscapeLeft,
-              DeviceOrientation.landscapeRight,
-            ]
-          : const [DeviceOrientation.portraitUp],
-    );
+    // Restore portrait as before (the TV-only landscape restore is gone: the
+    // Windows build is never in TV mode).
+    SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
@@ -3825,11 +2894,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     Future.delayed(const Duration(milliseconds: 130), () {
       if (mounted) setState(() => _flashing = false);
     });
-    if (Platform.isWindows) {
-      await _captureScreenshotWindows();
-    } else {
-      await _c.captureScreenshot(); // saves to gallery + toasts the result
-    }
+    // Windows-only build: the PNG always goes to Pictures\Zangetsu.
+    await _captureScreenshotWindows();
     _bumpControls();
   }
 
@@ -4529,11 +3595,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
       sleepActive: _sleepActive,
       onSleep: _openSleepSheet,
       onMinimize: _minimizeAction,
-      onPip: _pipSupported
-          ? _enterPip
-          // Windows: the PiP control / More row opens the mini player.
-          : (_windowsDesktopUi ? _popOutToFloatingPlayer : null),
-      onSwitchPlayer: _canSwitchToNative ? _switchToNativePlayer : null,
+      // Windows: the PiP control / More row opens the mini player.
+      onPip: _windowsDesktopUi ? _popOutToFloatingPlayer : null,
+      // Switching to the Android native player never applies on Windows.
+      onSwitchPlayer: null,
       ambientActive: sl<PlaybackPrefs>().ambientPlayer,
       onAmbientToggle: _toggleAmbientPlayer,
       // Windows: the stream link for the Copy / external player rows.
@@ -4943,13 +4008,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         if (_c.isLocalMedia) {
           return (uri: uri, headers: _c.previewHeaders, local: true);
         }
-        final online =
-            Platform.isAndroid &&
-            !sl<AppMode>().isTv &&
-            (uri.startsWith('http'));
-        return online
-            ? (uri: uri, headers: _c.previewHeaders, local: false)
-            : null;
+        // Online seek previews were Android phone only.
+        return null;
       },
       durationStream: _c.player.stream.duration,
       playingStream: _c.player.stream.playing,
@@ -5006,12 +4066,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
       onPrevious: () => _c.playPrevious(),
       onNext: () => _c.playNext(),
       onFullscreen: _enterFullscreen,
-      onMinimize: _minimizeAction == null
-          ? null
-          // With animations off nothing carried the card to the dock, so the
-          // mini player keeps its first-frame wait.
-          : () => _minimize(morphed: !MediaQuery.disableAnimationsOf(context)),
-      startMinimized: _restoredFromDock,
+      // The phone in-app mini player never runs on Windows, so the watch page
+      // never minimizes or opens minimized.
+      onMinimize: null,
+      startMinimized: false,
       minimizeRequests: _minimizeRequests,
       onBack: _windowsDesktopUi
           ? _handleDesktopWatchBack
@@ -5209,13 +4267,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// Netflix-style combined Audio | Subtitles panel (two columns, live
   /// selection without closing). Portrait chips pass [focus] to open on one
   /// column; fullscreen passes nothing and keeps the pair.
-  void _openAudioSubsSheet({bool castMode = false, AudioSubsFocus? focus}) {
+  void _openAudioSubsSheet({AudioSubsFocus? focus}) {
     if (playerMenusDocked) {
       // Two columns need a wider panel than the single-list menus.
       showDesktopPlayerPanel<void>(
         context,
         width: focus == null ? 640 : 440,
-        builder: (_) => _audioSubsSheetBody(castMode: castMode, focus: focus),
+        builder: (_) => _audioSubsSheetBody(focus: focus),
       );
       return;
     }
@@ -5237,7 +4295,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
           child: SafeArea(
             top: false,
-            child: _audioSubsSheetBody(castMode: castMode, focus: focus),
+            child: _audioSubsSheetBody(focus: focus),
           ),
         );
         return portraitMotion ? WatchPageMenuEntrance(child: surface) : surface;
@@ -5247,17 +4305,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// The Audio | Subtitles menu body, shared by the phone sheet and the
   /// Windows docked panel.
-  Widget _audioSubsSheetBody({required bool castMode, AudioSubsFocus? focus}) =>
+  Widget _audioSubsSheetBody({AudioSubsFocus? focus}) =>
       _AudioSubsSheet(
         controller: _c,
         focus: focus,
         onInteract: _bumpControls,
-        castMode: castMode,
-        onSoftSubPicked: (s) => _castSubtitle = s,
-        onSubtitlesOff: () => _castSubtitle = null,
-        onAfterChange: () {
-          unawaited(_maybeRecast());
-        },
+        // No cast receiver to re-send captions to on Windows.
         onLoadFile: () {
           Navigator.pop(context);
           _loadSubtitleFromFile();
@@ -5430,7 +4483,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
     await _c.selectSource(picked);
-    await _maybeRecast();
     _bumpControls();
   }
 
@@ -5465,7 +4517,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   await _c.selectSource(
                     s,
                   ); // remembers this source for the title
-                  await _maybeRecast();
                   _bumpControls();
                 },
               ),
@@ -5806,34 +4857,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_docked) return _buildVideoSurface();
-    final route = ModalRoute.of(context);
-    // Callers that hand us a resolver (Continue Watching, history, search…)
-    // need a visible instant "loading" state: the episode list is still on the
-    // wire, so the handoff route alone would leave a dead, silent screen.
-    // Cover art + spinner on BLACK — the native player's own loading look —
-    // until its Activity covers this route. Detail passes episodes directly
-    // and keeps the invisible handoff (no flash).
-    if (_chosenPlayer == PlaybackPrefs.androidPlayerId &&
-        widget.episodesResolver != null &&
-        !_ready) {
-      // Gone once the native player shows its first frame: from then on the
-      // window above is see-through while dragged, and this must not show.
-      return ValueListenableBuilder<bool>(
-        valueListenable: phoneNativeStarted,
-        builder: (context, started, _) => started
-            ? const SizedBox.shrink()
-            : Scaffold(
-                backgroundColor: Colors.black,
-                body: _loadingBackdropBody(context.l10n.loading),
-              ),
-      );
-    }
-    if (_chosenPlayer == PlaybackPrefs.androidPlayerId &&
-        ((route is EpisodePlayerRoute && route.nativeHandoff) ||
-            widget.onEngineChange != null)) {
-      return const SizedBox.shrink();
-    }
+    // (The phone mini-player dock and the Android native player hand-off
+    // screens never show on Windows.)
     // A Watch Together join that couldn't resolve the room's source — explain
     // it clearly instead of a blank/bouncing screen.
     if (_loadError != null) {
@@ -5946,17 +4971,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             }
           },
           builder: (context, state) {
-            // Inside the PiP window: render ONLY the video — no overlay, no
-            // gestures, no controls. The same controller keeps the texture live.
-            if (_inPip) {
-              return Center(
-                child: Video(
-                  controller: _c.videoController,
-                  controls: NoVideoControls,
-                  fit: BoxFit.contain,
-                ),
-              );
-            }
+            // (No Android PiP window to render a bare video into on Windows.)
             // Portrait watch page (phone only): the stable surface on top,
             // episode info below. It stays up through source resolves — the
             // loading spinner sits on the mini player instead of a black
@@ -6068,57 +5083,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ),
 
                   // 2. Input layer — D-pad on TV; touch gestures on phone.
-                  // On TV: PlayerTvControls owns the Focus/key-handler + bottom bar.
-                  // On phone: existing gesture surface (unchanged).
-                  if (sl<AppMode>().isTv)
-                    Positioned.fill(
-                      child: PlayerTvControls(
-                        onTogglePlay: _c.togglePlay,
-                        onSeekBy: _c.seekBy,
-                        onSpeed: _openSpeedSheet,
-                        onAudioSubs: _openAudioSubsSheet,
-                        onQuality: _openQualitySheet,
-                        showQuality:
-                            state.qualities.isNotEmpty ||
-                            _c.mediaVideoTracks.length > 1,
-                        onSources: _openSourceSheet,
-                        onFit: _cycleFit,
-                        onNext: _c.hasPlayableNext ? () => _c.playNext() : null,
-                        onBack: () => Navigator.of(context).maybePop(),
-                        onInfo: _infoFields.isEmpty
-                            ? null
-                            : () => setState(
-                                () => _infoPanelOpen = !_infoPanelOpen,
-                              ),
-                        showInfo: _infoFields.isNotEmpty,
-                        infoOpen: _infoPanelOpen,
-                        playingStream: _c.player.stream.playing,
-                        initialPlaying: _c.player.state.playing,
-                        barVisible: _tvBarVisible,
-                        onBarChange: (v) => setState(() => _tvBarVisible = v),
-                        positionStream: _c.player.stream.position,
-                        durationStream: _c.player.stream.duration,
-                        initialPosition: _c.player.state.position,
-                        initialDuration: _c.player.state.duration,
-                        skipInfoFor: (pos) {
-                          for (final iv in _c.currentSkips) {
-                            if (pos >= iv.start &&
-                                pos < iv.end - const Duration(seconds: 1)) {
-                              return (
-                                label: isRecapSkip(iv.type)
-                                    ? 'Skip recap'
-                                    : iv.type == 'ed'
-                                    ? 'Skip ending'
-                                    : 'Skip opening',
-                                onSkip: () => _c.seekTo(iv.end),
-                              );
-                            }
-                          }
-                          return null;
-                        },
-                      ),
-                    )
-                  else if (_locked)
+                  // (No TV D-pad controls: the Windows build is never in TV mode.)
+                  if (_locked)
                     // Locked: a single tap reveals the unlock button, nothing else.
                     Positioned.fill(
                       child: GestureDetector(
@@ -6437,11 +5403,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       ),
                     ),
 
-                  // 6. Controls overlay (phone only — TV uses PlayerTvControls above).
+                  // 6. Controls overlay.
                   // Windows mini player: compact hover-only controls.
                   if (mini)
                     Positioned.fill(child: _desktopMiniControls())
-                  else if (!sl<AppMode>().isTv && !_locked)
+                  else if (!_locked)
                     AnimatedOpacity(
                       opacity: _controlsVisible ? 1 : 0,
                       // Snappy pop-in, gentle fade-out; eased so it reads as fast.
@@ -6488,13 +5454,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           barConfig: _barConfig,
                           onZoom: _cycleFit,
                           onMinimize: _minimizeAction,
-                          onPip: _pipSupported
-                              ? _enterPip
-                              // Windows: the PiP control / More row opens the
-                              // mini player.
-                              : (_windowsDesktopUi
-                                    ? _popOutToFloatingPlayer
-                                    : null),
+                          // Windows: the PiP control / More row opens the
+                          // mini player.
+                          onPip: _windowsDesktopUi
+                              ? _popOutToFloatingPlayer
+                              : null,
                           // Windows: theatre and mini player buttons in the
                           // bottom bar (theatre and full screen).
                           onTheatre: _windowsDesktopUi
@@ -6510,9 +5474,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           fullScreen:
                               _windowsDesktopUi &&
                               DesktopWindow.fullscreen.value,
-                          onSwitchPlayer: _canSwitchToNative
-                              ? _switchToNativePlayer
-                              : null,
+                          // Switching to the Android native player never
+                          // applies on Windows.
+                          onSwitchPlayer: null,
                           onSleep: _openSleepSheet,
                           sleepActive: _sleepActive,
                           decoderLabel: _shortDecoder(_c.decoderMode),
@@ -6552,8 +5516,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         ),
                       ),
                     )
-                  else if (!sl<AppMode>()
-                      .isTv) // phone locked: show unlock button
+                  else // locked: show unlock button
                     AnimatedOpacity(
                       opacity: _controlsVisible ? 1 : 0,
                       duration: Duration(
@@ -6613,7 +5576,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ),
 
                   // 6c. Manual skip action for the current segment.
-                  if (!_locked && !_upNext && !sl<AppMode>().isTv)
+                  if (!_locked && !_upNext)
                     StreamBuilder<Duration>(
                       stream: _positionBySecond,
                       builder: (context, snap) {
@@ -6729,32 +5692,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         ),
                       ),
                     ),
-
-                  // 9. Cast remote panel — replaces the normal gesture + controls
-                  // layer while a Chromecast session is active. Consumes all taps so
-                  // the gesture layer underneath is inert during casting.
-                  AnimatedBuilder(
-                    animation: sl<CastController>(),
-                    builder: (context, _) {
-                      final castCtrl = sl<CastController>();
-                      if (castCtrl.state != CastState.connected) {
-                        return const SizedBox.shrink();
-                      }
-                      return Positioned.fill(
-                        child: _CastRemotePanel(
-                          deviceName: castCtrl.deviceName ?? 'TV',
-                          showTitle: widget.showTitle,
-                          cover: widget.cover,
-                          loadError: castCtrl.loadError,
-                          onBack: () => Navigator.of(context).maybePop(),
-                          onStop: () => castCtrl.stop(),
-                          onSources: _openSourceSheet,
-                          onAudioSubs: () =>
-                              _openAudioSubsSheet(castMode: true),
-                        ),
-                      );
-                    },
-                  ),
+                  // (No Chromecast remote panel: Windows has no cast session.)
                 ],
               ),
             );
@@ -6823,28 +5761,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
       wheelVolume: !_windowsDesktopUi,
       child: tooltipScaffold,
     );
-    // On TV: wrap with a PopScope so the first Back press hides the bar
-    // (and only the second press pops the route). On phone this is unchanged.
-    if (sl<AppMode>().isTv) {
-      return PopScope(
-        canPop: !_tvBarVisible,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && _tvBarVisible) setState(() => _tvBarVisible = false);
-        },
-        child: scaffold,
-      );
-    }
-    // Phone: guard the close with the user's Close-confirmation setting.
-    // 'direct' pops straight through (canPop true); the other two are vetoed
-    // and routed to _handleCloseRequest. This catches the back button, the
-    // system/gesture back, and the cast-panel back — all of which maybePop().
-    // Back goes from fullscreen to the watch page, then docks eligible
-    // playback on the mobile app.
+    // Guard the close with the user's Close-confirmation setting. 'direct'
+    // pops straight through (canPop true); the other two are vetoed and
+    // routed to _handleCloseRequest. This catches the back button and the
+    // system back — all of which maybePop(). Back goes from fullscreen to the
+    // watch page first. (The TV bar PopScope and the phone mini-player dock
+    // never apply on Windows.)
     return PopScope(
       canPop:
           !(_presentation == PlayerPresentation.fullscreen &&
               _watchPageEnabled) &&
-          !_supportsMinimize &&
           sl<PlaybackPrefs>().closeConfirmation == 'direct',
       onPopInvokedWithResult: (didPop, _) {
         AppLogger.instance.log(
@@ -6881,11 +5807,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// ─────────────────────────────────────────────────────────────────────────────
-// Cast remote panel — shown full-screen while a Chromecast session is active.
-// Hides the Video widget behind it and provides a seek bar + play/pause / ±10s
-// / Stop casting controls bound to CastController's live position/duration.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// One static skeleton bar for the portrait loading shell.

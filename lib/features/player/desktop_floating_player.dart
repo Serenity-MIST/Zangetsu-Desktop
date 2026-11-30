@@ -319,7 +319,6 @@ Future<void> closeFloatingPlayerBeforeProfileSwitch() =>
 /// sound of its own (the trailer page), so two videos never play at once.
 /// The card stays, paused, and can be played again from it.
 void pauseFloatingPlayerForOwnSound() {
-  if (defaultTargetPlatform != TargetPlatform.windows) return;
   DesktopFloatingPlayer.instance.pause();
 }
 
@@ -336,7 +335,6 @@ class DesktopFloatingPlayerKeys extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (defaultTargetPlatform != TargetPlatform.windows) return child;
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
@@ -347,15 +345,12 @@ class DesktopFloatingPlayerKeys extends StatelessWidget {
 }
 
 /// The layer that shows the floating card above the whole app. Empty (and
-/// click-through) while nothing floats. Draws nothing off Windows.
+/// click-through) while nothing floats.
 class DesktopFloatingPlayerLayer extends StatelessWidget {
   const DesktopFloatingPlayerLayer({super.key});
 
   @override
   Widget build(BuildContext context) {
-    if (defaultTargetPlatform != TargetPlatform.windows) {
-      return const SizedBox.shrink();
-    }
     final host = DesktopFloatingPlayer.instance;
     return ListenableBuilder(
       listenable: host,

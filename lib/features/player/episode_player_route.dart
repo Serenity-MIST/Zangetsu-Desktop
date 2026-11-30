@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import 'in_app_mini_player.dart';
@@ -116,15 +115,11 @@ class EpisodePlayerRoute extends PageRoute<void>
   @override
   Duration get transitionDuration => nativeHandoff || restoredFromDock
       ? Duration.zero
-      : defaultTargetPlatform == TargetPlatform.android
-      ? const Duration(milliseconds: 350)
       : super.transitionDuration;
 
   @override
   Duration get reverseTransitionDuration => nativeHandoff || restoredFromDock
       ? Duration.zero
-      : defaultTargetPlatform == TargetPlatform.android
-      ? const Duration(milliseconds: 350)
       : super.reverseTransitionDuration;
 
   @override
@@ -135,23 +130,13 @@ class EpisodePlayerRoute extends PageRoute<void>
     Widget child,
   ) {
     if (nativeHandoff || restoredFromDock) return child;
-    if (Theme.of(context).platform != TargetPlatform.android) {
-      return super.buildTransitions(
-        context,
-        animation,
-        secondaryAnimation,
-        child,
-      );
-    }
-    if (MediaQuery.disableAnimationsOf(context)) return child;
-    return SlideTransition(
-      position: animation.drive(
-        Tween(
-          begin: const Offset(0, 1),
-          end: Offset.zero,
-        ).chain(CurveTween(curve: Curves.easeOutCubic)),
-      ),
-      child: child,
+    // Windows always uses the default page transition; the Android-only
+    // slide-up transition was removed.
+    return super.buildTransitions(
+      context,
+      animation,
+      secondaryAnimation,
+      child,
     );
   }
 }

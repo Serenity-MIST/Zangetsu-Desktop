@@ -14,7 +14,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import '../../core/download/folder_manifest.dart';
 
-import '../../core/app_mode.dart';
 import '../../core/desktop/desktop_hang_watch.dart';
 import '../../core/desktop/desktop_media_keys.dart';
 import '../../core/desktop/desktop_native.dart';
@@ -65,7 +64,6 @@ import '../../core/playback/subtitle_translate_service.dart';
 import 'mpv_player_pool.dart';
 import '../../core/repository/catalogue_repository.dart';
 import '../../core/repository/source_repository.dart';
-import '../../core/stremio/stremio_provider.dart';
 import '../../core/stremio/stremio_manager.dart';
 import '../../core/stremio/stremio_subtitles.dart';
 import '../../core/privacy/incognito_mode.dart';
@@ -93,12 +91,12 @@ import '../../l10n/l10n.dart';
 /// 'auto' is the default and reproduces the expression this replaced exactly —
 /// gpu-next only while Anime4K is on, otherwise null so media_kit picks its own
 /// default (gpu). So an install that never touches the setting behaves as
-/// before. TV returns null either way; it plays through ExoPlayer, not mpv.
+/// before. The Windows build is never in TV mode, so `isTv` is always false.
 ///
 /// mpv can't switch `vo` on a live player, so this is read once per open — a
 /// change only takes effect the next time the player is opened.
 String? _resolveVideoOutput() => resolveVideoOutput(
-  isTv: sl<AppMode>().isTv,
+  isTv: false,
   isWindows: Platform.isWindows,
   choice: sl<PlaybackPrefs>().videoOutput,
   shaderStyle: sl<PlaybackPrefs>().videoShaderStyle,
@@ -621,14 +619,8 @@ class PlayerCubit extends Cubit<PlayerState> {
       // enhancement is on (opt-in), so default playback is byte-identical. This
       // is creation-time (mpv can't switch vo live), so it's read here per open.
       vo: _resolveVideoOutput(),
-      // TV-ONLY: cap the video OUTPUT to 720p. On old TVs the frame is still
-      // hardware-decoded, but the weak GPU chokes compositing a full 1080p/4K
-      // texture every frame → visible playback lag. Capping the render size is
-      // media_kit's documented performance lever ("substantial performance
-      // improvements if a small width & height is specified"). Phones are
-      // untouched — null keeps full-resolution output as before.
-      width: sl<AppMode>().isTv ? 1280 : null,
-      height: sl<AppMode>().isTv ? 720 : null,
+      // No width/height: the TV-only 720p output cap is gone, and Windows
+      // keeps full-resolution output (null) as it always did.
     ),
   );
 
@@ -1832,16 +1824,9 @@ class PlayerCubit extends Cubit<PlayerState> {
             p >= prefetchAt) {
           _prefetchedNextForIndex = idx;
           final nextUrl = _episodeUrl(episodes[idx + 1]);
-          if (sourceId == stremioSourceId &&
-              Platform.isAndroid &&
-              sl.isRegistered<StremioProvider>()) {
-            unawaited(
-              sl<StremioProvider>().prefetchVideoSources(
-                nextUrl,
-                allowTorrent: true,
-              ),
-            );
-          } else if (sourceId == ZmodeIds.sourceId) {
+          // The Android-only Stremio torrent prefetch is gone: on Windows a
+          // Stremio episode prefetches through SourceRepository like the rest.
+          if (sourceId == ZmodeIds.sourceId) {
             // Z Mode used to skip this entirely, because SourceRepository's
             // own prefetch throws for the zm pseudo source — so every episode
             // of a binge paid the full resolve again (7.3s median across 139
@@ -4720,16 +4705,9 @@ class PlayerCubit extends Cubit<PlayerState> {
   Future<List<VideoSource>> _resolveNoted(String epUrl) async {
     final sw = Stopwatch()..start();
     try {
-      final out =
-          sourceId == stremioSourceId &&
-              Platform.isAndroid &&
-              sl.isRegistered<StremioProvider>()
-          ? await sl<StremioProvider>().getVideoSources(
-              epUrl,
-              fast: true,
-              allowTorrent: true,
-            )
-          : await _resolveSources(epUrl);
+      // Windows resolves every source (Stremio included) through
+      // [_resolveSources]; the direct Stremio torrent path was Android only.
+      final out = await _resolveSources(epUrl);
       sw.stop();
       debugPrint(
         '[player-timing] resolve ${sw.elapsedMilliseconds}ms (${out.length} links)',
@@ -5866,20 +5844,15 @@ class PlayerCubit extends Cubit<PlayerState> {
         return false;
       }
       final name = 'Zangetsu_${DateTime.now().millisecondsSinceEpoch}';
-      // Saving needs no runtime permission on Android 10+; on older Android /
-      // iOS the first attempt throws accessDenied — request, then retry once.
+      // Kept as before: if access is denied, request it and retry once.
       try {
         await Gal.putImageBytes(bytes, name: name);
       } on GalException {
         await Gal.requestAccess();
         await Gal.putImageBytes(bytes, name: name);
       }
-      // Windows has no gallery; there the image lands in Pictures.
-      _toast(
-        defaultTargetPlatform == TargetPlatform.windows
-            ? 'Saved to Pictures'
-            : 'Saved to gallery',
-      );
+      // Windows has no gallery; the image lands in Pictures.
+      _toast('Saved to Pictures');
       return true;
     } catch (_) {
       _toast('Screenshot failed');

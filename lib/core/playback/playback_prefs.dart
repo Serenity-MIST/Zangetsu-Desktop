@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:hive/hive.dart';
@@ -139,13 +137,10 @@ enum TvDecoderMode {
   }
 }
 
-DecoderPlatform get currentDecoderPlatform {
-  if (Platform.isAndroid) return DecoderPlatform.android;
-  if (Platform.isIOS || Platform.isMacOS) return DecoderPlatform.apple;
-  if (Platform.isWindows) return DecoderPlatform.windows;
-  if (Platform.isLinux) return DecoderPlatform.linux;
-  return DecoderPlatform.other;
-}
+/// The decoder family of the platform actually running. The Windows build
+/// only runs on Windows, so this is always [DecoderPlatform.windows]; the other
+/// values stay for [resolveHwdec]'s per-platform mapping.
+DecoderPlatform get currentDecoderPlatform => DecoderPlatform.windows;
 
 /// The mpv `hwdec` value for decoder [choice] on [platform].
 ///
@@ -613,9 +608,11 @@ class PlaybackPrefs {
   /// devices whose GPU driver can't run that renderer the video is black while
   /// audio and controls work fine, and no source or decoder change helps —
   /// this is the only knob that does. TV is unaffected (it doesn't use mpv).
-  String get videoOutput => Platform.isWindows
-      ? 'auto'
-      : _box.get('videoOutput', defaultValue: 'auto') as String;
+  ///
+  /// The Windows build always reads 'auto': Windows always embeds mpv through
+  /// libmpv (see [resolveVideoOutput]), so a stored phone pick never applies.
+  /// The stored value is left untouched so a phone backup keeps it.
+  String get videoOutput => 'auto';
   Future<void> setVideoOutput(String value) => _box.put('videoOutput', value);
 
   /// The mpv `hwdec` property value for the current [videoDecoder] choice, for
@@ -681,7 +678,7 @@ class PlaybackPrefs {
   String get videoBufferSize {
     final value =
         _box.get('videoBufferSize', defaultValue: 'default') as String;
-    return Platform.isWindows && value == 'max' ? 'high' : value;
+    return value == 'max' ? 'high' : value;
   }
 
   Future<void> setVideoBufferSize(String value) =>
@@ -731,7 +728,7 @@ class PlaybackPrefs {
   /// Whether the Custom buffer values drive mpv. Windows keeps its presets
   /// (Custom is the Android/TV page), so a restored phone backup with Custom
   /// on can't change Windows buffering.
-  bool get _customBufferApplies => customBufferEnabled && !Platform.isWindows;
+  bool get _customBufferApplies => false;
 
   /// Back to the stock numbers (the same ones ExoPlayer starts with).
   Future<void> resetCustomBuffer() => _box.putAll(<String, int>{
@@ -846,7 +843,6 @@ class PlaybackPrefs {
   /// readahead stay. Any size the user chose in Settings still wins, and
   /// phones and TV keep the normal default.
   bool get _lightWindowsBuffer =>
-      Platform.isWindows &&
       DesktopMemory.isLowMemory &&
       !_box.containsKey('videoBufferSize');
 

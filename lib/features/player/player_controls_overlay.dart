@@ -340,20 +340,6 @@ class _ControlsOverlay extends StatelessWidget {
                                   ),
                                 // Windows always samples the glow, so it has
                                 // no ambient switch here.
-                                if (defaultTargetPlatform !=
-                                    TargetPlatform.windows)
-                                  _MoreRow(
-                                    icon: ambientActive
-                                        ? Icons.gradient_rounded
-                                        : Icons.gradient_outlined,
-                                    label: ambientActive
-                                        ? ctx.l10n.ambientPlayer
-                                        : '${ctx.l10n.ambientPlayer} · ${ctx.l10n.off}',
-                                    onTap: () {
-                                      Navigator.pop(ctx);
-                                      onAmbientToggle();
-                                    },
-                                  ),
                               ],
                             ),
                           ),
@@ -393,27 +379,8 @@ class _ControlsOverlay extends StatelessWidget {
         case 'cast':
           // Android only, and only where the Cast framework is actually
           // supported — the setting decides placement, not availability.
-          if (Platform.isAndroid) {
-            out.add(
-              AnimatedBuilder(
-                animation: sl<CastController>(),
-                builder: (context, _) {
-                  final castCtrl = sl<CastController>();
-                  if (!castCtrl.castSupported) return const SizedBox.shrink();
-                  return IconButton(
-                    icon: Icon(
-                      castCtrl.state == CastState.connected
-                          ? Icons.cast_connected
-                          : Icons.cast,
-                      color: Colors.white,
-                    ),
-                    tooltip: context.l10n.cast,
-                    onPressed: () => castCtrl.pickDevice(),
-                  );
-                },
-              ),
-            );
-          }
+          // Nothing on Windows (Cast is Android-only).
+          break;
         case 'info':
           if (onInfo != null) {
             out.add(
@@ -470,17 +437,11 @@ class _ControlsOverlay extends StatelessWidget {
       case 'fit':
         return (_fitIcon(zoomLabel), 'Aspect ratio · $zoomLabel', onZoom);
       case 'rotate':
-        if (Platform.isWindows) {
-          return (
-            Icons.fullscreen_rounded,
-            'Fullscreen · F / F11',
-            DesktopWindow.toggleFullscreen,
-          );
-        }
+        // On Windows the rotate slot is the fullscreen toggle.
         return (
-          Icons.screen_rotation_rounded,
-          portraitMode ? 'Landscape' : 'Portrait',
-          onRotate,
+          Icons.fullscreen_rounded,
+          'Fullscreen · F / F11',
+          DesktopWindow.toggleFullscreen,
         );
       case 'decoder':
         return (Icons.memory_rounded, 'Decoder · $decoderLabel', onDecoder);
@@ -520,7 +481,7 @@ class _ControlsOverlay extends StatelessWidget {
     PlayerCubit c, {
     required Widget Function(BuildContext context, bool buffering) builder,
   }) {
-    if (defaultTargetPlatform == TargetPlatform.windows) {
+    // Windows always uses the desktop gate.
       return DesktopBufferingGate(
         bufferingStream: c.player.stream.buffering,
         initialBuffering: c.player.state.buffering,
@@ -532,12 +493,6 @@ class _ControlsOverlay extends StatelessWidget {
         initialFrameUp: (c.player.state.width ?? 0) > 0,
         builder: builder,
       );
-    }
-    return StreamBuilder<bool>(
-      stream: c.player.stream.buffering,
-      builder: (context, bSnap) =>
-          builder(context, bSnap.data ?? c.player.state.buffering),
-    );
   }
 
   /// Turns saved control ids into real buttons.
@@ -569,7 +524,7 @@ class _ControlsOverlay extends StatelessWidget {
     final epName = playerHeaderEpisodeName(
       ep,
       epNum,
-      windows: defaultTargetPlatform == TargetPlatform.windows,
+      windows: true,
     );
     final hasEpName = epName != null;
     // Line 1 = show name (falls back to "Episode N" when no show title).
@@ -788,17 +743,7 @@ class _ControlsOverlay extends StatelessWidget {
                     ),
                   // Episodes and ⋮ More live in the bottom bar now — a second
                   // copy up here just split the same action across two places.
-                  // Lock stays: it's the one control you want reachable without
-                  // looking down at the bar you're about to hide.
-                  if (!Platform.isWindows)
-                    IconButton(
-                      icon: const Icon(
-                        Icons.lock_open_rounded,
-                        color: Colors.white,
-                      ),
-                      tooltip: context.l10n.lockControls,
-                      onPressed: onLock,
-                    ),
+                  // The touch lock button is not shown on Windows.
                   IconButton(
                     icon: const Icon(
                       Icons.settings_rounded,
@@ -868,10 +813,6 @@ class _ControlsOverlay extends StatelessWidget {
                       // don't twitch every time playback stalls.
                       if (buffering) {
                         // Windows keeps the spinner before the first frame.
-                        if (defaultTargetPlatform != TargetPlatform.windows &&
-                            (frame.data ?? 0) <= 0) {
-                          return const SizedBox(width: 58, height: 58);
-                        }
                         return const SizedBox(
                           width: 58,
                           height: 58,
@@ -1134,7 +1075,7 @@ class _ControlsOverlay extends StatelessWidget {
                           final wanted =
                               groupWidth(left.length) +
                               groupWidth(right.length) +
-                              (Platform.isWindows ? 100 : 0);
+                              100; // room for the Windows volume slider
 
                           if (wanted <= constraints.maxWidth) {
                             return Row(
@@ -1471,11 +1412,5 @@ class _ShowAfterFirstFrameState extends State<_ShowAfterFirstFrame> {
   @override
   Widget build(BuildContext context) =>
       // Windows shows the title right away, as it always has.
-      defaultTargetPlatform == TargetPlatform.windows
-      ? widget.child
-      : AnimatedOpacity(
-          opacity: _shown ? 1 : 0,
-          duration: const Duration(milliseconds: 250),
-          child: widget.child,
-        );
+      widget.child;
 }

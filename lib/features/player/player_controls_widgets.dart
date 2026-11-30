@@ -27,9 +27,6 @@ class _SkipButtonState extends State<_SkipButton>
   )..forward();
   bool _pressed = false;
 
-  /// Windows: the skip runs on the mouse press itself (see [build]).
-  bool get _windows => defaultTargetPlatform == TargetPlatform.windows;
-
   @override
   void dispose() {
     _ctrl.dispose();
@@ -66,15 +63,14 @@ class _SkipButtonState extends State<_SkipButton>
             // sometimes did nothing. The InkWell stays for the hover and
             // press look only.
             child: Listener(
-              onPointerDown: _windows
-                  ? (e) {
-                      if (e.buttons & kPrimaryMouseButton == 0) return;
-                      AppLogger.instance.log('[skip] pressed: ${widget.label}');
-                      widget.onTap();
-                    }
-                  : null,
+              onPointerDown: (e) {
+                if (e.buttons & kPrimaryMouseButton == 0) return;
+                AppLogger.instance.log('[skip] pressed: ${widget.label}');
+                widget.onTap();
+              },
               child: InkWell(
-                onTap: _windows ? () {} : widget.onTap,
+                // The skip itself fires in onPointerDown above.
+                onTap: () {},
                 onTapDown: (_) => setState(() => _pressed = true),
                 onTapCancel: () => setState(() => _pressed = false),
                 onTapUp: (_) => setState(() => _pressed = false),
@@ -132,9 +128,6 @@ class _PlayerSegmentSkipButtonState extends State<PlayerSegmentSkipButton>
     _timer.forward();
   }
 
-  /// Windows: the skip runs on the mouse press itself (see [build]).
-  bool get _windows => defaultTargetPlatform == TargetPlatform.windows;
-
   @override
   void dispose() {
     _timer.dispose();
@@ -171,15 +164,14 @@ class _PlayerSegmentSkipButtonState extends State<PlayerSegmentSkipButton>
           // sometimes did nothing. The InkWell stays for the hover and
           // press look only.
           child: Listener(
-            onPointerDown: _windows
-                ? (e) {
-                    if (e.buttons & kPrimaryMouseButton == 0) return;
-                    AppLogger.instance.log('[skip] pressed: ${widget.label}');
-                    widget.onTap();
-                  }
-                : null,
+            onPointerDown: (e) {
+              if (e.buttons & kPrimaryMouseButton == 0) return;
+              AppLogger.instance.log('[skip] pressed: ${widget.label}');
+              widget.onTap();
+            },
             child: InkWell(
-              onTap: _windows ? () {} : widget.onTap,
+              // The skip itself fires in onPointerDown above.
+              onTap: () {},
               child: Stack(
                 alignment: Alignment.center,
                 children: [
