@@ -7,8 +7,6 @@ import 'download_source_lookup.dart';
 import '../downloads/download_size_preview.dart';
 import '../../core/download/download_server_preference.dart';
 import 'dart:async';
-import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:hive_flutter/hive_flutter.dart';
 import 'dart:io';
@@ -17,7 +15,6 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cue/cue.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
-import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -30,14 +27,9 @@ import '../../core/zmode/season_chain.dart';
 import '../../core/zmode/metadata_provider_prefs.dart';
 import '../../core/ui/adaptive_layout.dart';
 import '../../core/ui/poster_card.dart';
-import '../../core/metadata/title_badges.dart';
-import 'letterbox_detector.dart';
-import '../../core/ui/backdrop_focus.dart';
-import '../../core/ui/image_fade.dart';
 import '../../core/ui/detail_prefs.dart';
 import '../../core/ui/poster_palette.dart';
 import '../../core/ui/mobile_hero_art.dart';
-import '../../core/ui/tmdb_hero_banner.dart';
 import '../../core/ui/progressive_artwork.dart';
 import '../../core/metadata/synopsis.dart';
 import '../../core/models/film.dart';
@@ -68,12 +60,9 @@ import '../../core/ui/jump_prompt.dart';
 import '../../core/cache/app_image_cache.dart';
 import '../../core/di/injector.dart';
 import '../../core/discord/discord_rpc.dart';
-import '../../core/mihon/mihon_extension_service.dart';
-import '../../core/mangayomi/mangayomi_cloudflare.dart';
 import '../../core/metadata/episode_metadata_service.dart';
 import '../../core/metadata/metadata_enrichment.dart';
 import '../../core/metadata/title_logo_service.dart';
-import '../../core/notify/notification_service.dart';
 import '../../core/notify/subscription_store.dart';
 import '../../core/share/share_link.dart';
 import '../../core/download/chapter_download.dart';
@@ -110,14 +99,12 @@ import '../../core/playback/library_repair.dart';
 import '../../core/ui/episode_player_sheet.dart';
 import '../../core/ui/list_status_sheet.dart';
 import '../../core/ui/tracker_list_sheet.dart';
-import '../../core/ui/tracker_sync_sheet.dart';
 import '../../core/tracker/airing_countdown.dart';
 import '../../core/tracker/tracker.dart';
 import '../../core/tracker/tracker_binding_store.dart';
 import '../../core/tracker/tracker_hub.dart';
 import '../../core/stremio/stremio_manager.dart';
 import '../../core/stremio/stremio_ref.dart';
-import '../../core/stremio/stremio_stream_mapping.dart';
 import '../../core/playback/playback_prefs.dart';
 import '../player/mpv_player_pool.dart';
 import '../../core/playback/resume_store.dart';
@@ -138,8 +125,6 @@ import '../../core/repository/source_repository.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/trailer/trailer_service.dart';
-import '../../core/tv/tv_focusable.dart';
-import '../../core/tv/tv_list_focusable.dart';
 import '../../core/zmode/metadata_repository.dart';
 import '../../core/zmode/source_matcher.dart';
 import '../../core/ui/source_switcher.dart';
@@ -178,16 +163,6 @@ part 'detail_episodes.dart';
 part 'detail_sheets.dart';
 part 'detail_tabs.dart';
 part 'detail_skeleton.dart';
-
-Future<void> _changeEpisodeVersion(
-  BuildContext context,
-  String category,
-) async {
-  final switched = await context.read<DetailCubit>().setCategory(category);
-  if (!switched && context.mounted) {
-    showAppToast(context, context.l10n.somethingWentWrong);
-  }
-}
 
 /// Last-resort friendly name for a [sourceId] that's neither a loaded JS nor CS
 /// provider (e.g. its source was uninstalled): drop the `cs:` prefix and the
@@ -660,79 +635,6 @@ class _DetailViewState extends State<_DetailView>
   /// Windows compact hero extent, also used by collapse tracking and skeletons.
   static const double _expandedHeight = 200;
 
-  /// Banner height: tall, scaling with the screen width (about 490px on a
-  /// typical phone). Set from the screen size each time the page builds.
-  double _heroHeight = 320;
-  static double _heroFor(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    final h = (size.width * 1.25).clamp(380.0, 560.0);
-    if (!isTabletLayout(context)) return h;
-    // Tablet: the same banner, but never taller than ~60% of the screen so
-    // Play and the source row are still on screen without scrolling.
-    if (isWideTabletLayout(context)) {
-      // Wide: a shorter banner, so the buttons and the tabs start on screen.
-      return (size.height * 0.45).clamp(300.0, 560.0);
-    }
-    return h.clamp(380.0, math.max(380.0, size.height * 0.6));
-  }
-
-  /// Tablet only. Below ~840dp wide: the same single column as the phone,
-  /// centred at a readable width. Wider: everything shares one left edge (title
-  /// on the banner, a left column of buttons, then the tabs and content across
-  /// the width). A phone gets [slivers] back as is.
-  List<Widget> _tabletSlivers(BuildContext context, List<Widget> slivers) {
-    if (!isTabletLayout(context)) return slivers;
-    if (isWideTabletLayout(context) && slivers.length >= 3) {
-      // Wide: one left-aligned column of buttons under the banner, on the same
-      // edge as the title above and the tabs below.
-      final inset =
-          wideSideInset(context) - 16; // the blocks carry their own 16
-      return [
-        for (var i = 0; i < slivers.length; i++)
-          if (i > 0 &&
-              i < slivers.length - 1 &&
-              slivers[i] is SliverToBoxAdapter &&
-              (slivers[i] as SliverToBoxAdapter).child != null)
-            SliverToBoxAdapter(
-              child: Align(
-                alignment: Alignment.topLeft,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: 520 + inset),
-                  child: Padding(
-                    padding: EdgeInsets.only(left: inset),
-                    child: (slivers[i] as SliverToBoxAdapter).child,
-                  ),
-                ),
-              ),
-            )
-          else
-            slivers[i],
-      ];
-    }
-    return [
-      for (final s in slivers)
-        if (s is SliverToBoxAdapter && s.child != null)
-          SliverToBoxAdapter(child: tabletColumn(context, s.child!))
-        else
-          s,
-    ];
-  }
-
-  /// The tab pages as the NestedScrollView body.
-  Widget _tabletBody(BuildContext context, Widget pages) {
-    if (!isTabletLayout(context)) return pages;
-    if (isWideTabletLayout(context)) {
-      // The tabs' own 16 + this gives the same left edge as everything above.
-      final w = MediaQuery.sizeOf(context).width;
-      final side = math.max(0.0, (w - kWideContentWidth) / 2) + 16;
-      return Padding(
-        padding: EdgeInsets.symmetric(horizontal: side),
-        child: pages,
-      );
-    }
-    return tabletColumn(context, pages);
-  }
-
   bool _showAppBarTitle = false;
   bool _hasEntered = false;
   Animation<double>? _routeAnimation;
@@ -1032,24 +934,6 @@ class _DetailViewState extends State<_DetailView>
             _pullFrom * (1 - Curves.easeOutCubic.transform(_pullBack.value));
       });
 
-  static const double _maxPull = 160;
-
-  bool _onScrollNotification(ScrollNotification n) {
-    if (n.metrics.axis != Axis.vertical) return false;
-    if (n is OverscrollNotification &&
-        n.overscroll < 0 &&
-        n.dragDetails != null) {
-      // Pulling down while already at the top: the page does not move, the
-      // banner grows instead. Halved, so it feels like pulling on rubber.
-      _pullBack.stop();
-      _pull.value = (_pull.value - n.overscroll * 0.55).clamp(0, _maxPull);
-    } else if (n is ScrollEndNotification && _pull.value > 0) {
-      _pullFrom = _pull.value;
-      _pullBack.forward(from: 0);
-    }
-    return false;
-  }
-
   late final ScrollController _scrollController = ScrollController()
     ..addListener(_onScroll);
 
@@ -1120,11 +1004,6 @@ class _DetailViewState extends State<_DetailView>
   /// page when the Title artwork toggle is on; the service caches hits in
   /// memory + Hive, so repeat opens don't pop.
   String? _logoUrl;
-
-  /// TMDB backdrop for an AniList anime (keyed by item id), once resolved —
-  /// AniList's own `bannerImage` is often missing or low-res. No entry keeps
-  /// today's banner.
-  final Map<String, String> _tmdbBanners = {};
 
   /// Resolve once; only the hero listens for the result.
   void _resolveTrailer(MediaDetail detail) {
@@ -1293,22 +1172,6 @@ class _DetailViewState extends State<_DetailView>
         setState(() => _logoUrl = url);
       }
     } catch (_) {}
-  }
-
-  /// Best-effort TMDB backdrop lookup for an AniList anime. No-op for every
-  /// other provider — their own banner is already good.
-  void _loadTmdbBanner() {
-    final item = widget.item;
-    loadTmdbBanners(
-      [item],
-      _tmdbBanners,
-      context: context,
-      mounted: () =>
-          mounted &&
-          widget.item.id == item.id &&
-          widget.item.sourceId == item.sourceId,
-      onResolved: (id, url) => setState(() => _tmdbBanners[id] = url),
-    );
   }
 
   @override
@@ -1902,35 +1765,6 @@ class _DetailViewState extends State<_DetailView>
       return const [];
     } finally {
       if (mounted) Navigator.of(context, rootNavigator: true).pop();
-    }
-  }
-
-  /// Feeds late mirrors into an open Play-mirror sheet. CloudStream keeps
-  /// resolving after the first link; everything else reports done at once, so
-  /// this ends on the first poll for them. Capped so it can never spin.
-  Future<void> _pollMoreMirrors(
-    Episode ep,
-    ValueNotifier<List<VideoSource>> live,
-    ValueNotifier<bool> loadingMore,
-    bool Function() closed,
-  ) async {
-    final repo = sl<CatalogueRepository>();
-    final deadline = DateTime.now().add(const Duration(seconds: 25));
-    try {
-      while (!closed() && DateTime.now().isBefore(deadline)) {
-        final r = await repo.polledSources(
-          ep.url,
-          sourceId: widget.item.sourceId,
-        );
-        if (closed()) return;
-        final seen = {for (final s in live.value) s.url};
-        final fresh = r.sources.where((s) => !seen.contains(s.url)).toList();
-        if (fresh.isNotEmpty) live.value = [...live.value, ...fresh];
-        if (r.done) return;
-        await Future<void>.delayed(const Duration(milliseconds: 900));
-      }
-    } finally {
-      if (!closed()) loadingMore.value = false;
     }
   }
 
@@ -3174,24 +3008,6 @@ class _DetailViewState extends State<_DetailView>
     Navigator.of(
       context,
     ).push(MaterialPageRoute(builder: (_) => TrailerScreen(videoId: videoId)));
-  }
-
-  /// Netflix-style download label for the FIRST episode of the current season,
-  /// e.g. "Download S1:E1". Falls back to a plain "Download" when there are no
-  /// episodes to reference. (No downloads yet — label only; the button snacks.)
-  String _downloadLabel(
-    AppLocalizations l10n,
-    List<Episode> seasonEps,
-    bool hasMultipleSeasons,
-    int currentSeason,
-  ) {
-    if (seasonEps.isEmpty) return l10n.download;
-    final first = seasonEps.first;
-    final epNum = first.number?.toInt() ?? 1;
-    if (hasMultipleSeasons) {
-      return l10n.downloadSeasonEpisode(currentSeason, epNum);
-    }
-    return l10n.downloadEpisodeLabel(epNum);
   }
 
   /// Whether video progress exists at all for this title — the jump prompt has
@@ -4960,18 +4776,6 @@ class _ShowOnlineButton extends StatelessWidget {
       ),
     );
   }
-}
-
-/// What a detail page shows until it has loaded: the page colour and one
-/// circular loader in the middle of the whole screen.
-class _DetailLoading extends StatelessWidget {
-  const _DetailLoading();
-
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: AppColors.bg,
-    child: const Center(child: _AppSpinner()),
-  );
 }
 
 /// The bar shown when a detail page only half-loaded.

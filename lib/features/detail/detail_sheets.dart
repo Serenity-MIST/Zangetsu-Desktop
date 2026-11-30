@@ -19,7 +19,6 @@ String _sourceName(AppLocalizations l10n, VideoSource s, int index) {
 // and lists them so the user downloads a specific, real link. Returns the
 // chosen VideoSource via pop. HLS sources are shown disabled (phase 2).
 typedef _SingleDownloadChoice = SingleEpisodeDownloadChoice;
-typedef _SourcePickerSheet = EpisodeDownloadSourceSheet;
 
 // Download sheet — season dropdown (multi-season) + a real SOURCE/quality list
 // (resolved from the season's first episode, like the player) + tappable

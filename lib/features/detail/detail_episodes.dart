@@ -1711,8 +1711,6 @@ class _EpisodesHeader extends StatelessWidget {
   }
 }
 
-enum _EpisodesHeaderAction { refresh, reverseList }
-
 // Dark, rounded-top bottom sheet listing the available seasons with a coral
 // check on the current one. Returns the picked season via Navigator.pop.
 class _SeasonSheet extends StatelessWidget {
