@@ -189,6 +189,31 @@ class TitleLogoService {
         : null;
   }
 
+  /// The TMDB id of [item] and whether it lives in TMDB's tv namespace, or
+  /// null when the item has no TMDB id at all (then a title search is used).
+  ///
+  /// TMDB movie and tv ids overlap: movie 5920 is "Le Mans" while tv 5920 is
+  /// "The Mentalist". Saved rows (history, My List, tracker lists) often keep
+  /// the id but drop [MediaItem.tmdbIsTv], so a series came back as a movie
+  /// and showed another title's logo. A metadata url (`zm://tv/tmdb:5920`)
+  /// names the kind outright, so it wins over the flag; the flag is only used
+  /// when the url says nothing (a source item, or an anime url).
+  static ({int id, bool isTv})? tmdbRefFor(MediaItem item) {
+    final show = ZmodeIds.parseShow(item.url);
+    var id = item.tmdbId;
+    // A `tmdb:` metadata id is the title itself, so it beats a stale field.
+    if (show != null && show.id.startsWith('tmdb:')) {
+      id = int.tryParse(show.id.substring(5)) ?? id;
+    }
+    if (id == null) return null;
+    final isTv = switch (show?.kind) {
+      ZKind.tv => true,
+      ZKind.movie => false,
+      _ => item.tmdbIsTv,
+    };
+    return (id: id, isTv: isTv);
+  }
+
   static String _key(MediaItem item) => item.tmdbId != null
       ? 'id:${item.tmdbId}:${item.tmdbIsTv}'
       : 'q:${(item.englishTitle ?? item.title).toLowerCase()}';
