@@ -103,7 +103,7 @@ class FeaturedHero extends StatefulWidget {
 
   /// Optional button decorator for TV D-pad focus.  When supplied, each hero
   /// action button (Play, My List, Info) is passed through this builder so TV
-  /// callers can inject [TvFocusable] focus around the buttons without altering
+  /// callers can inject [DesktopFocusable] focus around the buttons without altering
   /// phone behaviour in any way.
   ///
   /// [autofocus] is true only for the primary Play button.
@@ -421,7 +421,7 @@ class _FeaturedHeroState extends State<FeaturedHero> {
                 // Single action row — Play + inline My List (info is on the
                 // title tap / long-press), so the overlay stays compact.
                 // Each button is passed through [_wrap] so TV callers can
-                // inject TvFocusable focus without changing phone behaviour.
+                // inject DesktopFocusable focus without changing phone behaviour.
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,

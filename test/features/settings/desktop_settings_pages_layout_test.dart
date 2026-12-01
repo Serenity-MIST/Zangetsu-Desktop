@@ -17,7 +17,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:hive/hive.dart';
 import 'package:watch_app/core/anilist/anilist_service.dart';
-import 'package:watch_app/core/app_mode.dart';
 import 'package:watch_app/core/desktop/desktop_chrome_colors.dart';
 import 'package:watch_app/core/desktop/desktop_prefs.dart';
 import 'package:watch_app/core/desktop/desktop_shortcut_catalog.dart';
@@ -214,7 +213,6 @@ void main() {
     GetIt.instance
       ..registerSingleton<NavPrefs>(NavPrefs())
       ..registerSingleton<ViewerProfileStore>(ViewerProfileStore())
-      ..registerSingleton<AppMode>(AppMode(isTv: false))
       ..registerSingleton<SearchPrefs>(_StubSearchPrefs())
       ..registerSingleton<ProviderRegistry>(_StubProviderRegistry())
       ..registerSingleton<AniListService>(_StubAniList())

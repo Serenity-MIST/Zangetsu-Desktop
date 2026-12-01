@@ -460,21 +460,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
       actions: [
         // Also offer the log as a file, since Windows has no share sheet
         // worth using.
-        TvAlertAction(
+        AppAlertAction(
           label: 'Save a copy',
           onTap: () {
             Navigator.of(context, rootNavigator: true).pop();
             _shareLogs();
           },
         ),
-        TvAlertAction(
+        AppAlertAction(
           label: context.l10n.copy,
           onTap: () {
             Clipboard.setData(ClipboardData(text: ref));
             Navigator.of(context, rootNavigator: true).pop();
           },
         ),
-        TvAlertAction(
+        AppAlertAction(
           label: context.l10n.ok,
           primary: true,
           autofocus: true,
