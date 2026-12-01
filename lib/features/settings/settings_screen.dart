@@ -1,5 +1,4 @@
 import '../../core/ui/nav_prefs.dart';
-import '../../core/desktop/desktop_prefs.dart';
 import '../../core/ui/desktop_hover.dart';
 import '../../core/ui/desktop_settings_row_target.dart';
 import 'desktop_settings_navigation.dart';
@@ -1384,31 +1383,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
         },
       );
 
-  /// set-8: the section the sidebar shows as selected. An explicit choice
-  /// wins; otherwise the section used last time (DesktopPrefs), and Account
-  /// only on a first visit. A section this platform does not show (or one
-  /// saved by another build) falls back too.
+  /// The section the sidebar shows as selected. A section opened on purpose
+  /// during this visit (sidebar click, keys, or a caller that opens a given
+  /// section) wins; otherwise Settings always starts fresh on the first
+  /// section, Account & sync. The last visited section is deliberately NOT
+  /// remembered between visits (it used to be, via DesktopPrefs; set-8).
   String _desktopSelectedSection(
     List<_SettingsEntry> entries,
     SettingsState state,
   ) {
+    // Only a section this platform actually shows can be selected.
     bool shown(String? id) =>
         id != null && entries.any((entry) => entry.section == id);
     if (shown(state.openSection)) return state.openSection!;
-    final last = DesktopPrefs.lastSettingsSection;
-    if (shown(last)) return last!;
+    // Fresh visit: always the first section, at its root.
     return SettingsSection.account;
   }
 
-  /// Sidebar click, arrow key or Ctrl+number: show [section] from its root,
-  /// clear any search, and remember it for next time (set-8).
+  /// Sidebar click, arrow key or Ctrl+number: show [section] from its root
+  /// and clear any search. Nothing is saved, so the next visit to Settings
+  /// starts on Account & sync again.
   void _openDesktopSection(String section) {
     _desktopNavigator.currentState?.popUntil((r) => r.isFirst);
     _searchCtrl.clear();
     _settingsCubit.setQuery('');
     _settingsCubit.open(section);
     _syncShellBackIntercept();
-    unawaited(DesktopPrefs.setLastSettingsSection(section));
   }
 
   /// Typing in the sidebar search shows results in place of whatever page
