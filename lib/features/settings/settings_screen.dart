@@ -63,6 +63,7 @@ import 'reader_settings_screen.dart';
 import 'keyboard_shortcuts_screen.dart';
 import 'window_system_settings_screen.dart';
 import '../../core/provider/provider_registry.dart';
+import '../sources/installed_source_count.dart';
 import '../../core/state/active_source_cubit.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/locale/app_language_picker.dart';
@@ -207,8 +208,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     shellBackIntercepted.value = false;
     super.dispose();
   }
-
-  ProviderRegistry get _registry => sl<ProviderRegistry>();
 
   /// Pushes [screen] onto the workspace's nested navigator, beside the
   /// settings sidebar.
@@ -853,7 +852,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       section: SettingsSection.sources,
       icon: Icons.dns_rounded,
       title: l10n.providers,
-      subtitle: l10n.providersEnabledCount(enabledCount),
+      // Every installed source (CloudStream, Aniyomi, Mihon, LNReader, ...),
+      // the same number the Providers hub shows. Only this row redraws when a
+      // source is installed or removed.
+      liveSubtitle: installedSourcesListenable(),
+      subtitleOf: () => l10n.providersInstalledCount(installedSourceCount()),
       keywords:
           'providers sources extensions plugins cloudstream aniyomi repository',
       onTap: () async {
@@ -1236,7 +1239,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final enabledCount = _registry.getAll().where((e) => e.enabled).length;
     final connectedCount = _connectedTrackerCount;
 
     // Rebuild on theme changes (accent, background, pure black) so the
@@ -1248,7 +1250,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         // Single source of truth for the sections and the search filter.
         _buildSettingsEntries(
           l10n: context.l10n,
-          enabledCount: enabledCount,
           connectedCount: connectedCount,
         ),
       ),
@@ -1693,10 +1694,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (entry.matches(query))
           _DesktopResult(
             title: entry.title,
-            subtitle: entry.subtitle,
+            subtitle: entry.currentSubtitle,
             icon: entry.icon,
             trailing: entry.trailing,
             open: () => entry.onTap?.call(),
+            entry: entry,
           ),
       for (final leaf in settingsLeaves)
         if (byId.containsKey(leaf.parentId) &&
@@ -1880,8 +1882,23 @@ class _SettingsEntry {
   /// [q] is already lower-cased by the caller. Every word of [q] must appear,
   /// in any order.
   bool matches(String q) {
-    final text = '$title ${subtitle ?? ''} $keywords $section';
+    final text = '$title ${currentSubtitle ?? ''} $keywords $section';
     return settingsQueryMatches(text, q, allWords: true);
+  }
+
+  /// The subtitle to show right now: the live one when [subtitleOf] is set,
+  /// otherwise the fixed [subtitle].
+  String? get currentSubtitle => subtitleOf?.call() ?? subtitle;
+
+  /// Draws [row] with the current subtitle and, when [liveSubtitle] is set,
+  /// redraws just that row whenever it fires.
+  Widget buildRow(Widget Function(String? subtitle) row) {
+    final live = liveSubtitle;
+    if (live == null) return row(currentSubtitle);
+    return ListenableBuilder(
+      listenable: live,
+      builder: (context, _) => row(currentSubtitle),
+    );
   }
 }
 
@@ -1894,6 +1911,7 @@ class _DesktopResult {
     required this.open,
     this.subtitle,
     this.trailing,
+    this.entry,
   });
 
   final String title;
@@ -1901,4 +1919,8 @@ class _DesktopResult {
   final IconData icon;
   final Widget? trailing;
   final VoidCallback open;
+
+  /// The row this result shows, when it is a whole row (not a leaf). Lets a
+  /// live row (Providers) keep its subtitle current in the results too.
+  final _SettingsEntry? entry;
 }
