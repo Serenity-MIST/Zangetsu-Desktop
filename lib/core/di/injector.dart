@@ -610,6 +610,9 @@ Future<void> initDependencies({
       addonLogoFor: (item) => sl.isRegistered<StremioProvider>()
           ? sl<StremioProvider>().titleLogoFor(item)
           : Future.value(null),
+      // Measure each logo's darkness from the shared image disk cache, so a
+      // black logo is swapped for a light one or drawn white.
+      logoBytes: TitleLogoService.diskCacheBytes,
     ),
   );
 
