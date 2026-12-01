@@ -5899,6 +5899,9 @@ void showSnapshotSavedNotice(BuildContext context, String path) {
         behavior: SnackBarBehavior.floating,
         width: 460,
         duration: const Duration(seconds: 6),
+        // With an action this Flutter keeps the SnackBar up until it is
+        // tapped; the snapshot notice must leave by itself after [duration].
+        persist: false,
         content: const Text(message),
         action: SnackBarAction(
           label: 'Show in folder',

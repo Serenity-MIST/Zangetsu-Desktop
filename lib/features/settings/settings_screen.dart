@@ -555,6 +555,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         SnackBar(
           key: const ValueKey('logs-saved-snackbar'),
           duration: const Duration(seconds: 8),
+          // With an action this Flutter keeps the SnackBar up until it is
+          // tapped; the logs notice must leave by itself after [duration].
+          persist: false,
           // A bounded floating toast instead of a window-wide bar.
           behavior: SnackBarBehavior.floating,
           width: 640,

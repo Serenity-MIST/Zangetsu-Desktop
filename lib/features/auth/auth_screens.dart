@@ -38,6 +38,10 @@ bool requireLogin(BuildContext context, {String? action}) {
       SnackBar(
         backgroundColor: AppColors.surface2,
         behavior: SnackBarBehavior.floating,
+        // With an action this Flutter keeps the SnackBar up until it is
+        // tapped; the sign-in prompt must leave by itself after [duration].
+        duration: const Duration(seconds: 6),
+        persist: false,
         content: Text(
           context.l10n.signInToAction(act),
           style: AppText.body.copyWith(color: Colors.white),

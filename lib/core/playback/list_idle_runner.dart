@@ -339,6 +339,9 @@ class ListIdleRunner {
       content: Text(message),
       behavior: SnackBarBehavior.floating,
       duration: duration,
+      // With an action this Flutter keeps the SnackBar up until it is tapped;
+      // the Undo notice must leave by itself after [duration].
+      persist: false,
       action: SnackBarAction(label: 'Undo', onPressed: undo),
     ));
   }

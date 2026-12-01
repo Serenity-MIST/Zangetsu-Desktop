@@ -263,6 +263,9 @@ class ListAutoStatus {
           '${labelFor(to, reading: _isReading(item))}'),
       behavior: SnackBarBehavior.floating,
       duration: const Duration(seconds: 6),
+      // With an action this Flutter keeps the SnackBar up until it is tapped;
+      // the Undo notice must leave by itself after [duration].
+      persist: false,
       action: SnackBarAction(
         label: 'Undo',
         onPressed: () => unawaited(_undo(item, from)),
