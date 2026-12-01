@@ -461,8 +461,9 @@ void main() {
     await openSection(tester, 'interface');
     await _shot(tester, 'interface');
     final labels = find.byType(SettingsSectionLabel);
-    expect(labels, findsNWidgets(3));
-    for (var i = 0; i < 3; i++) {
+    // Interface now also has the "My List" group (idle titles auto-move).
+    expect(labels, findsNWidgets(4));
+    for (var i = 0; i < 4; i++) {
       final s = measureSection(tester, i);
       _report('section $i Interface', s);
       expect(s, reader, reason: 'Interface section $i');

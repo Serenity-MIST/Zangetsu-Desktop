@@ -96,8 +96,9 @@ class ListIdleRunner {
 
   Box get _prefs => Hive.box(prefsBox);
 
-  /// Default: on (this is a Windows-only build).
-  static bool get defaultEnabled => true;
+  /// Default: off. Moving idle titles to Paused / Dropped is opt-in; anyone
+  /// who wants it turns it on in Interface > My List.
+  static bool get defaultEnabled => false;
 
   /// Whether idle titles are moved automatically.
   bool get enabled => _boxesOpen
