@@ -4740,14 +4740,16 @@ class _ShowOnlineButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Same pill shape as Play/Continue and Download on Windows.
+    final radius = detailHeroButtonRadius(windows: true);
     return Opacity(
       opacity: onPressed != null ? 1.0 : 0.4,
       child: Material(
         key: buttonKey,
         color: AppColors.surface2,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(radius),
         child: InkWell(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(radius),
           onTap: onPressed,
           child: SizedBox(
             height: 40,
