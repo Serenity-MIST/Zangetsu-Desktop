@@ -24,6 +24,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/zmode/season_chain.dart';
 import '../../core/zmode/metadata_provider_prefs.dart';
 import '../../core/ui/adaptive_layout.dart';
+import '../../core/ui/desktop_tmdb_backdrop.dart';
 import '../../core/ui/poster_card.dart';
 import '../../core/ui/detail_prefs.dart';
 import '../../core/ui/poster_palette.dart';
@@ -1004,11 +1005,82 @@ class _DetailViewState extends State<_DetailView>
 
   /// Resolve once; only the hero listens for the result.
   void _resolveTrailer(MediaDetail detail) {
-    _trailerFuture ??= sl<TrailerService>().youtubeId(
+    if (_trailerFuture != null) return;
+    // The title's own TMDB id (movie or tv, see TitleLogoService.tmdbRefFor)
+    // fetches its videos directly instead of searching by name.
+    final artItem = _tmdbArtItem(detail);
+    final ref = artItem == null ? null : TitleLogoService.tmdbRefFor(artItem);
+    _trailerFuture = sl<TrailerService>().youtubeId(
       title: detail.title,
       englishTitle: detail.englishTitle,
       type: detail.type,
       year: detail.year,
+      tmdbId: ref?.id,
+      tmdbIsTv: ref?.isTv ?? false,
+    );
+  }
+
+  /// The title's TMDB landscape backdrop for the Windows hero (full size),
+  /// or null while unknown / when TMDB has none — then the source's own
+  /// picture is the hero.
+  String? _heroBackdropUrl;
+
+  /// The TMDB identity [_heroBackdropUrl] was looked up for, so the lookup
+  /// runs once per identity (and again when enrichment adds a TMDB id).
+  String? _heroBackdropFor;
+
+  /// The item to look TMDB art up with: the page's item when it already
+  /// names a TMDB id (its own or in a `zm://tv/tmdb:` url); else one carrying
+  /// the id enrichment found; else, for anime only, the item itself (a TMDB
+  /// name search that prefers the tv series). Other titles with no TMDB id
+  /// get null — a name search could land on a different title.
+  MediaItem? _tmdbArtItem(MediaDetail detail) {
+    final item = widget.item;
+    if (TitleLogoService.tmdbRefFor(item) != null) return item;
+    final id = detail.tmdbId;
+    if (id != null) {
+      return MediaItem(
+        id: item.id,
+        title: item.title,
+        englishTitle: item.englishTitle ?? detail.englishTitle,
+        url: item.url,
+        type: item.type,
+        sourceId: item.sourceId,
+        tmdbId: id,
+        tmdbIsTv: detail.tmdbIsTv,
+      );
+    }
+    if (item.type == ProviderType.anime) return item;
+    return null;
+  }
+
+  /// Resolves the TMDB backdrop for the hero (see [_heroBackdropUrl]). Called
+  /// from build: a saved backdrop is used in the same frame, otherwise the
+  /// lookup runs in the background and the hero fades the picture in.
+  void _loadHeroBackdrop(MediaDetail detail) {
+    if (detail.type == ProviderType.manga || detail.type == ProviderType.novel) {
+      return;
+    }
+    if (!sl.isRegistered<TitleLogoService>()) return;
+    final item = _tmdbArtItem(detail);
+    if (item == null) return;
+    final ref = TitleLogoService.tmdbRefFor(item);
+    final key = ref == null
+        ? 'q:${item.title}'
+        : 'id:${ref.id}:${ref.isTv}';
+    if (_heroBackdropFor == key) return;
+    _heroBackdropFor = key;
+    final service = sl<TitleLogoService>();
+    final saved = service.cachedBannerFor(item);
+    if (saved != null) {
+      _heroBackdropUrl = saved;
+      return;
+    }
+    unawaited(
+      service.bannerFor(item).then((url) {
+        if (!mounted || _heroBackdropFor != key || url == null) return;
+        if (url != _heroBackdropUrl) setState(() => _heroBackdropUrl = url);
+      }).catchError((Object _) {}),
     );
   }
 
@@ -4016,6 +4088,8 @@ class _DetailViewState extends State<_DetailView>
     // The hero handles the lookup result without rebuilding the page.
     // Downloaded mode shows the cover/banner instead of a trailer.
     if (!_fromDownloads) _resolveTrailer(detail);
+    // TMDB's sharp landscape backdrop for the hero whenever no trailer plays.
+    _loadHeroBackdrop(detail);
 
     // Season data. PRESERVED.
     final seasonSet = seasonsOf(eps);
@@ -4209,7 +4283,8 @@ class _DetailViewState extends State<_DetailView>
                 title: detail.title,
                 onTitleTap: () => _onTitleTap(detail.title),
                 coverUrl: coverUrl,
-                imageDecodeWidth: mobileHeroDecodeWidth(item.sourceId, 800),
+                // TMDB first; the source's picture is the fallback below it.
+                tmdbBackdropUrl: _heroBackdropUrl,
                 coverHeaders: coverHeaders,
                 hasCover: hasCover,
                 tint: ThemeController.adaptiveColour ? _tint : null,
