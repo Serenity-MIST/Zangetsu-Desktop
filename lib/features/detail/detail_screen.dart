@@ -1393,13 +1393,37 @@ class _DetailViewState extends State<_DetailView>
 
   // ── The 5-icon action row wiring ──────────────────────────────────────────
 
+  /// [widget.item] with the detail page's poster filled in when the search
+  /// result had none (e.g. AniWorld), so My List saves a cover.
+  MediaItem _itemWithCover(MediaDetail detail) {
+    if ((widget.item.cover ?? '').trim().isNotEmpty) return widget.item;
+    return widget.item.copyWith(
+      cover: detail.cover,
+      coverHeaders: widget.item.coverHeaders ?? detail.coverHeaders,
+    );
+  }
+
+  /// Whether this page already tried to fill in its My List cover.
+  bool _coverBackfilled = false;
+
+  /// Once per page: gives an already-listed title saved without a cover the
+  /// detail page's poster. Called from build, so it never calls setState.
+  void _backfillMyListCover(MediaDetail detail) {
+    if (_coverBackfilled || _fromDownloads) return;
+    if ((detail.cover ?? '').trim().isEmpty) return;
+    _coverBackfilled = true;
+    unawaited(
+      _myList.backfillCover(widget.item, detail.cover, detail.coverHeaders),
+    );
+  }
+
   /// Open the "Add to List" status sheet (Plan / Watching / Completed / Paused
   /// / Dropped / Remove). Works locally for any title; for anime with a MAL id
   /// and AniList connected, the choice is also pushed to AniList.
   Future<void> _openListSheet(MediaDetail detail) async {
     await showListStatusSheet(
       context,
-      item: widget.item,
+      item: _itemWithCover(detail),
       malId: detail.malId ?? widget.item.malId,
       tmdbId: detail.tmdbId ?? widget.item.tmdbId,
       tmdbIsTv: detail.tmdbIsTv,
@@ -2756,7 +2780,7 @@ class _DetailViewState extends State<_DetailView>
           sl<PlaybackPrefs>().autoAddToMyList &&
           !IncognitoMode.on &&
           !_myList.contains(widget.item)) {
-        _myList.add(widget.item);
+        _myList.add(_itemWithCover(detail));
         _listStatus.setStatus(widget.item, WatchStatus.watching);
       }
       await _openReader(episodes, index, detail, peek: peek);
@@ -2770,7 +2794,7 @@ class _DetailViewState extends State<_DetailView>
         sl<PlaybackPrefs>().autoAddToMyList &&
         !IncognitoMode.on &&
         !_myList.contains(widget.item)) {
-      _myList.add(widget.item);
+      _myList.add(_itemWithCover(detail));
       _listStatus.setStatus(widget.item, WatchStatus.watching);
     }
 
@@ -3875,6 +3899,7 @@ class _DetailViewState extends State<_DetailView>
     // downloaded show page (only once the full metadata is in; re-saved,
     // debounced, when later enrichment adds more).
     if (sourceMetadataReady) _cacheDetailsForDownloads(detail, state);
+    _backfillMyListCover(detail);
     // Manga/novel: no player, no sub/dub, no video downloads — drives the
     // Play→Read relabel and hides the download affordances below.
     final isReading =
