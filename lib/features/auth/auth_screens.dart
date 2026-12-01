@@ -22,6 +22,8 @@ import '../../core/ui/buttons.dart';
 import '../../core/ui/desktop_docked_panel.dart';
 import '../profiles/desktop_avatar_input.dart';
 import '../profiles/klipy_gif_picker.dart';
+import '../profiles/profile_image_crop_math.dart';
+import '../profiles/profile_image_cropper.dart';
 import 'auth_cubit.dart';
 import 'reconnect.dart';
 import '../../l10n/l10n.dart';
@@ -738,9 +740,18 @@ class _ProfileAccountSectionState extends State<ProfileAccountSection> {
 
   Future<void> _uploadAccountAvatar(
     BuildContext context,
-    Uint8List bytes,
+    Uint8List picked,
   ) async {
     if (!context.mounted) return;
+    // Let the user zoom, pan and crop the picture first (picked, dropped or
+    // pasted). GIFs skip the cropper and keep their animation; Cancel
+    // uploads nothing.
+    final bytes = await cropProfileImageForUpload(
+      context,
+      picked,
+      ProfileImageCropKind.avatar,
+    );
+    if (bytes == null || !context.mounted) return;
     final profiles = sl<ViewerProfileStore>();
     final profile = profiles.profiles.firstWhere(
       (profile) => profile.id == kDefaultProfileId,
