@@ -1687,20 +1687,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         ),
                         const SizedBox(height: 22),
-                        Wrap(
-                          spacing: 16,
-                          runSpacing: 16,
-                          children: [
-                            for (final profile in store.profiles)
-                              _DesktopProfileAvatar(
-                                key: ValueKey('desktop-profile-${profile.id}'),
-                                profile: profile,
-                                active: profile.id == store.activeId,
-                                onTap: canSwitch && profile.id != store.activeId
-                                    ? () => _switchDesktopProfile(profile)
-                                    : null,
-                              ),
-                          ],
+                        // Rebuilt when the account photo changes: it is the
+                        // default profile's picture when it has none of its
+                        // own (same rule as the Profiles & account card).
+                        BlocBuilder<AuthCubit, AuthState>(
+                          buildWhen: (a, b) => a.avatarUrl != b.avatarUrl,
+                          builder: (context, auth) => Wrap(
+                            spacing: 16,
+                            runSpacing: 16,
+                            children: [
+                              for (final profile in store.profiles)
+                                _DesktopProfileAvatar(
+                                  key: ValueKey(
+                                    'desktop-profile-${profile.id}',
+                                  ),
+                                  profile: profile,
+                                  // The profile's own photo / KLIPY GIF, or
+                                  // the account photo for the default one;
+                                  // null leaves the icon avatar.
+                                  photoUrl: profilePhotoForFace(
+                                    profile: profile,
+                                    accountPhotoUrl: auth.avatarUrl,
+                                  ),
+                                  active: profile.id == store.activeId,
+                                  onTap:
+                                      canSwitch && profile.id != store.activeId
+                                      ? () => _switchDesktopProfile(profile)
+                                      : null,
+                                ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -1807,11 +1823,17 @@ class _DesktopProfileAvatar extends StatefulWidget {
   const _DesktopProfileAvatar({
     super.key,
     required this.profile,
+    this.photoUrl,
     required this.active,
     required this.onTap,
   });
 
   final ViewerProfile profile;
+
+  /// The picture to draw (a photo URL or KLIPY reference), from
+  /// [profilePhotoForFace]. Null shows the profile's icon avatar instead.
+  final String? photoUrl;
+
   final bool active;
 
   /// Null when the profile cannot be switched to (already active, a switch is
@@ -1872,6 +1894,9 @@ class _DesktopProfileAvatarState extends State<_DesktopProfileAvatar> {
                       ),
                       child: ProfileAvatarFace(
                         profile: widget.profile,
+                        // Without this the face only ever drew the icon, so
+                        // every tile was a coloured circle with a glyph.
+                        photoUrl: widget.photoUrl,
                         iconSize: 32,
                         photoDiameter: 64,
                       ),
