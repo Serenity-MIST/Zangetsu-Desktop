@@ -23,6 +23,8 @@
 **Still open:** is `mylist_series_groups` live on the VPS, and are the comment notification and mute functions? SYN-09, SYN-11 and COM-12 to COM-15 wait until the server has been checked.
 
 ## Changes to the plan
+These are already worked into [`plan.md`](plan.md).
+
 - **Tasks 5 and 6: DASH in mpv.** GiliGili's `scripts/desktop/build-libmpv` turns every FFmpeg part off, then lists the ones it wants. The `dash` demuxer and libxml2 are missing, so normal DASH videos can fail too, not just ClearKey.
   - Build libxml2, then add `--enable-libxml2` and `dash` to `--enable-demuxer`.
   - The same script builds the Windows, Mac and Linux files, so fix it before task 5. Check the Windows mpv file we really ship as well.
