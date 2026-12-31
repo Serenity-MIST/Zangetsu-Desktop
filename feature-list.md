@@ -1,23 +1,65 @@
 # Feature list for the Rust app (task 1)
 
 **Status:** draft, waiting for Spyou's approval.
-**Flutter desktop checked at:** `b21bce1` (21 Dec 2026).
+**Flutter desktop checked at:** `d0ddfd4` (31 Dec 2026), on `Spyou/Zangetsu-Desktop` `main`.
 **Mobile app checked at:** `da717a1` (31 Dec 2026), the newest commit on `Spyou/Zangetsu` `main` that day.
 
 ## How to use it
 - **254 features**, each with an ID and the plan task that builds it. Task 28 ticks off every ID on Windows, Mac and Linux.
-- **New** (50 of them) means a mobile feature or fix that Flutter desktop doesn't have.
+- **New** (48 of them) means a mobile feature or fix that Flutter desktop doesn't have.
 - The list comes from reading the code, not from using the app. If a feature is missing, add it before approval.
+- IDs never change. A dropped feature's ID is retired, not reused.
 - Where a feature says Windows, tray or taskbar, Mac and Linux get their own version of it.
 
-## Questions for Spyou
-1. **Backups:** the plan only covers reading a backup (task 13). Should task 13 also cover making file, cloud and automatic backups? This list assumes yes.
-2. **Catalogues and matching:** AniList, MAL, TMDB and Simkl catalogues, Auto Resolve and "Wrong title?" are a big part of the app, but no task names them. This list puts them in task 17. Should they get their own task before it?
-3. **Beta 1 without trackers:** trackers are task 24, after Beta 1. Beta users won't have AniList or MAL progress updates until then. Is that fine?
-4. **Features with only Android code behind them:** ClearKey DRM channels, seek bar previews and manga page translation are in the Flutter desktop code, but have no Windows part. Build them for desktop, or drop them? This list keeps them.
-5. **Encrypted DNS for CloudStream:** works on Android; on desktop it does nothing. Build it, or rely on the new source proxy (SRC-24)? It is not in the list.
-6. **Live server:** does the VPS already have `mylist_series_groups` and the comment notification and mute functions? They are in the mobile repo's `server/` folder, but that doesn't prove they are live. SYN-09, SYN-11 and COM-12 to COM-15 need them.
-7. **Player looks (PLY-29) and layout refreshes (SRC-30, LST-10):** these were designed for phones. Copy them, or let the new desktop design replace them?
+## Decisions
+1. **Backups:** task 13 covers file, cloud and automatic backups.
+2. **Catalogues and matching:** they get their own task, 16b, before task 17.
+3. **Trackers:** Beta 1 ships without them. The release notes and the app must say so clearly.
+4. **ClearKey, seek bar previews and manga page translation:** all three stay.
+5. **Encrypted DNS:** skipped for now. The source proxy (SRC-24) covers it.
+6. **Server:** still being checked, see below. Nothing on it gets changed.
+7. **Design:** use the new desktop design, not the phone looks. Keep the functions.
+
+**Still open:** is `mylist_series_groups` live on the VPS, and are the comment notification and mute functions? SYN-09, SYN-11 and COM-12 to COM-15 wait for the answer.
+
+## Changes to the plan
+- **Task 5 or 6:** our mpv builds need FFmpeg's DASH reader (it uses libxml2), or ClearKey channels can't open.
+- **Task 9:** `Spyou/Zangetsu-Desktop` already has an `old-flutter-app` branch at `d0ddfd4`. Use it, or agree on `flutter-legacy`.
+- **Task 13:** also make file, cloud and automatic backups. *Test: back up, reset the app and restore, for each kind.*
+- **Task 16b (new): Catalogues and matching.** AniList, MAL, TMDB and Simkl catalogues, Auto Resolve, source priority and "Wrong title?". *Test: the same titles as the mobile app find the right show on each source type, whichever title language is shown.*
+- **Task 20:** tell beta users that trackers come later.
+- **Task 21:** needs FFmpeg on all three systems.
+- **Tasks 22 and 23:** also cover Mangayomi manga and novels, in JS and Dart.
+
+## Memory rules
+Flutter desktop had to fix these memory problems (`b21bce1` to `d0ddfd4`). The Rust app should avoid them from the start.
+
+| Rule | Why | Tasks |
+|---|---|---|
+| Free a picture when its card is gone, even if it finishes loading later | Posters that scrolled away were never freed | 7, 17 |
+| Decode each picture once, and share a load that is already running | Posters were decoded again each time they came back | 7, 17 |
+| Decode pictures at the size shown, logos too | A page of 2,000 px logos took gigabytes | 7, 17 |
+| Free the copies made for colours, banners and covers | Full-size copies stayed in memory | 17 |
+| Build rows at most two screens ahead | Built rows kept posters outside the picture limit | 7, 17 |
+| Load a row's next pictures only after it is moved sideways | Every visible row loaded a second screen at once | 17 |
+| Set mpv's `demuxer-donate-buffer` to `no` | Watched video filled the buffer: about 520 MB in an hour | 5, 19 |
+| Never open a second page trailer over the first | The hidden one kept playing and never closed | 17 |
+| Make idle Java engines give memory back: G1 collector with a clean-up every 30 seconds | One kept 1.6 GB when it needed 150 MB | 8, 15 |
+| Log memory from the start (APP-13) | Leaks are hard to find without it; tasks 5 and 7 need the numbers | 5, 7, 10 |
+
+## ClearKey test (PLY-23)
+Tried on Linux with mpv 0.37 and FFmpeg 6.1, on clips we encrypted ourselves. **It works when video and audio share one key.**
+
+| Stream | Result |
+|---|---|
+| DASH, right key in `cenc_decryption_key` | Plays; every frame matches the original, sound is right |
+| DASH, no key or a wrong key | Doesn't play |
+| DASH, audio with a different key | Doesn't play with one key |
+| Direct MP4 link | Needs `decryption_key` instead |
+
+- Pass the key with mpv's `demuxer-lavf-o`. Providers give it as base64url; FFmpeg wants hex.
+- FFmpeg 8.0 takes only one key. Its development version adds `cenc_decryption_keys` for several.
+- Still to test: a real live channel, and our own mpv build on Windows and Mac.
 
 ## Features
 
@@ -37,6 +79,7 @@
 | APP-10 | 18+ switches: sources, Aniyomi extensions, catalogue | 18 |
 | APP-11 | First-time setup: welcome, how it works, add sources | 18 |
 | APP-12 | About page: version, website, source code, contributors, donate, community links | 18 |
+| APP-13 | Memory log: app, engines, pictures and players; sent with "Share logs" | 10 |
 
 ### Login and profiles
 
@@ -81,9 +124,9 @@
 | BAK-01 | Read a Zangetsu backup file, including phone backups | 13 |
 | BAK-02 | Preview, choose parts, safety copy, undo restore | 13 |
 | BAK-03 | Reinstall sources from a backup, with progress and a list of failures | 13 |
-| BAK-04 | Save a backup to a file (see question 1) | 13 |
-| BAK-05 | Cloud backup and restore, with a warning before replacing a phone's backup (see question 1) | 13 |
-| BAK-06 | Automatic backups: daily or weekly, folder, how many to keep (see question 1) | 13 |
+| BAK-04 | Save a backup to a file | 13 |
+| BAK-05 | Cloud backup and restore, with a warning before replacing a phone's backup | 13 |
+| BAK-06 | Automatic backups: daily or weekly, folder, how many to keep | 13 |
 | BAK-07 | Backup contents: sources and repos, list, history, categories, episode positions, reader settings per title, settings, followed shows, notifications, manual and tracker matches | 13 |
 | BAK-08 | Password for backups that hold Stremio addon links | 13 |
 | BAK-09 | **New:** Backups also hold daily stats | 13 |
@@ -97,48 +140,48 @@
 | SRC-02 | Stremio addons: install, order, enable, configure, update, remove | 14 |
 | SRC-03 | Stremio catalogues, details, links and subtitles | 14 |
 | SRC-04 | Stremio addon setup synced to the account | 14 |
-| SRC-05 | Mangayomi JS sources | 14 |
+| SRC-05 | Mangayomi JS sources: video, manga and novels | 14, 22, 23 |
 | SRC-06 | JS calls have time limits; one broken source can't freeze the app | 14 |
 | SRC-07 | CloudStream extensions | 15 |
 | SRC-08 | Aniyomi extensions | 15 |
 | SRC-09 | Mihon extensions | 15 |
-| SRC-10 | Mangayomi Dart sources | 15 |
+| SRC-10 | Mangayomi Dart sources: video, manga and novels | 15, 22, 23 |
 | SRC-11 | LNReader novel plugins | 23 |
 | SRC-12 | Repositories: add by link, shortcode, paste or drop; refresh; remove | 15 |
 | SRC-13 | Install, update, update all, uninstall, automatic updates | 15 |
 | SRC-14 | Clear message for each failed install or load | 15 |
 | SRC-15 | Source settings, custom source domain, clear a source's data | 15 |
 | SRC-16 | Source language filter and 18+ labels | 15 |
-| SRC-17 | Extension engines download, start, stop when idle, recover after a crash | 15 |
+| SRC-17 | Extension engines and FFmpeg: download, status, start, stop when idle, recover after a crash | 15 |
 | SRC-18 | Cloudflare window, saved clearance, and replay for the Java engine | 15 |
 | SRC-19 | Source health test | 15 |
 | SRC-20 | Browse one source: popular, latest, search and its own filters | 17 |
 | SRC-21 | **New:** Nuvio plugins: repos, on/off, settings, tester, languages, plugins at once | 14 |
 | SRC-22 | **New:** Nuvio links in the source picker and beside Stremio links, grouped by repo | 14 |
 | SRC-23 | **New:** Nuvio repo updates run five downloads at a time; switches stay quick | 14 |
-| SRC-24 | **New:** Source proxy: HTTP or SOCKS5 with login, for every provider type | 14 |
+| SRC-24 | **New:** Source proxy: HTTP or SOCKS5 with login, for every provider type | 14, 15 |
 | SRC-25 | **New:** A failed update keeps the old version, and never turns a disabled source back on | 15 |
 | SRC-26 | **New:** Mangayomi: send the headers page images and covers need | 14 |
 | SRC-27 | **New:** Aniyomi: resolve lazy videos before playing | 15 |
 | SRC-28 | **New:** Aniyomi torrent extensions list and play episodes; batches use the picked episode | 15 |
 | SRC-29 | **New:** An updated novel plugin is used straight away | 23 |
-| SRC-30 | **New:** Provider pages: search, updates list, refreshed layout | 15 |
+| SRC-30 | **New:** Provider pages: search and a list of updates | 15 |
 
 ### Catalogues and matching
 
 | ID | Feature | Task |
 |---|---|---|
-| MAT-01 | Anime, manga and novel info from AniList or MyAnimeList | 17 |
-| MAT-02 | Movie and TV info from TMDB or Simkl | 17 |
-| MAT-03 | Title language: romaji, English, native | 17 |
-| MAT-04 | Catalogue choice: metadata, one source, or Stremio | 17 |
-| MAT-05 | Auto Resolve: finds the title across sources in priority order | 17 |
-| MAT-06 | Source priority, pinned sources, preferred source per media type | 17 |
-| MAT-07 | "Wrong title?" and the Manual matches page | 17 |
-| MAT-08 | Season chains and episode numbering across catalogues | 17 |
-| MAT-09 | Links between TMDB and anime entries | 17 |
-| MAT-10 | **New:** Match on English, romaji and native titles together | 17 |
-| MAT-11 | **New:** The source picker lists sources for the title's own type | 17 |
+| MAT-01 | Anime, manga and novel info from AniList or MyAnimeList | 16b |
+| MAT-02 | Movie and TV info from TMDB or Simkl | 16b |
+| MAT-03 | Title language: romaji, English, native | 16b |
+| MAT-04 | Catalogue choice: metadata, one source, or Stremio | 16b |
+| MAT-05 | Auto Resolve: finds the title across sources in priority order | 16b |
+| MAT-06 | Source priority, pinned sources, preferred source per media type | 16b |
+| MAT-07 | "Wrong title?" and the Manual matches page | 16b |
+| MAT-08 | Season chains and episode numbering across catalogues | 16b |
+| MAT-09 | Links between TMDB and anime entries | 16b |
+| MAT-10 | **New:** Match on English, romaji and native titles together | 16b |
+| MAT-11 | **New:** The source picker lists sources for the title's own type | 16b |
 
 ### Home and navigation
 
@@ -157,7 +200,6 @@
 | HOM-11 | Hover, keyboard focus and right-click menus everywhere | 17 |
 | HOM-12 | Row scrolling, smooth scrolling, list animations | 17 |
 | HOM-13 | **New:** Clicked Continue card grows into the episode card | 17 |
-| HOM-14 | **New:** Slim Continue Reading card | 17 |
 | HOM-15 | **New:** Option to fade cards when they leave a list | 17 |
 
 ### Search
@@ -190,14 +232,14 @@
 |---|---|---|
 | LST-01 | My List with statuses, categories and series groups | 18 |
 | LST-02 | Sort, filter, search, random pick, bulk actions | 18 |
-| LST-03 | Automatic status changes, rating prompt when finished | 18 |
+| LST-03 | Automatic status changes: "Auto-add to My List" when you start watching, move to Completed at the end, rating prompt | 18 |
 | LST-04 | Idle titles move to Paused, then Dropped (off by default) | 18 |
 | LST-05 | List actions with undo | 18 |
 | LST-06 | History for watching and reading: search, resume, remove, clear | 18 |
 | LST-07 | Schedule: airing by day, coming soon, only my list, saved copy offline | 25 |
 | LST-08 | **New:** Select several My List titles, select all, delete together | 18 |
 | LST-09 | **New:** My List opens faster | 18 |
-| LST-10 | **New:** History layout refresh | 18 |
+| LST-10 | **New:** History: select several titles and remove them with undo; show how much is left | 18 |
 
 ### Settings and shortcuts
 
@@ -250,13 +292,12 @@
 | PLY-20 | Ambient glow around the video | 19 |
 | PLY-21 | Content warnings card | 19 |
 | PLY-22 | Keep screen on, ask before closing | 19 |
-| PLY-23 | ClearKey DRM channels (Android only today, see question 4) | 19 |
-| PLY-24 | Preview picture on the seek bar (Android only today, see question 4) | 19 |
+| PLY-23 | ClearKey DRM channels (see "ClearKey test") | 19 |
+| PLY-24 | Preview picture on the seek bar (Android only today) | 19 |
 | PLY-25 | **New:** Episode card with number, name, speed and resume point while loading | 19 |
 | PLY-26 | **New:** "Smooth motion" setting | 19 |
 | PLY-27 | **New:** Default aspect ratio | 19 |
 | PLY-28 | **New:** Anime4K as Upscale and Sharpen switches, shaders included in the app | 19 |
-| PLY-29 | **New:** Player looks: Classic or glass, menu position, seek bar style | 19 |
 | PLY-30 | **New:** Translate subtitles button on the player bar | 19 |
 
 ### Torrents and TorBox
@@ -292,6 +333,7 @@
 | DWN-15 | **New:** Downloads come back when the same folder is chosen after a reinstall, for video, manga and novels | 21 |
 | DWN-16 | **New:** Read progress shown on downloaded manga and novels | 21 |
 | DWN-17 | **New:** Local tab: videos, CBZ/ZIP/picture folders and EPUB books from chosen folders | 21 |
+| DWN-18 | FFmpeg joins separate video and audio, and saves DASH streams | 21 |
 
 ### Manga
 
@@ -308,8 +350,8 @@
 | MNG-09 | Copy or save a page | 22 |
 | MNG-10 | Page preloading with a memory limit; resume at the exact page | 22 |
 | MNG-11 | Chapter downloads and offline reading | 22 |
-| MNG-12 | Page translation with Google, Gemini or Groq (Android only today, see question 4) | 22 |
-| MNG-13 | **New:** New controls: floating buttons or one bar, tabbed settings, extra menu | 22 |
+| MNG-12 | Page translation with Google, Gemini or Groq (Android only today, needs a desktop text reader) | 22 |
+| MNG-13 | **New:** Reader settings in tabs, and a menu for less used actions | 22 |
 | MNG-14 | **New:** Bookmark any page; bookmarks listed beside chapters | 22 |
 | MNG-15 | **New:** Auto-scroll speed preview | 22 |
 | MNG-16 | **New:** Chapter and page shown under the title | 22 |
@@ -330,7 +372,7 @@
 | NOV-08 | Read aloud: system voice or downloaded Piper voices | 23 |
 | NOV-09 | Read aloud controls: speed, sentence, sleep timer, name pronunciations | 23 |
 | NOV-10 | **New:** Next chapter opens without a wait | 23 |
-| NOV-11 | **New:** Bookmark any spot; new controls as in manga | 23 |
+| NOV-11 | **New:** Bookmark any spot; settings tabs and menu as in manga | 23 |
 | NOV-12 | **New:** Downloaded voices no longer pause on the first clip | 23 |
 
 ### Trackers and Discord
@@ -381,6 +423,8 @@
 | LNG-02 | Translate text that is still fixed English, such as comments, moderation and stats | 27 |
 
 ## Left out on purpose
+- **Retired, phone looks:** PLY-29 (Classic or glass player, menu position, seek bar style) and HOM-14 (slim Continue Reading card).
+- **For now:** encrypted DNS for CloudStream.
 - **TV only:** remote control, TV layouts, TV pairing, Apple TV changes, "Fix screen flickering".
 - **Phone only:** touch gestures, vibration, screen rotation, fingerprint unlock, volume keys for pages, phone navigation bars, app icon picker, home screen effects, mobile data switches, Live Updates, camera notch setting, casting, UPI donations.
 - **Android player only:** ExoPlayer settings, its buffers and caches, renderer choice.
@@ -399,7 +443,8 @@ Every non-merge commit from `101869f` to `da717a1`, so nothing is missed. "Alrea
 | SRC-25 to SRC-29 | `c79e412` `0ee43eb` `25ff8bb` `84ec987` `db56db5` |
 | SRC-30 | `aa499be` `63bfa4a` `1c21ca9` `3512c35` `eedea46` `05e4d46` `edec7d8` `ae39446` `23b22b7` `70ed302` `f23bb70` `ad284ee` `0eb0f14` |
 | MAT-10, MAT-11 | `d7cf529` `ccef807` |
-| HOM-13, HOM-14 | `ec9670c` `da717a1` |
+| HOM-13 | `ec9670c` |
+| Retired phone look | `da717a1` |
 | LST-08 to LST-10 | `9135505` `a93d942` `b6b8572` |
 | PLY-25, PLY-26, PLY-28 | `ae7c251` `094afe6` `b59ee1b` `32de837` |
 | DWN-14 to DWN-17 | `23111de` `45379f4` `c61a75b` |
@@ -413,4 +458,4 @@ Every non-merge commit from `101869f` to `da717a1`, so nothing is missed. "Alrea
 | Skipped: release and tests | `42c4dec` `514ffca` |
 | Skipped: TV only | `54b08d5` `6589969` `0c8b553` `bce819c` `891c961` `be40039` `56ca8b6` `381eeb2` `27b6bb5` `250a232` `cd9115f` `beebc28` `fd5a477` `346caf6` `faa0e19` `bb9eb03` `b06aeed` `f9b1637` |
 
-Mobile features from before 20 Dec that desktop never got: SRC-21, SRC-22, SRC-24, HOM-15, PLY-27, PLY-29 and PLY-30.
+Mobile features from before 20 Dec that desktop never got: SRC-21, SRC-22, SRC-24, HOM-15, PLY-27 and PLY-30.
