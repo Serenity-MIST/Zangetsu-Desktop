@@ -401,6 +401,10 @@ class _HeroTrailerState extends State<_HeroTrailer> with RouteAware {
     await _playerTeardown;
     await playerRouteTeardownBarrier.waitUntilIdle();
     if (!mounted || !_routeLifecycle.canCreatePlayer || _errored) return;
+    // Two calls can wait here at once (back on the page while scrolling up),
+    // or the title changed meanwhile. A second player would replace the first
+    // one, which then plays on unseen and is never closed.
+    if (_player != null || _resolvedUrl != url) return;
     final player = Player();
     final lifecycle = PlayerLifecycleGate();
     _playerLifecycle = lifecycle;
