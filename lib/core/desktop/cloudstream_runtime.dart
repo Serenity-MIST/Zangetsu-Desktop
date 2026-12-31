@@ -102,6 +102,9 @@ class DesktopCloudStream {
   /// True while a Java engine is running.
   bool get isRunning => _engine?.isRunning == true;
 
+  /// Process id of the running engine, for the memory log.
+  int? get enginePid => isRunning ? _engine?.pid : null;
+
   /// True while a call, a background link collection or a start is running.
   bool get isBusy => _inFlight > 0 || _starting != null;
 

@@ -152,6 +152,9 @@ class DesktopExtensionRuntime {
   /// True while the companion process is running and reachable.
   bool get isRunning => _process != null && _port != null;
 
+  /// Process id of the engine, also while it starts, for the memory log.
+  int? get enginePid => _process?.pid;
+
   /// True while a call or a start is running.
   bool get isBusy => _inFlight > 0 || _starting != null;
 
