@@ -1,13 +1,13 @@
 # Feature list for the Rust app (task 1)
 
-**Status:** draft, waiting for Spyou's approval.
+**Status:** approved on 31 Dec 2026. This is the final feature list.
 **Flutter desktop checked at:** `d0ddfd4` (31 Dec 2026), on `Spyou/Zangetsu-Desktop` `main`.
 **Mobile app checked at:** `da717a1` (31 Dec 2026), the newest commit on `Spyou/Zangetsu` `main` that day.
 
 ## How to use it
 - **254 features**, each with an ID and the plan task that builds it. Task 28 ticks off every ID on Windows, Mac and Linux.
 - **New** (48 of them) means a mobile feature or fix that Flutter desktop doesn't have.
-- The list comes from reading the code, not from using the app. If a feature is missing, add it before approval.
+- The list comes from reading the code, not from using the app. If a feature turns out to be missing, add it with a new ID.
 - IDs never change. A dropped feature's ID is retired, not reused.
 - Where a feature says Windows, tray or taskbar, Mac and Linux get their own version of it.
 
@@ -20,15 +20,19 @@
 6. **Server:** still being checked, see below. Nothing on it gets changed.
 7. **Design:** use the new desktop design, not the phone looks. Keep the functions.
 
-**Still open:** is `mylist_series_groups` live on the VPS, and are the comment notification and mute functions? SYN-09, SYN-11 and COM-12 to COM-15 wait for the answer.
+**Still open:** is `mylist_series_groups` live on the VPS, and are the comment notification and mute functions? SYN-09, SYN-11 and COM-12 to COM-15 wait until the server has been checked.
 
 ## Changes to the plan
-- **Task 5 or 6:** our mpv builds need FFmpeg's DASH reader (it uses libxml2), or ClearKey channels can't open.
-- **Task 9:** `Spyou/Zangetsu-Desktop` already has an `old-flutter-app` branch at `d0ddfd4`. Use it, or agree on `flutter-legacy`.
+- **Tasks 5 and 6: DASH in mpv.** GiliGili's `scripts/desktop/build-libmpv` turns every FFmpeg part off, then lists the ones it wants. The `dash` demuxer and libxml2 are missing, so normal DASH videos can fail too, not just ClearKey.
+  - Build libxml2, then add `--enable-libxml2` and `dash` to `--enable-demuxer`.
+  - The same script builds the Windows, Mac and Linux files, so fix it before task 5. Check the Windows mpv file we really ship as well.
+  - Use FFmpeg 8.1 or newer. GiliGili already uses 8.1.4.
+  - *Test on all three: a normal DASH video, a ClearKey one with one key, and one with different video and audio keys.*
+- **Task 9:** `Spyou/Zangetsu-Desktop` already has an `old-flutter-app` branch at `d0ddfd4`. Use it, and don't create `flutter-legacy`. If `main` gets more fixes, update the branch before task 9 starts.
 - **Task 13:** also make file, cloud and automatic backups. *Test: back up, reset the app and restore, for each kind.*
 - **Task 16b (new): Catalogues and matching.** AniList, MAL, TMDB and Simkl catalogues, Auto Resolve, source priority and "Wrong title?". *Test: the same titles as the mobile app find the right show on each source type, whichever title language is shown.*
 - **Task 20:** tell beta users that trackers come later.
-- **Task 21:** needs FFmpeg on all three systems.
+- **Task 21:** needs FFmpeg 8.1 or newer on all three systems.
 - **Tasks 22 and 23:** also cover Mangayomi manga and novels, in JS and Dart.
 
 ## Memory rules
@@ -58,7 +62,7 @@ Tried on Linux with mpv 0.37 and FFmpeg 6.1, on clips we encrypted ourselves. **
 | Direct MP4 link | Needs `decryption_key` instead |
 
 - Pass the key with mpv's `demuxer-lavf-o`. Providers give it as base64url; FFmpeg wants hex.
-- FFmpeg 8.0 takes only one key. Its development version adds `cenc_decryption_keys` for several.
+- For several keys, FFmpeg 8.1 has `cenc_decryption_keys` (DASH) and `decryption_keys` (direct MP4). 8.0 takes only one key. We haven't tried several keys yet.
 - Still to test: a real live channel, and our own mpv build on Windows and Mac.
 
 ## Features
