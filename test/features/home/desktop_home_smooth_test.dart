@@ -776,6 +776,36 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     }, variant: _windows);
 
+    testWidgets('a shelf loads its next cards only once moved sideways', (
+      tester,
+    ) async {
+      await _size(tester);
+      _memory(8192);
+      addTearDown(PaintingBinding.instance.imageCache.clear);
+      final sections = _sections(art: true, shelves: 1);
+      bool asked(int item) {
+        Object? key;
+        _posterOf(
+          sections.first.items[item],
+          _cellWidth,
+        ).obtainKey(ImageConfiguration.empty).then((k) => key = k);
+        return PaintingBinding.instance.imageCache.statusForKey(key!).tracked;
+      }
+
+      await tester.pumpWidget(
+        _app(_page(sections: sections, featured: const [])),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      // Nine cards are built; nothing past them is loaded.
+      expect([for (var i = 9; i < 20; i++) asked(i)], everyElement(isFalse));
+      _rows(tester).first.jumpTo(400);
+      await tester.pump();
+      await tester.pump();
+      expect(asked(15), isTrue);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+    }, variant: _windows);
+
     testWidgets('8 GB PCs load no pictures ahead', (tester) async {
       await _size(tester);
       _memory(8192);

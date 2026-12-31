@@ -2765,9 +2765,15 @@ class _HorizontalShelfState extends State<_HorizontalShelf> {
   /// Loads the pictures of the cards just past [built] (the lazy list
   /// already builds the ones beside it). Best effort: a failed load only
   /// means that card loads its own picture later.
+  ///
+  /// Only once this shelf was moved sideways: the second screen of a shelf at
+  /// rest is loaded one picture at a time by [DesktopPictureWarmer]. Doing it
+  /// here as well loaded a second screen for every shelf that came into view,
+  /// all at once, during the scroll and on 8 GB PCs too.
   void _warmAhead(int built) {
     final pictureAt = widget.pictureAt;
     if (pictureAt == null || !mounted) return;
+    if (!_scroll.hasClients || _scroll.position.pixels <= 0) return;
     for (var i = built + 3; i <= built + 8 && i < widget.count; i++) {
       if (!_warmed.add(i)) continue;
       final picture = pictureAt(i);
