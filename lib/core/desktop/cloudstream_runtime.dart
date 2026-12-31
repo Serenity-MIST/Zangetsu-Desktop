@@ -880,9 +880,9 @@ const cloudStreamUnknownHeapMb = 1536;
 /// Java options for the Windows CloudStream engine, chosen from the PC's
 /// installed memory in megabytes (0 when unknown).
 ///
-/// The heap limit comes from [cloudStreamHeapMb]. The simple serial
-/// collector suits this one-request-at-a-time engine, and the free-ratio
-/// options keep the heap close to what is really in use and let it shrink
+/// The heap limit comes from [cloudStreamHeapMb]. The collector
+/// also cleans up while the engine is idle (see [engineIdleCleanupMs]), and
+/// the free-ratio options keep the heap close to what is really in use and let it shrink
 /// back after a busy search, so a high limit does not mean high memory use.
 ///
 /// If the heap still runs out, Java normally keeps a broken engine running.
@@ -892,7 +892,8 @@ List<String> cloudStreamJvmArgs(int systemMemoryMb) {
   return [
     '-Xmx${cloudStreamHeapMb(systemMemoryMb)}m',
     '-Xms32m',
-    '-XX:+UseSerialGC',
+    '-XX:+UseG1GC',
+    '-XX:G1PeriodicGCInterval=$engineIdleCleanupMs',
     '-XX:MinHeapFreeRatio=10',
     '-XX:MaxHeapFreeRatio=30',
     '-XX:ReservedCodeCacheSize=64m',
